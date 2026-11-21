@@ -20,6 +20,30 @@ class Settings(BaseSettings):
 
     database_url: str = ""
 
+    wso2_base_url: str = ""
+    wso2_issuer: str = ""
+    wso2_jwks_url: str = ""
+    wso2_public_audience: str = "gov-mcp-public"
+    wso2_internal_audience: str = "gov-mcp-internal"
+    wso2_jwks_cache_ttl_seconds: int = 300
+    wso2_allowed_algorithms: tuple[str, ...] = ("RS256",)
+
+    @property
+    def resolved_wso2_jwks_url(self) -> str:
+        if self.wso2_jwks_url:
+            return self.wso2_jwks_url
+        if self.wso2_base_url:
+            return f"{self.wso2_base_url.rstrip('/')}/oauth2/jwks"
+        return ""
+
+    @property
+    def resolved_wso2_issuer(self) -> str:
+        if self.wso2_issuer:
+            return self.wso2_issuer
+        if self.wso2_base_url:
+            return f"{self.wso2_base_url.rstrip('/')}/oauth2/token"
+        return ""
+
 
 @lru_cache
 def get_settings() -> Settings:

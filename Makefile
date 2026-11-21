@@ -1,4 +1,4 @@
-.PHONY: sync db-up db-down dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health format lint docker-up docker-down
+.PHONY: sync db-up db-down dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint docker-up docker-down
 
 sync:
 	uv sync --all-packages
@@ -33,15 +33,18 @@ health:
 	@curl -sf http://localhost:3000/api/health && echo ""
 	@curl -sf http://localhost:3001/api/health && echo ""
 
+test:
+	uv run pytest
+
 format:
-	uv run ruff check --fix packages services
-	uv run ruff format packages services
+	uv run ruff check --fix packages services tests
+	uv run ruff format packages services tests
 	pnpm --dir apps/ceylongate format
 	pnpm --dir apps/cinnamon-concierge format
 
 lint:
-	uv run ruff check packages services
-	uv run ruff format --check packages services
+	uv run ruff check packages services tests
+	uv run ruff format --check packages services tests
 	pnpm --dir apps/ceylongate lint
 	pnpm --dir apps/ceylongate format:check
 	pnpm --dir apps/cinnamon-concierge lint

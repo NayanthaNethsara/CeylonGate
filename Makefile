@@ -1,0 +1,54 @@
+.PHONY: sync db-up db-down dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health format lint docker-up docker-down
+
+sync:
+	uv sync --all-packages
+	pnpm --dir apps/ceylongate install
+	pnpm --dir apps/cinnamon-concierge install
+
+db-up:
+	docker compose up -d postgres-gov postgres-b2b
+
+db-down:
+	docker compose stop postgres-gov postgres-b2b
+
+dev-gateway:
+	uv run uvicorn gov_mcp_gateway.main:app --reload --port 8000
+
+dev-agents-gov:
+	uv run uvicorn agents_gov.main:app --reload --port 8001
+
+dev-agent-b2b:
+	uv run uvicorn agent_b2b.main:app --reload --port 8002
+
+dev-ceylongate:
+	pnpm --dir apps/ceylongate dev
+
+dev-cinnamon:
+	pnpm --dir apps/cinnamon-concierge dev
+
+health:
+	@curl -sf http://localhost:8000/health && echo ""
+	@curl -sf http://localhost:8001/health && echo ""
+	@curl -sf http://localhost:8002/health && echo ""
+	@curl -sf http://localhost:3000/api/health && echo ""
+	@curl -sf http://localhost:3001/api/health && echo ""
+
+format:
+	uv run ruff check --fix packages services
+	uv run ruff format packages services
+	pnpm --dir apps/ceylongate format
+	pnpm --dir apps/cinnamon-concierge format
+
+lint:
+	uv run ruff check packages services
+	uv run ruff format --check packages services
+	pnpm --dir apps/ceylongate lint
+	pnpm --dir apps/ceylongate format:check
+	pnpm --dir apps/cinnamon-concierge lint
+	pnpm --dir apps/cinnamon-concierge format:check
+
+docker-up:
+	docker compose up --build
+
+docker-down:
+	docker compose down

@@ -1,0 +1,127 @@
+services:
+  postgres-gov:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${GOV_POSTGRES_USER:-ceylongate}
+      POSTGRES_PASSWORD: ${GOV_POSTGRES_PASSWORD:-ceylongate_dev}
+      POSTGRES_DB: ${GOV_POSTGRES_DB:-ceylongate}
+    volumes:
+      - postgres_gov_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${GOV_POSTGRES_USER:-ceylongate} -d ${GOV_POSTGRES_DB:-ceylongate}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gov-net
+
+  postgres-b2b:
+    image: postgres:16-alpine
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: ${B2B_POSTGRES_USER:-cinnamon}
+      POSTGRES_PASSWORD: ${B2B_POSTGRES_PASSWORD:-cinnamon_dev}
+      POSTGRES_DB: ${B2B_POSTGRES_DB:-cinnamon_concierge}
+    volumes:
+      - postgres_b2b_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${B2B_POSTGRES_USER:-cinnamon} -d ${B2B_POSTGRES_DB:-cinnamon_concierge}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - b2b-net
+
+  gov-mcp-gateway:
+    build:
+      context: .
+      dockerfile: services/gov-mcp-gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+    networks:
+      - gov-net
+      - edge-net
+
+  agents-gov:
+    build:
+      context: .
+      dockerfile: services/agents-gov/Dockerfile
+    ports:
+      - "8001:8001"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
+    networks:
+      - gov-net
+      - edge-net
+
+  agent-b2b:
+    build:
+      context: .
+      dockerfile: services/agent-b2b/Dockerfile
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres-b2b:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
+      AGENTS_GOV_URL: http://agents-gov:8001
+      DATABASE_URL: postgresql+asyncpg://${B2B_POSTGRES_USER:-cinnamon}:${B2B_POSTGRES_PASSWORD:-cinnamon_dev}@postgres-b2b:5432/${B2B_POSTGRES_DB:-cinnamon_concierge}
+    networks:
+      - b2b-net
+      - edge-net
+
+  ceylongate:
+    build:
+      context: ./apps/ceylongate
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NEXT_PUBLIC_GOV_MCP_GATEWAY_URL: http://localhost:8000
+      NEXT_PUBLIC_AGENTS_GOV_URL: http://localhost:8001
+    networks:
+      - gov-net
+
+  cinnamon-concierge:
+    build:
+      context: ./apps/cinnamon-concierge
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NEXT_PUBLIC_AGENT_B2B_URL: http://localhost:8002
+    networks:
+      - b2b-net
+
+networks:
+  gov-net:
+  b2b-net:
+  edge-net:
+
+volumes:
+  postgres_gov_data:
+  postgres_b2b_data:

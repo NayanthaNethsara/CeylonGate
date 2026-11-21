@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --background-light: #ffffff;
+  --background-dark: #0a0a0a;
+  --foreground-light: #171717;
+  --foreground-dark: #ededed;
+  --surface-light: #f4f4f5;
+  --surface-dark: #18181b;
+  --border-light: #d4d4d8;
+  --border-dark: #3f3f46;
+  --muted-foreground-light: #52525b;
+  --muted-foreground-dark: #a1a1aa;
+  --success-light: #15803d;
+  --success-dark: #4ade80;
+  --destructive-light: #b91c1c;
+  --destructive-dark: #f87171;
+
+  --background: var(--background-light);
+  --foreground: var(--foreground-light);
+  --surface: var(--surface-light);
+  --border: var(--border-light);
+  --muted-foreground: var(--muted-foreground-light);
+  --success: var(--success-light);
+  --destructive: var(--destructive-light);
+
+  color-scheme: light dark;
+
+  @media (prefers-color-scheme: dark) {
+    --background: var(--background-dark);
+    --foreground: var(--foreground-dark);
+    --surface: var(--surface-dark);
+    --border: var(--border-dark);
+    --muted-foreground: var(--muted-foreground-dark);
+    --success: var(--success-dark);
+    --destructive: var(--destructive-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --background: light-dark(var(--background-light), var(--background-dark));
+    --foreground: light-dark(var(--foreground-light), var(--foreground-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --muted-foreground: light-dark(var(--muted-foreground-light), var(--muted-foreground-dark));
+    --success: light-dark(var(--success-light), var(--success-dark));
+    --destructive: light-dark(var(--destructive-light), var(--destructive-dark));
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-success: var(--success);
+  --color-destructive: var(--destructive);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}

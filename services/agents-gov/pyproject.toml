@@ -3,6 +3,8 @@ name = "agents-gov"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "aiosqlite>=0.21.0",
+    "asyncpg>=0.30.0",
     "ceylongate-core",
     "fastapi>=0.115.0",
     "google-adk[a2a,mcp]>=1.0.0",

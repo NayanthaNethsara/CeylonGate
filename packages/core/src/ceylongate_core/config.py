@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     database_url: str = ""
     gov_database_url: str = ""
+    b2b_database_url: str = ""
 
     gov_llm_provider: str = "gemini"
     gov_llm_model: str = "gemini-2.5-flash"
@@ -43,6 +44,10 @@ class Settings(BaseSettings):
     @property
     def resolved_gov_database_url(self) -> str:
         return self.database_url or self.gov_database_url or "sqlite+aiosqlite:///./gov_sandbox.db"
+
+    @property
+    def resolved_b2b_database_url(self) -> str:
+        return self.database_url or self.b2b_database_url or "sqlite+aiosqlite:///./b2b_sandbox.db"
 
     @property
     def resolved_wso2_jwks_url(self) -> str:

@@ -1,0 +1,336 @@
+import base64
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import jwt
+import pytest
+from agent_b2b.concierge_agent import (
+    build_concierge_agent,
+)
+from agent_b2b.concierge_agent import (
+    close_session_service as close_b2b_sessions,
+)
+from agent_b2b.concierge_agent import (
+    configure_session_service as configure_b2b_sessions,
+)
+from agent_b2b.main import app as b2b_app
+from agent_b2b.main import get_concierge_runner
+from agents_gov.agents import (
+    build_citizen_agent,
+    build_immigration_agent,
+    build_officer_agent,
+)
+from agents_gov.auth import get_token_verifier as get_agents_verifier
+from agents_gov.main import app as agents_app
+from agents_gov.routes.agents import get_agent_runner
+from agents_gov.runner import (
+    close_session_service as close_gov_sessions,
+)
+from agents_gov.runner import (
+    configure_session_service as configure_gov_sessions,
+)
+from ceylongate_core import (
+    JWKSKeyProvider,
+    LLMConfigError,
+    Settings,
+    TokenVerifier,
+    resolve_adk_model,
+)
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+from google.adk.models.lite_llm import LiteLlm
+from google.adk.tools.mcp_tool import McpToolset
+from jwt.algorithms import RSAAlgorithm
+
+TEST_ISSUER = "https://api.asgardeo.io/t/ceylongate-test/oauth2/token"
+
+
+def _generate_rsa_pair() -> tuple[rsa.RSAPrivateKey, dict[str, Any]]:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk_dict = json.loads(RSAAlgorithm.to_jwk(private_key.public_key()))
+    jwk_dict["kid"] = "agents-test-key"
+    jwk_dict["use"] = "sig"
+    jwk_dict["alg"] = "RS256"
+    return private_key, jwk_dict
+
+
+def _mint_token(
+    private_key: rsa.RSAPrivateKey,
+    *,
+    sub: str,
+    scope: str,
+    aud: str,
+    act_sub: str | None = None,
+) -> str:
+    now = int(time.time())
+    payload: dict[str, Any] = {
+        "sub": sub,
+        "iss": TEST_ISSUER,
+        "aud": aud,
+        "scope": scope,
+        "client_id": "test-client",
+        "iat": now,
+        "exp": now + 300,
+    }
+    if act_sub is not None:
+        payload["act"] = {"sub": act_sub}
+        payload["aut"] = "APPLICATION_USER"
+    return jwt.encode(payload, private_key, algorithm="RS256", headers={"kid": "agents-test-key"})
+
+
+def _make_verifier(jwks_payload: dict[str, Any]) -> TokenVerifier:
+    async def load_keys() -> dict[str, Any]:
+        return jwks_payload
+
+    provider = JWKSKeyProvider(jwks_url="", keys_loader=load_keys)
+    return TokenVerifier(key_provider=provider, issuer=TEST_ISSUER)
+
+
+def test_resolve_adk_model() -> None:
+    gemini_settings = Settings(gov_llm_provider="gemini", gov_llm_model="gemini-2.5-flash")
+    assert resolve_adk_model("gov", gemini_settings) == "gemini-2.5-flash"
+
+    gemma_settings = Settings(
+        gov_llm_provider="openai_compatible",
+        gov_llm_model="openai/gemma-4-12b-it",
+        gov_llm_api_base="https://api.roar-ai.example/v1",
+        gov_llm_api_key="roar-test-key",
+    )
+    resolved = resolve_adk_model("gov", gemma_settings)
+    assert isinstance(resolved, LiteLlm)
+    assert resolved.model == "openai/gemma-4-12b-it"
+
+    with pytest.raises(LLMConfigError):
+        resolve_adk_model("gov", Settings(gov_llm_provider="unknown", gov_llm_model="x"))
+
+    with pytest.raises(LLMConfigError):
+        resolve_adk_model("b2b", Settings(b2b_llm_provider="gemini", b2b_llm_model=" "))
+
+
+async def test_agent_builders_enforce_protocol_boundaries() -> None:
+    settings = Settings(
+        gov_mcp_gateway_url="http://gateway.local:8000",
+        agents_gov_url="http://agents.local:8001",
+    )
+
+    immigration = build_immigration_agent(bearer_token="imm-tok", settings=settings)
+    assert isinstance(immigration.tools[0], McpToolset)
+    assert immigration.tools[0]._connection_params.url == "http://gateway.local:8000/mcp/internal/"
+    assert immigration.tools[0].tool_filter == ["check_eta_status"]
+
+    officer = build_officer_agent(bearer_token="off-tok", settings=settings)
+    assert isinstance(officer.tools[0], McpToolset)
+    assert officer.tools[0]._connection_params.url == "http://gateway.local:8000/mcp/internal/"
+    assert officer.tools[0].tool_filter == ["update_park_block_status"]
+
+    citizen = build_citizen_agent(bearer_token="cit-tok", settings=settings)
+    assert isinstance(citizen.tools[0], McpToolset)
+    assert citizen.tools[0]._connection_params.url == "http://gateway.local:8000/mcp/public/"
+    assert citizen.tools[0]._use_mcp_resources is True
+
+    concierge = build_concierge_agent(bearer_token="b2b-tok", settings=settings)
+    try:
+        assert isinstance(concierge.tools[0], McpToolset)
+        assert concierge.tools[0]._connection_params.url == "http://gateway.local:8000/mcp/public/"
+        assert "/mcp/internal" not in concierge.tools[0]._connection_params.url
+        assert concierge.tools[0]._use_mcp_resources is True
+        assert concierge.tools[0]._connection_params.headers == {"Authorization": "Bearer b2b-tok"}
+        assert len(concierge.sub_agents) == 1
+        remote = concierge.sub_agents[0]
+        assert isinstance(remote, RemoteA2aAgent)
+        assert (
+            remote._agent_card_source
+            == "http://agents.local:8001/a2a/immigration/.well-known/agent-card.json"
+        )
+    finally:
+        for sub_agent in concierge.sub_agents:
+            client = getattr(sub_agent, "_httpx_client", None)
+            if client is not None and not client.is_closed:
+                await client.aclose()
+
+
+async def test_database_session_service_persists_across_restarts(tmp_path: Path) -> None:
+    gov_db = f"sqlite+aiosqlite:///{tmp_path / 'gov_sessions.db'}"
+    b2b_db = f"sqlite+aiosqlite:///{tmp_path / 'b2b_sessions.db'}"
+
+    gov_svc = configure_gov_sessions(gov_db)
+    await gov_svc.create_session(
+        app_name="gov_officer_publisher_agent",
+        user_id="u1",
+        session_id="s1",
+    )
+    await close_gov_sessions()
+
+    gov_svc_reopened = configure_gov_sessions(gov_db)
+    gov_loaded = await gov_svc_reopened.get_session(
+        app_name="gov_officer_publisher_agent",
+        user_id="u1",
+        session_id="s1",
+    )
+    assert gov_loaded is not None
+    assert gov_loaded.id == "s1"
+    await close_gov_sessions()
+
+    b2b_svc = configure_b2b_sessions(b2b_db)
+    await b2b_svc.create_session(app_name="cinnamon_life_concierge", user_id="g1", session_id="b1")
+    await close_b2b_sessions()
+
+    b2b_svc_reopened = configure_b2b_sessions(b2b_db)
+    b2b_loaded = await b2b_svc_reopened.get_session(
+        app_name="cinnamon_life_concierge",
+        user_id="g1",
+        session_id="b1",
+    )
+    assert b2b_loaded is not None
+    assert b2b_loaded.id == "b1"
+    await close_b2b_sessions()
+
+
+def test_a2a_discovery_and_rpc_auth() -> None:
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]})
+    agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
+
+    try:
+        with TestClient(agents_app) as client:
+            card_resp = client.get("/a2a/immigration/.well-known/agent-card.json")
+            assert card_resp.status_code == 200
+            card = card_resp.json()
+            assert card["name"] == "gov_immigration_agent"
+            assert card["supportedInterfaces"][0]["url"].endswith("/a2a/immigration")
+
+            unauth_rpc = client.post("/a2a/immigration", json={"jsonrpc": "2.0", "id": "1"})
+            assert unauth_rpc.status_code == 401
+
+            bad_rpc = client.post(
+                "/a2a/immigration",
+                headers={"Authorization": "Bearer not-a-jwt"},
+                json={"jsonrpc": "2.0", "id": "1"},
+            )
+            assert bad_rpc.status_code == 401
+    finally:
+        agents_app.dependency_overrides.clear()
+
+
+def test_officer_and_citizen_endpoints() -> None:
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]})
+    captured_calls: list[dict[str, Any]] = []
+
+    async def fake_runner(agent: Any, **kwargs: Any) -> str:
+        captured_calls.append({"agent": agent, **kwargs})
+        return f"handled:{kwargs['message']}"
+
+    agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
+    agents_app.dependency_overrides[get_agent_runner] = lambda: fake_runner
+
+    officer_token = _mint_token(
+        private_key,
+        sub="warden@yala.gov.lk",
+        scope="mcp:update_park_status",
+        aud="gov-mcp-internal",
+    )
+    no_scope_token = _mint_token(
+        private_key,
+        sub="warden@yala.gov.lk",
+        scope="mcp:read_wildlife",
+        aud="gov-mcp-internal",
+    )
+    citizen_token = _mint_token(
+        private_key,
+        sub="citizen@demo.lk",
+        scope="mcp:read_wildlife",
+        aud="gov-mcp-public",
+    )
+
+    try:
+        with TestClient(agents_app) as client:
+            assert (
+                client.post("/api/officer/publish", json={"message": "Close Yala-1"}).status_code
+                == 401
+            )
+            assert (
+                client.post(
+                    "/api/officer/publish",
+                    headers={"Authorization": f"Bearer {no_scope_token}"},
+                    json={"message": "Close Yala-1"},
+                ).status_code
+                == 403
+            )
+
+            off_resp = client.post(
+                "/api/officer/publish",
+                headers={"Authorization": f"Bearer {officer_token}"},
+                json={"message": "Close Yala-1 for flooding", "session_id": "off-sess-1"},
+            )
+            assert off_resp.status_code == 200
+            assert off_resp.json()["session_id"] == "off-sess-1"
+            assert off_resp.json()["actor"]["subject"] == "warden@yala.gov.lk"
+            assert captured_calls[0]["agent"].tools[0]._connection_params.headers == {
+                "Authorization": f"Bearer {officer_token}"
+            }
+
+            assert (
+                client.post(
+                    "/api/citizen/assist",
+                    headers={"Authorization": f"Bearer {citizen_token}"},
+                    json={"message": "Check doc", "image_base64": "%%%invalid%%%"},
+                ).status_code
+                == 400
+            )
+
+            encoded_img = base64.b64encode(b"fake-jpeg-bytes").decode("ascii")
+            cit_resp = client.post(
+                "/api/citizen/assist",
+                headers={"Authorization": f"Bearer {citizen_token}"},
+                json={
+                    "message": "Check my Grama Niladhari letter",
+                    "image_base64": encoded_img,
+                    "image_mime_type": "image/png",
+                },
+            )
+            assert cit_resp.status_code == 200
+            assert captured_calls[1]["image_bytes"] == b"fake-jpeg-bytes"
+            assert captured_calls[1]["image_mime_type"] == "image/png"
+    finally:
+        agents_app.dependency_overrides.clear()
+
+
+async def test_concierge_chat_forwards_token() -> None:
+    captured: list[dict[str, Any]] = []
+
+    async def fake_runner(agent: Any, **kwargs: Any) -> str:
+        try:
+            captured.append({"agent": agent, **kwargs})
+            return "Planned Ella and Yala-5 itinerary"
+        finally:
+            for sub_agent in agent.sub_agents:
+                client = getattr(sub_agent, "_httpx_client", None)
+                if client is not None and not client.is_closed:
+                    await client.aclose()
+
+    b2b_app.dependency_overrides[get_concierge_runner] = lambda: fake_runner
+    try:
+        with TestClient(b2b_app) as client:
+            resp = client.post(
+                "/api/concierge/chat",
+                headers={"Authorization": "Bearer b2b-delegated-jwt"},
+                json={
+                    "message": "Plan my 5-day Ella and Yala trip",
+                    "user_id": "tourist-88",
+                    "session_id": "trip-88",
+                },
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["reply"] == "Planned Ella and Yala-5 itinerary"
+            assert body["session_id"] == "trip-88"
+            assert body["user_id"] == "tourist-88"
+            assert captured[0]["agent"].tools[0]._connection_params.headers == {
+                "Authorization": "Bearer b2b-delegated-jwt"
+            }
+    finally:
+        b2b_app.dependency_overrides.clear()

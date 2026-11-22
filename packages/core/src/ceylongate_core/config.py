@@ -21,6 +21,17 @@ class Settings(BaseSettings):
     database_url: str = ""
     gov_database_url: str = ""
 
+    gov_llm_provider: str = "gemini"
+    gov_llm_model: str = "gemini-2.5-flash"
+    gov_llm_api_base: str = ""
+    gov_llm_api_key: str = ""
+
+    b2b_llm_provider: str = "gemini"
+    b2b_llm_model: str = "gemini-2.5-flash"
+    b2b_llm_api_base: str = ""
+    b2b_llm_api_key: str = ""
+    google_api_key: str = ""
+
     wso2_base_url: str = ""
     wso2_issuer: str = ""
     wso2_jwks_url: str = ""

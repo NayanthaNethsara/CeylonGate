@@ -369,6 +369,24 @@ def test_mcp_auth_boundaries_and_audit_endpoints(tmp_path: Path) -> None:
             assert audit_resp.status_code == 200
             assert metrics_resp.status_code == 200
             assert metrics_resp.json()["total_calls"] == 0
+
+            yala_resp = client.get("/api/parks/yala")
+            assert yala_resp.status_code == 200
+            assert [block["block_code"] for block in yala_resp.json()] == [
+                "Yala-1",
+                "Yala-2",
+                "Yala-5",
+            ]
+
+            cors_resp = client.options(
+                "/health",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            assert cors_resp.status_code == 200
+            assert cors_resp.headers["access-control-allow-origin"] == "http://localhost:3000"
     finally:
         gateway_app.dependency_overrides.clear()
 

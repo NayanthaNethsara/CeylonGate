@@ -2,8 +2,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from ceylongate_core import ActorContext, TokenVerifier
+from ceylongate_core import ActorContext, TokenVerifier, get_settings
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from agents_gov.agents import create_immigration_a2a_app
 from agents_gov.auth import A2AAuthMiddleware, get_token_verifier, require_auth
@@ -23,6 +24,13 @@ async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="CeylonGate Sovereign Gov Agents", lifespan=app_lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().resolved_cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def _resolve_verifier() -> TokenVerifier:

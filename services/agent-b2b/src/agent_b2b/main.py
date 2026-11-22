@@ -3,7 +3,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+from ceylongate_core import get_settings
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -38,6 +40,13 @@ async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="CeylonGate B2B Concierge Agent", lifespan=app_lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().resolved_cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def get_concierge_runner() -> ConciergeTurnRunner:

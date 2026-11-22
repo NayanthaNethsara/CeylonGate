@@ -5,6 +5,8 @@ requires-python = ">=3.11"
 dependencies = [
     "ceylongate-core",
     "fastapi>=0.115.0",
+    "google-adk[a2a,mcp]>=1.0.0",
+    "litellm>=1.60.0",
     "uvicorn[standard]>=0.34.0",
 ]
 

@@ -1,0 +1,92 @@
+import base64
+import binascii
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+
+from ceylongate_core import ActorContext, get_settings
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field
+
+from agents_gov.agents import build_citizen_agent, build_officer_agent
+from agents_gov.auth import bearer_scheme, require_auth
+from agents_gov.runner import run_agent_turn
+
+router = APIRouter(prefix="/api", tags=["agents"])
+AgentTurnRunner = Callable[..., Awaitable[str]]
+
+_officer_auth = require_auth(
+    required_scopes=("mcp:update_park_status",),
+    expected_audience=get_settings().wso2_internal_audience,
+)
+_citizen_auth = require_auth()
+
+
+class OfficerPublishRequest(BaseModel):
+    message: str = Field(min_length=1)
+    session_id: str | None = None
+
+
+class CitizenAssistRequest(BaseModel):
+    message: str = Field(min_length=1)
+    session_id: str | None = None
+    image_base64: str | None = None
+    image_mime_type: str = "image/jpeg"
+
+
+class AgentReplyResponse(BaseModel):
+    reply: str
+    session_id: str
+    actor: ActorContext
+
+
+def get_agent_runner() -> AgentTurnRunner:
+    return run_agent_turn
+
+
+@router.post("/officer/publish", response_model=AgentReplyResponse)
+async def publish_officer_update(
+    payload: OfficerPublishRequest,
+    actor: Annotated[ActorContext, Depends(_officer_auth)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    runner: Annotated[AgentTurnRunner, Depends(get_agent_runner)],
+) -> AgentReplyResponse:
+    session_id = payload.session_id or f"officer-{uuid.uuid4().hex[:12]}"
+    bearer_token = credentials.credentials if credentials else None
+    agent = build_officer_agent(bearer_token=bearer_token)
+    reply = await runner(
+        agent,
+        user_id=actor.subject,
+        session_id=session_id,
+        message=payload.message,
+    )
+    return AgentReplyResponse(reply=reply, session_id=session_id, actor=actor)
+
+
+@router.post("/citizen/assist", response_model=AgentReplyResponse)
+async def assist_citizen(
+    payload: CitizenAssistRequest,
+    actor: Annotated[ActorContext, Depends(_citizen_auth)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    runner: Annotated[AgentTurnRunner, Depends(get_agent_runner)],
+) -> AgentReplyResponse:
+    image_bytes: bytes | None = None
+    if payload.image_base64:
+        try:
+            image_bytes = base64.b64decode(payload.image_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 image payload") from exc
+
+    session_id = payload.session_id or f"citizen-{uuid.uuid4().hex[:12]}"
+    bearer_token = credentials.credentials if credentials else None
+    agent = build_citizen_agent(bearer_token=bearer_token)
+    reply = await runner(
+        agent,
+        user_id=actor.subject,
+        session_id=session_id,
+        message=payload.message,
+        image_bytes=image_bytes,
+        image_mime_type=payload.image_mime_type if image_bytes is not None else None,
+    )
+    return AgentReplyResponse(reply=reply, session_id=session_id, actor=actor)

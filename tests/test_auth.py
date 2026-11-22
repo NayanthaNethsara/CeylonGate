@@ -1,5 +1,6 @@
 import json
 import time
+from pathlib import Path
 from typing import Annotated, Any
 
 import jwt
@@ -12,6 +13,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from gov_mcp_gateway.auth import get_token_verifier as get_gateway_verifier
 from gov_mcp_gateway.auth import require_auth as gateway_require_auth
+from gov_mcp_gateway.db import configure_database
 from gov_mcp_gateway.main import app as gateway_app
 from jwt.algorithms import RSAAlgorithm
 
@@ -141,9 +143,10 @@ async def test_verify_rejects_expired_bad_sig_wrong_issuer_and_audience() -> Non
     assert aud_err.value.status_code == 401
 
 
-def test_gateway_and_agents_whoami_endpoints() -> None:
+def test_gateway_and_agents_whoami_endpoints(tmp_path: Path) -> None:
     private_key, jwk = _generate_rsa_pair()
     verifier = _make_verifier({"keys": [jwk]})
+    configure_database(f"sqlite+aiosqlite:///{tmp_path / 'auth_whoami.db'}")
     delegated_token = _mint_token(
         private_key,
         sub="tourist-42",

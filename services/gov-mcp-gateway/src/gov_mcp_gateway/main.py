@@ -4,6 +4,7 @@ from typing import Annotated
 
 from ceylongate_core import ActorContext, TokenVerifier, get_settings
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from gov_mcp_gateway.auth import MCPAuthMiddleware, get_token_verifier, require_auth
 from gov_mcp_gateway.db import close_db, init_db, open_session, seed_database
@@ -40,6 +41,13 @@ def _resolve_verifier() -> TokenVerifier:
 
 
 settings = get_settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.resolved_cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount(
     "/mcp/public",
     MCPAuthMiddleware(

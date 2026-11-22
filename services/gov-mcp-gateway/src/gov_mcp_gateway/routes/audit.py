@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gov_mcp_gateway.auth import require_auth
 from gov_mcp_gateway.db import get_db_session
-from gov_mcp_gateway.repositories import get_governance_metrics, list_audit_logs
+from gov_mcp_gateway.repositories import (
+    get_governance_metrics,
+    list_audit_logs,
+    list_park_blocks,
+)
 
 router = APIRouter(prefix="/api", tags=["governance"])
 _audit_auth = require_auth(
@@ -47,3 +51,22 @@ async def read_governance_metrics(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, int]:
     return await get_governance_metrics(session)
+
+
+@router.get("/parks/yala")
+async def read_yala_parks(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> list[dict[str, Any]]:
+    blocks = await list_park_blocks(session)
+    return [
+        {
+            "park_name": block.park_name,
+            "block_code": block.block_code,
+            "status": block.status,
+            "reason": block.reason,
+            "reopens_at": block.reopens_at,
+            "updated_by": block.updated_by,
+            "updated_at": block.updated_at.isoformat(),
+        }
+        for block in blocks
+    ]

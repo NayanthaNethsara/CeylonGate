@@ -5,7 +5,7 @@ from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.agents import LlmAgent
 from starlette.applications import Starlette
 
-from agents_gov.agents.mcp import build_mcp_toolset
+from agents_gov.agents.mcp import WSO2AgentTokenProvider, build_mcp_toolset
 
 
 def build_immigration_agent(
@@ -14,10 +14,27 @@ def build_immigration_agent(
 ) -> LlmAgent:
     active_settings = settings or get_settings()
     mcp_url = f"{active_settings.gov_mcp_gateway_url.rstrip('/')}/mcp/internal/"
+
+    header_provider = None
+    if (
+        bearer_token is None
+        and active_settings.resolved_wso2_issuer
+        and active_settings.wso2_gov_immigration_agent_id
+        and active_settings.wso2_gov_immigration_agent_secret
+    ):
+        header_provider = WSO2AgentTokenProvider(
+            token_url=active_settings.resolved_wso2_issuer,
+            client_id=active_settings.wso2_gov_immigration_agent_id,
+            client_secret=active_settings.wso2_gov_immigration_agent_secret,
+            scope="mcp:check_eta",
+            resource=active_settings.wso2_internal_audience,
+        )
+
     toolset = build_mcp_toolset(
         mcp_url,
         bearer_token=bearer_token,
         tool_filter=["check_eta_status"],
+        header_provider=header_provider,
     )
     return LlmAgent(
         model=resolve_adk_model("gov", active_settings),

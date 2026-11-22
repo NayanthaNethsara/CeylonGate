@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from agent_b2b.concierge_agent import (
@@ -22,6 +23,7 @@ from agents_gov.agents import (
     build_immigration_agent,
     build_officer_agent,
 )
+from agents_gov.agents.mcp import WSO2AgentTokenProvider
 from agents_gov.auth import get_token_verifier as get_agents_verifier
 from agents_gov.main import app as agents_app
 from agents_gov.routes.agents import get_agent_runner
@@ -334,3 +336,36 @@ async def test_concierge_chat_forwards_token() -> None:
             }
     finally:
         b2b_app.dependency_overrides.clear()
+
+
+async def test_immigration_agent_token_provider_caches_token() -> None:
+    call_count = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        return httpx.Response(200, json={"access_token": "imm-agent-jwt", "expires_in": 300})
+
+    provider = WSO2AgentTokenProvider(
+        token_url="https://api.asgardeo.io/t/demo/oauth2/token",
+        client_id="imm-id",
+        client_secret="imm-secret",
+        scope="mcp:check_eta",
+        resource="gov-mcp-internal",
+        transport=httpx.MockTransport(handler),
+    )
+
+    first = await provider()
+    second = await provider()
+    assert first == {"Authorization": "Bearer imm-agent-jwt"}
+    assert second == {"Authorization": "Bearer imm-agent-jwt"}
+    assert call_count == 1
+
+    settings = Settings(
+        wso2_base_url="https://api.asgardeo.io/t/demo",
+        wso2_gov_immigration_agent_id="imm-id",
+        wso2_gov_immigration_agent_secret="imm-secret",
+    )
+    immigration = build_immigration_agent(settings=settings)
+    assert isinstance(immigration.tools[0], McpToolset)
+    assert isinstance(immigration.tools[0]._header_provider, WSO2AgentTokenProvider)

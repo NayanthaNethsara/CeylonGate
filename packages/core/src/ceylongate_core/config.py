@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     gov_mcp_gateway_url: str = "http://localhost:8000"
     agents_gov_url: str = "http://localhost:8001"
     agent_b2b_url: str = "http://localhost:8002"
+    cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     database_url: str = ""
     gov_database_url: str = ""
@@ -38,8 +39,14 @@ class Settings(BaseSettings):
     wso2_jwks_url: str = ""
     wso2_public_audience: str = "gov-mcp-public"
     wso2_internal_audience: str = "gov-mcp-internal"
+    wso2_gov_immigration_agent_id: str = ""
+    wso2_gov_immigration_agent_secret: str = ""
     wso2_jwks_cache_ttl_seconds: int = 300
     wso2_allowed_algorithms: tuple[str, ...] = ("RS256",)
+
+    @property
+    def resolved_cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
     def resolved_gov_database_url(self) -> str:

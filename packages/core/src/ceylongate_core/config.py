@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     agent_b2b_url: str = "http://localhost:8002"
 
     database_url: str = ""
+    gov_database_url: str = ""
 
     wso2_base_url: str = ""
     wso2_issuer: str = ""
@@ -27,6 +28,10 @@ class Settings(BaseSettings):
     wso2_internal_audience: str = "gov-mcp-internal"
     wso2_jwks_cache_ttl_seconds: int = 300
     wso2_allowed_algorithms: tuple[str, ...] = ("RS256",)
+
+    @property
+    def resolved_gov_database_url(self) -> str:
+        return self.database_url or self.gov_database_url or "sqlite+aiosqlite:///./gov_sandbox.db"
 
     @property
     def resolved_wso2_jwks_url(self) -> str:

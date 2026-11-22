@@ -1,8 +1,67 @@
-from fastapi import FastAPI
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Annotated
 
-app = FastAPI(title="CeylonGate B2B Concierge Agent")
+from fastapi import Depends, FastAPI
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+from agent_b2b.concierge_agent import (
+    build_concierge_agent,
+    close_session_service,
+    run_concierge_turn,
+)
+
+bearer_scheme = HTTPBearer(auto_error=False)
+ConciergeTurnRunner = Callable[..., Awaitable[str]]
+
+
+class ConciergeChatRequest(BaseModel):
+    message: str = Field(min_length=1)
+    session_id: str | None = None
+    user_id: str = "guest-demo"
+
+
+class ConciergeChatResponse(BaseModel):
+    reply: str
+    session_id: str
+    user_id: str
+
+
+@asynccontextmanager
+async def app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await close_session_service()
+
+
+app = FastAPI(title="CeylonGate B2B Concierge Agent", lifespan=app_lifespan)
+
+
+def get_concierge_runner() -> ConciergeTurnRunner:
+    return run_concierge_turn
 
 
 @app.get("/health")
 async def read_health() -> dict[str, str]:
     return {"status": "ok", "service": "agent-b2b"}
+
+
+@app.post("/api/concierge/chat", response_model=ConciergeChatResponse)
+async def chat_with_concierge(
+    payload: ConciergeChatRequest,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    runner: Annotated[ConciergeTurnRunner, Depends(get_concierge_runner)],
+) -> ConciergeChatResponse:
+    session_id = payload.session_id or f"b2b-{uuid.uuid4().hex[:12]}"
+    bearer_token = credentials.credentials if credentials else None
+    agent = build_concierge_agent(bearer_token=bearer_token)
+    reply = await runner(
+        agent,
+        user_id=payload.user_id,
+        session_id=session_id,
+        message=payload.message,
+    )
+    return ConciergeChatResponse(reply=reply, session_id=session_id, user_id=payload.user_id)

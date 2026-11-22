@@ -1,0 +1,66 @@
+# Web Applications & End-to-End Local Testing Guide
+
+CeylonGate splits the UI into two standalone Next.js applications to reflect the Sovereign Government vs. External B2B system boundary:
+
+- **`apps/ceylongate`** (port `3000`): Sovereign Government Platform containing the Officer Command Box, Free Citizen Voice/Document Assistant, and PDPA Audit & LKR Revenue Oversight Dashboard.
+- **`apps/cinnamon-concierge`** (port `3001`): External B2B Hotel Concierge chat UI with a WSO2 OAuth 2.1 + PKCE scoped consent modal.
+
+---
+
+## 1. Environment & WSO2 Callback Requirements
+
+Both Next.js `next.config.ts` files automatically load variables from the repository root `.env` file (`loadEnvConfig` from `@next/env`). Ensure the following are set in `.env`:
+
+- `GOOGLE_API_KEY`: Gemini API key for ADK agents
+- `NEXT_PUBLIC_WSO2_BASE_URL` (e.g., `https://api.asgardeo.io/t/<org_name>`)
+- `NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID`
+- `NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID`
+- `WSO2_GOV_IMMIGRATION_AGENT_ID` and `WSO2_GOV_IMMIGRATION_AGENT_SECRET` (for `gov_immigration_agent` calling `/mcp/internal/`)
+
+In your WSO2 / Choreo Labs Console:
+
+1. Both SPA applications must allow `http://localhost:3000/api/auth/callback` (`ceylongate-gov-portal`) and `http://localhost:3001/api/auth/callback` (`cinnamon-life-concierge`) as authorized redirect URLs, plus **Allowed Origins** `http://localhost:3000` and `http://localhost:3001` for browser PKCE token exchange CORS.
+2. Public clients use PKCE (`S256`) directly from the browser (`src/lib/auth.ts`).
+
+---
+
+## 2. Running Locally (5 Processes)
+
+Start Postgres first if using PostgreSQL (otherwise `gov-mcp-gateway`, `agents-gov`, and `agent-b2b` fall back to SQLite when `GOV_DATABASE_URL` / `B2B_DATABASE_URL` are unset):
+
+```bash
+make db-up
+```
+
+Run each service in a separate terminal:
+
+```bash
+make dev-gateway      # Port 8000: FastMCP + DB + Audit API
+make dev-agents-gov   # Port 8001: Officer, Citizen & Immigration A2A Agents
+make dev-agent-b2b    # Port 8002: Cinnamon Life Concierge Agent
+make dev-ceylongate   # Port 3000: CeylonGate Sovereign Portal
+make dev-cinnamon     # Port 3001: Cinnamon Life Concierge UI
+```
+
+Verify all five health endpoints:
+
+```bash
+make health
+```
+
+---
+
+## 3. End-to-End Test Walkthrough
+
+1. **Officer Live State Update (`http://localhost:3000` — Officer Command tab):**
+   - Click **Sign In with WSO2** (or **Paste Bearer Token** with `mcp:update_park_status` and `gov:read_audit`).
+   - Use **Preset: Flood Closure** (*"Close Yala Block 1 for 3 days due to flooding"*) and click **Publish Live State**.
+   - Verify **Live Yala Park Status** refreshes and shows `Yala-1` as `CLOSED`.
+2. **External B2B Planning & Consent (`http://localhost:3001`):**
+   - Click **Grant Scoped Consent**, review the requested public MCP scopes, and click **Continue to WSO2 Consent** to sign in as a tourist.
+   - Click **Load 5-Day Ella & Yala Prompt** and send.
+   - The concierge delegates ETA verification (`GB9948210`) over A2A to `agents-gov`, inspects live Yala status via `/mcp/public/`, adapts around closed `Yala-1`, and coordinates bookings.
+3. **Free Multilingual Citizen Assistant (`http://localhost:3000` — Citizen Assistant tab):**
+   - Select Sinhala (`si-LK`), Tamil (`ta-LK`), or English (`en-US`), optionally speak via the browser **Speak (Mic)** button or upload a document image, and send.
+4. **PDPA Audit & Revenue Metering (`http://localhost:3000` — Oversight Dashboard tab):**
+   - Click **Refresh Audit** to inspect total calls, commercial vs. free calls, denied calls, metered LKR revenue, and per-call `sub` / `act.sub` entries.

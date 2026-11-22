@@ -1,4 +1,4 @@
-.PHONY: sync db-up db-down dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint docker-up docker-down
+.PHONY: sync db-up db-down seed dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint docker-up docker-down
 
 sync:
 	uv sync --all-packages
@@ -10,6 +10,9 @@ db-up:
 
 db-down:
 	docker compose stop postgres-gov postgres-b2b
+
+seed:
+	uv run python -m gov_mcp_gateway.db.seed
 
 dev-gateway:
 	uv run uvicorn gov_mcp_gateway.main:app --reload --port 8000

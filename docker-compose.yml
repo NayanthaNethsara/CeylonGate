@@ -59,11 +59,15 @@ services:
       dockerfile: services/agents-gov/Dockerfile
     ports:
       - "8001:8001"
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
     environment:
       GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
+      DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
     networks:
       - gov-net
       - edge-net

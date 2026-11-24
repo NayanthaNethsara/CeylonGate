@@ -1,15 +1,26 @@
 "use client";
 
 import { ChangeEvent, FormEvent, KeyboardEvent, useState } from "react";
-import { ArrowUp, Languages, Loader2, Mic, MicOff, Paperclip, ShieldCheck, X } from "lucide-react";
+import {
+  ArrowUp,
+  Image as ImageIcon,
+  Loader2,
+  Mic,
+  MicOff,
+  Paperclip,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { FormattedText } from "@/components/FormattedText";
+import { ProtocolTrace } from "@/components/ProtocolTrace";
 import { AlertBanner, StatusBadge } from "@/components/ui";
-import { sendCitizenAssist } from "@/lib/api";
+import { type ProtocolTraceItem, sendCitizenAssist } from "@/lib/api";
 
 interface CitizenMessage {
   role: "user" | "assistant";
   text: string;
   attachmentName?: string;
+  toolTrace?: ProtocolTraceItem[];
 }
 
 interface CitizenPanelProps {
@@ -27,6 +38,12 @@ interface SpeechRecognitionInstance {
 }
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+const VOICE_LANGUAGES = [
+  { code: "si-LK", label: "Sinhala" },
+  { code: "ta-LK", label: "Tamil" },
+  { code: "en-US", label: "English" },
+] as const;
 
 const STARTER_PROMPTS = [
   {
@@ -60,6 +77,16 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function CitizenPanel({ token }: CitizenPanelProps) {
   const [language, setLanguage] = useState("si-LK");
   const [message, setMessage] = useState("");
@@ -68,6 +95,7 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
   const [imageMimeType, setImageMimeType] = useState("image/jpeg");
   const [imageName, setImageName] = useState<string | null>(null);
+  const [imageBytesSize, setImageBytesSize] = useState<number>(0);
   const [isListening, setIsListening] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,9 +143,16 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
       setImageBase64(dataUrl.slice(commaIndex + 1));
       setImageMimeType(file.type || "image/jpeg");
       setImageName(file.name);
+      setImageBytesSize(file.size);
       setError(null);
     };
     reader.readAsDataURL(file);
+  }
+
+  function clearAttachment() {
+    setImageBase64(undefined);
+    setImageName(null);
+    setImageBytesSize(0);
   }
 
   async function submitMessage() {
@@ -146,11 +181,14 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
       setSessionId(result.session_id);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: result.reply || "Request processed." },
+        {
+          role: "assistant",
+          text: result.reply || "Request processed.",
+          toolTrace: result.tool_trace,
+        },
       ]);
       setMessage("");
-      setImageBase64(undefined);
-      setImageName(null);
+      clearAttachment();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to get citizen assistance");
     } finally {
@@ -184,21 +222,26 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
           </StatusBadge>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Languages aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-          <label htmlFor="citizen-lang" className="sr-only">
-            Voice Language
-          </label>
-          <select
-            id="citizen-lang"
-            value={language}
-            onChange={(event) => setLanguage(event.target.value)}
-            className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground focus:border-accent focus:outline-none"
-          >
-            <option value="si-LK">Sinhala (si-LK)</option>
-            <option value="ta-LK">Tamil (ta-LK)</option>
-            <option value="en-US">English (en-US)</option>
-          </select>
+        <div
+          role="group"
+          aria-label="Voice input language"
+          className="inline-flex rounded-lg border border-border bg-background p-0.5"
+        >
+          {VOICE_LANGUAGES.map((lang) => (
+            <button
+              key={lang.code}
+              type="button"
+              onClick={() => setLanguage(lang.code)}
+              aria-pressed={language === lang.code}
+              className={
+                language === lang.code
+                  ? "rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground"
+                  : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              }
+            >
+              {lang.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -259,6 +302,7 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
                     CeylonGate Assistant
                   </p>
                   <FormattedText text={item.text} />
+                  <ProtocolTrace steps={item.toolTrace} />
                 </div>
               </div>
             ),
@@ -284,22 +328,24 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
       >
         <div className="rounded-2xl border border-border bg-background p-3 shadow-xs transition-colors focus-within:border-accent">
           {imageName && (
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-2.5 py-1 font-mono text-xs text-accent">
-                <Paperclip aria-hidden="true" className="h-3 w-3" />
-                <span>{imageName}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageBase64(undefined);
-                    setImageName(null);
-                  }}
-                  aria-label="Remove attachment"
-                  className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-accent/15"
-                >
-                  <X aria-hidden="true" className="h-3 w-3" />
-                </button>
-              </span>
+            <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-accent/20 bg-accent-soft px-3 py-2 text-xs text-accent">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <ImageIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span className="truncate font-mono font-medium">{imageName}</span>
+                {imageBytesSize > 0 && (
+                  <span className="shrink-0 font-mono text-[11px] opacity-80">
+                    {formatFileSize(imageBytesSize)}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={clearAttachment}
+                aria-label="Remove attachment"
+                className="rounded-full p-1 transition-colors hover:bg-accent/15"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 

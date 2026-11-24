@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 import { exchangeCodeForToken } from "@/lib/auth";
 
 function CallbackHandler() {
@@ -42,12 +43,17 @@ function CallbackHandler() {
   if (activeError) {
     return (
       <main className="flex flex-1 items-center justify-center p-6">
-        <section className="w-full max-w-md rounded-lg border border-border bg-surface p-6">
-          <h1 className="text-lg font-semibold text-destructive">Authentication Error</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{activeError}</p>
+        <section className="w-full max-w-md rounded-2xl border border-destructive/30 bg-surface p-6 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-destructive-soft text-destructive">
+              <AlertCircle aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <h1 className="text-lg font-semibold text-foreground">Authentication Error</h1>
+          </div>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{activeError}</p>
           <Link
             href="/"
-            className="mt-4 inline-block rounded border border-border px-4 py-2 text-sm font-medium text-foreground"
+            className="mt-5 inline-flex items-center rounded-xl border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-elevated"
           >
             Return to CeylonGate
           </Link>
@@ -58,7 +64,16 @@ function CallbackHandler() {
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">
-      <p className="text-sm text-muted-foreground">Completing WSO2 sign-in...</p>
+      <section className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 text-center shadow-sm">
+        <span className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-accent/25 bg-accent-soft text-accent">
+          <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+        </span>
+        <h1 className="mt-4 text-base font-semibold text-foreground">CeylonGate</h1>
+        <div className="mt-2 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+          <span>Completing WSO2 sign-in...</span>
+        </div>
+      </section>
     </main>
   );
 }
@@ -68,7 +83,12 @@ export default function AuthCallbackPage() {
     <Suspense
       fallback={
         <main className="flex flex-1 items-center justify-center p-6">
-          <p className="text-sm text-muted-foreground">Completing WSO2 sign-in...</p>
+          <section className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 text-center shadow-sm">
+            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+              <span>Completing WSO2 sign-in...</span>
+            </div>
+          </section>
         </main>
       }
     >

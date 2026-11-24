@@ -1,6 +1,9 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useState } from "react";
+import { ChangeEvent, FormEvent, KeyboardEvent, useState } from "react";
+import { ArrowUp, Languages, Loader2, Mic, MicOff, Paperclip, ShieldCheck, X } from "lucide-react";
+import { FormattedText } from "@/components/FormattedText";
+import { AlertBanner, StatusBadge } from "@/components/ui";
 import { sendCitizenAssist } from "@/lib/api";
 
 interface CitizenMessage {
@@ -24,6 +27,27 @@ interface SpeechRecognitionInstance {
 }
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+const STARTER_PROMPTS = [
+  {
+    langLabel: "Sinhala",
+    langCode: "si-LK",
+    prompt: "යාල ජාතික උද්‍යානයේ දැන් විවෘතව ඇති කොටස් මොනවාද?",
+    description: "Check live Yala National Park block openings",
+  },
+  {
+    langLabel: "Tamil",
+    langCode: "ta-LK",
+    prompt: "கண்டி முதல் எல்ல வரை செல்லும் ரயில் நேர அட்டவணை என்ன?",
+    description: "Query Kandy to Ella railway schedules",
+  },
+  {
+    langLabel: "English",
+    langCode: "en-US",
+    prompt: "Check if my attached Grama Niladhari letter is legible and complete before my visit.",
+    description: "Pre-check an uploaded document photo before visiting",
+  },
+] as const;
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") {
@@ -96,8 +120,7 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
     reader.readAsDataURL(file);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submitMessage() {
     if (!token) {
       setError("Sign in with WSO2 (or paste a citizen token) before sending.");
       return;
@@ -135,27 +158,42 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitMessage();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!isSending && message.trim()) {
+        void submitMessage();
+      }
+    }
+  }
+
   return (
-    <section className="rounded-lg border border-border bg-surface p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">
-            Free Citizen Voice & Document Assistant
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Ask in Sinhala, Tamil, or English and upload document photos for pre-checks (LKR 0).
-          </p>
+    <section className="mx-auto flex h-[calc(100vh-11rem)] min-h-[34rem] max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="text-base font-semibold text-foreground">
+            Citizen Voice & Document Assistant
+          </h3>
+          <StatusBadge tone="success" dot>
+            Free Citizen Tier (LKR 0)
+          </StatusBadge>
         </div>
 
         <div className="flex items-center gap-2">
-          <label htmlFor="citizen-lang" className="text-xs font-medium text-muted-foreground">
+          <Languages aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          <label htmlFor="citizen-lang" className="sr-only">
             Voice Language
           </label>
           <select
             id="citizen-lang"
             value={language}
             onChange={(event) => setLanguage(event.target.value)}
-            className="rounded border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+            className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground focus:border-accent focus:outline-none"
           >
             <option value="si-LK">Sinhala (si-LK)</option>
             <option value="ta-LK">Tamil (ta-LK)</option>
@@ -164,91 +202,169 @@ export function CitizenPanel({ token }: CitizenPanelProps) {
         </div>
       </div>
 
-      <div className="mt-4 max-h-80 space-y-3 overflow-y-auto rounded-md border border-border bg-background p-4">
-        {messages.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            Ask about train schedules, Yala park status, or upload a document photo to verify before
-            visiting an office.
-          </p>
-        )}
-        {messages.map((item, idx) => (
-          <div
-            key={`${item.role}-${idx}`}
-            className={
-              item.role === "user"
-                ? "ml-auto max-w-xl rounded-md border border-border bg-surface p-3"
-                : "mr-auto max-w-xl rounded-md border border-border bg-background p-3"
-            }
-          >
-            <p className="font-mono text-xs uppercase text-muted-foreground">
-              {item.role === "user" ? "Citizen" : "CeylonGate Assistant"}
+      <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
+        {messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center py-4 text-center">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/25 bg-accent-soft text-accent shadow-xs">
+              <ShieldCheck aria-hidden="true" className="h-6 w-6" />
+            </span>
+            <h4 className="mt-4 text-lg font-semibold tracking-tight text-foreground">
+              How can CeylonGate assist you today?
+            </h4>
+            <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+              Select a starter prompt below, speak using your microphone, or attach a document photo
+              for instant pre-verification.
             </p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{item.text}</p>
-            {item.attachmentName && (
-              <p className="mt-1 font-mono text-xs text-accent">
-                Attachment: {item.attachmentName}
-              </p>
-            )}
+
+            <div className="mt-6 grid w-full max-w-3xl gap-3 text-left sm:grid-cols-3">
+              {STARTER_PROMPTS.map((starter) => (
+                <button
+                  key={starter.langCode}
+                  type="button"
+                  onClick={() => {
+                    setLanguage(starter.langCode);
+                    setMessage(starter.prompt);
+                  }}
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-background p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
+                >
+                  <StatusBadge tone="accent">{starter.langLabel}</StatusBadge>
+                  <p className="text-sm font-medium text-foreground">{starter.description}</p>
+                </button>
+              ))}
+            </div>
           </div>
-        ))}
+        ) : (
+          messages.map((item, idx) =>
+            item.role === "user" ? (
+              <div
+                key={`${item.role}-${idx}`}
+                className="ml-auto max-w-xl rounded-2xl bg-accent px-4 py-3 text-accent-foreground shadow-xs"
+              >
+                <p className="font-mono text-[11px] uppercase tracking-wide opacity-80">Citizen</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{item.text}</p>
+                {item.attachmentName && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-background/15 px-2.5 py-0.5 font-mono text-xs">
+                    <Paperclip aria-hidden="true" className="h-3 w-3" />
+                    {item.attachmentName}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div key={`${item.role}-${idx}`} className="mr-auto flex max-w-2xl items-start gap-3">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-accent/20 bg-accent-soft text-accent">
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                </span>
+                <div className="rounded-2xl border border-border bg-surface-elevated px-4 py-3 text-foreground">
+                  <p className="mb-1.5 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+                    CeylonGate Assistant
+                  </p>
+                  <FormattedText text={item.text} />
+                </div>
+              </div>
+            ),
+          )
+        )}
+
+        {isSending && (
+          <div className="mr-auto flex max-w-md items-center gap-3">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-accent/20 bg-accent-soft text-accent">
+              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <div className="inline-flex items-center gap-2 rounded-2xl border border-border bg-surface-elevated px-4 py-2.5 text-sm text-muted-foreground">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+              Checking public records...
+            </div>
+          </div>
+        )}
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={handleVoiceInput}
-            disabled={isListening}
-            className="rounded border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground disabled:opacity-50"
-          >
-            {isListening ? "Listening..." : "Speak (Mic)"}
-          </button>
-
-          <label className="cursor-pointer rounded border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground">
-            Upload Document Photo
-            <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
-          </label>
-
+      <form
+        onSubmit={handleSubmit}
+        className="border-t border-border bg-surface-muted/40 px-6 py-4"
+      >
+        <div className="rounded-2xl border border-border bg-background p-3 shadow-xs transition-colors focus-within:border-accent">
           {imageName && (
-            <span className="flex items-center gap-2 font-mono text-xs text-accent">
-              <span>{imageName}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setImageBase64(undefined);
-                  setImageName(null);
-                }}
-                className="underline"
-              >
-                Remove
-              </button>
-            </span>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-2.5 py-1 font-mono text-xs text-accent">
+                <Paperclip aria-hidden="true" className="h-3 w-3" />
+                <span>{imageName}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageBase64(undefined);
+                    setImageName(null);
+                  }}
+                  aria-label="Remove attachment"
+                  className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-accent/15"
+                >
+                  <X aria-hidden="true" className="h-3 w-3" />
+                </button>
+              </span>
+            </div>
           )}
-        </div>
 
-        <div className="flex gap-2">
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            placeholder="Ask a question in Sinhala, Tamil, or English..."
-            className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+            onKeyDown={handleKeyDown}
+            placeholder="Ask a question in Sinhala, Tamil, or English... (Enter to send)"
+            className="max-h-36 w-full bg-transparent px-1 py-1 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={isSending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
-          >
-            {isSending ? "Sending..." : "Send"}
-          </button>
-        </div>
-      </form>
 
-      {error && (
-        <p className="mt-3 rounded border border-destructive p-3 text-sm text-destructive">
-          Error: {error}
-        </p>
-      )}
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleVoiceInput}
+                disabled={isListening}
+                className={
+                  isListening
+                    ? "inline-flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-1.5 text-xs font-medium text-destructive"
+                    : "inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated"
+                }
+              >
+                {isListening ? (
+                  <MicOff aria-hidden="true" className="h-3.5 w-3.5" />
+                ) : (
+                  <Mic aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
+                {isListening ? "Listening..." : "Speak"}
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated">
+                <Paperclip aria-hidden="true" className="h-3.5 w-3.5" />
+                Attach Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSending || !message.trim()}
+              aria-label="Send message"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
+              {isSending ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUp aria-hidden="true" className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mt-3">
+            <AlertBanner tone="destructive">Error: {error}</AlertBanner>
+          </div>
+        )}
+      </form>
     </section>
   );
 }

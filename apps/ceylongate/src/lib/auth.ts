@@ -13,6 +13,7 @@ const VERIFIER_KEY = "ceylongate_pkce_verifier";
 const STATE_KEY = "ceylongate_pkce_state";
 const AUTH_KEY = "ceylongate_auth_session";
 const AUTH_EVENT = "ceylongate-auth-change";
+const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 
 const WSO2_SCOPES = [
   "openid",
@@ -152,43 +153,53 @@ export async function startOAuthLogin(): Promise<void> {
   window.open(`${baseUrl}/oauth2/authorize?${params.toString()}`, "_self");
 }
 
-export async function exchangeCodeForToken(
-  code: string,
-  returnedState: string,
-): Promise<StoredAuth> {
-  const { baseUrl, clientId } = getWso2Config();
-  const expectedState = window.sessionStorage.getItem(STATE_KEY);
-  const verifier = window.sessionStorage.getItem(VERIFIER_KEY);
-
-  if (!expectedState || expectedState !== returnedState || !verifier) {
-    throw new Error("OAuth state or PKCE verifier mismatch");
+export function exchangeCodeForToken(code: string, returnedState: string): Promise<StoredAuth> {
+  const existing = pendingExchanges.get(code);
+  if (existing) {
+    return existing;
   }
 
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    client_id: clientId,
-    code,
-    redirect_uri: `${window.location.origin}/api/auth/callback`,
-    code_verifier: verifier,
+  const exchangePromise = (async () => {
+    const { baseUrl, clientId } = getWso2Config();
+    const expectedState = window.sessionStorage.getItem(STATE_KEY);
+    const verifier = window.sessionStorage.getItem(VERIFIER_KEY);
+
+    if (!expectedState || expectedState !== returnedState || !verifier) {
+      throw new Error("OAuth state or PKCE verifier mismatch");
+    }
+
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: `${window.location.origin}/api/auth/callback`,
+      code_verifier: verifier,
+    });
+
+    const response = await fetch(`${baseUrl}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    const data = (await response.json()) as {
+      access_token?: string;
+      error_description?: string;
+      error?: string;
+    };
+    if (!response.ok || !data.access_token) {
+      throw new Error(data.error_description ?? data.error ?? "Token exchange failed");
+    }
+
+    window.sessionStorage.removeItem(VERIFIER_KEY);
+    window.sessionStorage.removeItem(STATE_KEY);
+    const auth = buildAuthFromToken(data.access_token);
+    saveStoredAuth(auth);
+    return auth;
+  })().catch((err: unknown) => {
+    pendingExchanges.delete(code);
+    throw err;
   });
 
-  const response = await fetch(`${baseUrl}/oauth2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  const data = (await response.json()) as {
-    access_token?: string;
-    error_description?: string;
-    error?: string;
-  };
-  if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description ?? data.error ?? "Token exchange failed");
-  }
-
-  window.sessionStorage.removeItem(VERIFIER_KEY);
-  window.sessionStorage.removeItem(STATE_KEY);
-  const auth = buildAuthFromToken(data.access_token);
-  saveStoredAuth(auth);
-  return auth;
+  pendingExchanges.set(code, exchangePromise);
+  return exchangePromise;
 }

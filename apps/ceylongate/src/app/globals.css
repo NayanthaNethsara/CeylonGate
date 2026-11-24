@@ -1,14 +1,20 @@
 @import "tailwindcss";
 
 :root {
-  --background-light: #ffffff;
-  --background-dark: #0a0a0a;
-  --foreground-light: #171717;
-  --foreground-dark: #ededed;
-  --surface-light: #f4f4f5;
-  --surface-dark: #18181b;
-  --border-light: #d4d4d8;
-  --border-dark: #3f3f46;
+  --background-light: #fafafa;
+  --background-dark: #09090b;
+  --foreground-light: #09090b;
+  --foreground-dark: #fafafa;
+  --surface-light: #ffffff;
+  --surface-dark: #111114;
+  --surface-elevated-light: #f4f4f5;
+  --surface-elevated-dark: #18181b;
+  --surface-muted-light: #f1f5f9;
+  --surface-muted-dark: #141418;
+  --border-light: #e4e4e7;
+  --border-dark: #27272a;
+  --border-strong-light: #d4d4d8;
+  --border-strong-dark: #3f3f46;
   --muted-foreground-light: #52525b;
   --muted-foreground-dark: #a1a1aa;
   --accent-light: #0f766e;
@@ -23,7 +29,10 @@
   --background: var(--background-light);
   --foreground: var(--foreground-light);
   --surface: var(--surface-light);
+  --surface-elevated: var(--surface-elevated-light);
+  --surface-muted: var(--surface-muted-light);
   --border: var(--border-light);
+  --border-strong: var(--border-strong-light);
   --muted-foreground: var(--muted-foreground-light);
   --accent: var(--accent-light);
   --accent-foreground: var(--accent-foreground-light);
@@ -31,12 +40,17 @@
   --destructive: var(--destructive-light);
 
   color-scheme: light dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
 
   @media (prefers-color-scheme: dark) {
     --background: var(--background-dark);
     --foreground: var(--foreground-dark);
     --surface: var(--surface-dark);
+    --surface-elevated: var(--surface-elevated-dark);
+    --surface-muted: var(--surface-muted-dark);
     --border: var(--border-dark);
+    --border-strong: var(--border-strong-dark);
     --muted-foreground: var(--muted-foreground-dark);
     --accent: var(--accent-dark);
     --accent-foreground: var(--accent-foreground-dark);
@@ -48,33 +62,87 @@
     --background: light-dark(var(--background-light), var(--background-dark));
     --foreground: light-dark(var(--foreground-light), var(--foreground-dark));
     --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-elevated: light-dark(var(--surface-elevated-light), var(--surface-elevated-dark));
+    --surface-muted: light-dark(var(--surface-muted-light), var(--surface-muted-dark));
     --border: light-dark(var(--border-light), var(--border-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
     --muted-foreground: light-dark(var(--muted-foreground-light), var(--muted-foreground-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-foreground: light-dark(var(--accent-foreground-light), var(--accent-foreground-dark));
     --success: light-dark(var(--success-light), var(--success-dark));
     --destructive: light-dark(var(--destructive-light), var(--destructive-dark));
   }
+
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 12%, transparent);
+  --destructive-soft: color-mix(in oklab, var(--destructive) 12%, transparent);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-muted: var(--surface-muted);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
+::selection {
+  background: var(--accent-soft);
+  color: var(--foreground);
+}
+
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image: radial-gradient(
+    ellipse 80% 45% at 50% -10%,
+    color-mix(in oklab, var(--accent) 7%, transparent),
+    transparent
+  );
+  background-repeat: no-repeat;
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+textarea {
+  field-sizing: content;
+  resize: vertical;
+}
+
+[role="tablist"] {
+  position: relative;
+}
+
+[role="tablist"]::before {
+  content: "";
+  position: absolute;
+  position-anchor: --active-tab;
+  inset-block-start: calc(anchor(bottom) - 2px);
+  inset-inline-start: anchor(left);
+  inset-inline-end: anchor(right);
+  border-block-end: 2px solid var(--accent);
+  pointer-events: none;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: inset 0.2s ease;
+  }
+}
+
+@supports not (position-anchor: auto) {
+  [role="tablist"]::before {
+    display: none;
+  }
 }
 
 [role="tab"] {
@@ -82,13 +150,11 @@ body {
 }
 
 [role="tab"][aria-selected="true"] {
-  color: var(--accent);
+  anchor-name: --active-tab;
+  color: var(--foreground);
 
-  &::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    border-block-end: 3px solid var(--accent);
+  @supports not (position-anchor: auto) {
+    border-block-end: 2px solid var(--accent);
   }
 }
 
@@ -102,5 +168,5 @@ body {
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--surface-elevated);
 }

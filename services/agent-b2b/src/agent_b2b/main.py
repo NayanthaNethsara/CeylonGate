@@ -1,10 +1,11 @@
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from ceylongate_core import get_settings
-from fastapi import Depends, FastAPI
+from ceylongate_core import format_exception_detail, get_settings
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -15,6 +16,7 @@ from agent_b2b.concierge_agent import (
     run_concierge_turn,
 )
 
+logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
 ConciergeTurnRunner = Callable[..., Awaitable[str]]
 
@@ -64,13 +66,25 @@ async def chat_with_concierge(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     runner: Annotated[ConciergeTurnRunner, Depends(get_concierge_runner)],
 ) -> ConciergeChatResponse:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing bearer token. Grant scoped consent first.",
+        )
+
     session_id = payload.session_id or f"b2b-{uuid.uuid4().hex[:12]}"
-    bearer_token = credentials.credentials if credentials else None
-    agent = build_concierge_agent(bearer_token=bearer_token)
-    reply = await runner(
-        agent,
-        user_id=payload.user_id,
-        session_id=session_id,
-        message=payload.message,
-    )
+    try:
+        agent = build_concierge_agent(bearer_token=credentials.credentials)
+        reply = await runner(
+            agent,
+            user_id=payload.user_id,
+            session_id=session_id,
+            message=payload.message,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Concierge turn failed")
+        raise HTTPException(status_code=502, detail=format_exception_detail(exc)) from exc
+
     return ConciergeChatResponse(reply=reply, session_id=session_id, user_id=payload.user_id)

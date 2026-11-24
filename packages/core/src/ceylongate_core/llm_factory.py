@@ -28,6 +28,11 @@ def resolve_adk_model(zone: Literal["gov", "b2b"], settings: Settings | None = N
         raise LLMConfigError(f"LLM model name is required for zone '{zone}'")
 
     if normalized_provider == "gemini":
+        effective_api_key = api_key.strip() or active_settings.google_api_key.strip()
+        if effective_api_key:
+            from google.adk.models import Gemini
+
+            return Gemini(model=normalized_model, client_kwargs={"api_key": effective_api_key})
         return normalized_model
 
     if normalized_provider == "openai_compatible":

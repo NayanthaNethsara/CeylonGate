@@ -1,4 +1,4 @@
-.PHONY: sync db-up db-down seed dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint docker-up docker-down
+.PHONY: sync db-up db-down seed dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint clean docker-up docker-down
 
 sync:
 	uv sync --all-packages
@@ -58,3 +58,6 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+clean:
+	find . -name ".DS_Store" -delete && rm -rf .pytest_cache .ruff_cache

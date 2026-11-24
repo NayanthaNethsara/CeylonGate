@@ -58,9 +58,12 @@ Code under `services/gov-mcp-gateway/src/gov_mcp_gateway/` is organized into fou
 ### REST Endpoints
 
 - `GET /health`: returns `{"status": "ok", "service": "gov-mcp-gateway"}`
+- `GET /api/parks/yala` (`routes/public_data.py`): returns live Yala park block statuses
+- `GET /api/trains` (`routes/public_data.py`): returns live Sri Lanka Railways schedules and seat inventory
 - `GET /api/auth/whoami`: returns decoded `ActorContext` for any valid bearer JWT
 - `GET /api/audit?limit=50`: requires `gov:read_audit` and `gov-mcp-internal` audience; returns recent `pdpa_audit_logs`
 - `GET /api/metrics`: requires `gov:read_audit` and `gov-mcp-internal` audience; returns call counts (`total_calls`, `allowed_calls`, `denied_calls`, `commercial_calls`, `free_calls`) and `total_revenue_lkr`
+- `GET /api/records/bookings?limit=25`: requires `gov:read_audit` and `gov-mcp-internal` audience; returns recent `wildlife_permits` and `train_bookings` with hashed identity IDs
 
 ---
 

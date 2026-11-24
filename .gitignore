@@ -9,5 +9,6 @@ __pycache__/
 node_modules/
 apps/*/.next/
 apps/*/out/
+tsconfig.tsbuildinfo
 .DS_Store
 *.log

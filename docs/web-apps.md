@@ -1,9 +1,9 @@
 # Web Applications & End-to-End Local Testing Guide
 
-CeylonGate splits the UI into two standalone Next.js applications to reflect the Sovereign Government vs. External B2B system boundary:
+CeylonGate splits the UI into two standalone Next.js applications (both supporting system light/dark preferences with a theme override toggle) to reflect the Sovereign Government vs. External B2B system boundary:
 
-- **`apps/ceylongate`** (port `3000`): Sovereign Government Platform containing the Officer Command Box, Free Citizen Voice/Document Assistant, and PDPA Audit & LKR Revenue Oversight Dashboard.
-- **`apps/cinnamon-concierge`** (port `3001`): External B2B Hotel Concierge chat UI with a WSO2 OAuth 2.1 + PKCE scoped consent modal.
+- **`apps/ceylongate`** (port `3000`): Sovereign Government Platform featuring a sidebar command-center shell, live Sovereign Mesh `/health` & model telemetry, Officer Command + Live Yala & Kandy–Ella Railway inventory, Free Citizen Voice/Document Assistant with verified `tool_trace` pills, and Oversight Dashboard (PDPA audit ledger + Issued Wildlife Permits / Train Bookings + 5s auto-refresh).
+- **`apps/cinnamon-concierge`** (port `3001`): External B2B Hotel Concierge travel studio with a WSO2 OAuth 2.1 + PKCE scoped consent modal, live MCP scope-readiness badge, and verified A2A/MCP `tool_trace` pills per turn.
 
 ---
 

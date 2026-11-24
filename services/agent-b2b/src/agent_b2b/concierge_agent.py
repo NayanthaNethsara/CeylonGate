@@ -1,5 +1,12 @@
 import httpx
-from ceylongate_core import Settings, get_settings, resolve_adk_model
+from ceylongate_core import (
+    AgentTurnResult,
+    ProtocolTraceStep,
+    Settings,
+    extract_trace_steps_from_event,
+    get_settings,
+    resolve_adk_model,
+)
 from google.adk.agents import LlmAgent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 from google.adk.runners import Runner
@@ -86,7 +93,7 @@ async def run_concierge_turn(
     user_id: str,
     session_id: str,
     message: str,
-) -> str:
+) -> AgentTurnResult:
     session_service = get_session_service()
     app_name = agent.name
     existing = await session_service.get_session(
@@ -104,6 +111,7 @@ async def run_concierge_turn(
     new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
     runner = Runner(agent=agent, app_name=app_name, session_service=session_service)
     reply_chunks: list[str] = []
+    trace_steps: list[ProtocolTraceStep] = []
     event_count = 0
     reached_limit = False
     try:
@@ -112,6 +120,7 @@ async def run_concierge_turn(
             session_id=session_id,
             new_message=new_message,
         ):
+            trace_steps.extend(extract_trace_steps_from_event(event))
             if event.is_final_response() and event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:
@@ -129,8 +138,8 @@ async def run_concierge_turn(
 
     reply = "\n".join(reply_chunks).strip()
     if not reply and reached_limit:
-        return (
+        reply = (
             "Stopped after reaching the tool-call limit. Check that required WSO2 scopes and "
             "backend services are available."
         )
-    return reply
+    return AgentTurnResult(reply=reply, tool_trace=trace_steps)

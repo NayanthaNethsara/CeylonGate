@@ -378,6 +378,34 @@ def test_mcp_auth_boundaries_and_audit_endpoints(tmp_path: Path) -> None:
                 "Yala-5",
             ]
 
+            trains_resp = client.get("/api/trains")
+            assert trains_resp.status_code == 200
+            assert [train["train_code"] for train in trains_resp.json()] == [
+                "SLR-1007",
+                "SLR-1005",
+            ]
+
+            assert (
+                client.get(
+                    "/api/records/bookings",
+                    headers={"Authorization": f"Bearer {public_token}"},
+                ).status_code
+                == 401
+            )
+            assert (
+                client.get(
+                    "/api/records/bookings",
+                    headers={"Authorization": f"Bearer {missing_scope_internal}"},
+                ).status_code
+                == 403
+            )
+            records_resp = client.get(
+                "/api/records/bookings",
+                headers={"Authorization": f"Bearer {audit_token}"},
+            )
+            assert records_resp.status_code == 200
+            assert records_resp.json() == {"permits": [], "train_bookings": []}
+
             cors_resp = client.options(
                 "/health",
                 headers={
@@ -458,11 +486,38 @@ async def test_fastmcp_end_to_end_resource_tool_and_audit(tmp_path: Path) -> Non
                 )
                 assert permit_result.data["fee_lkr"] == 50
 
+                booking_result = await public_client.call_tool(
+                    "book_train_seat",
+                    {
+                        "train_code": "SLR-1005",
+                        "travel_date": "2026-11-25",
+                        "passenger_name": "Alice Sterling",
+                        "passenger_id": "GB9948210",
+                    },
+                )
+                assert booking_result.data["fee_lkr"] == 50
+
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=gateway_app),
+                base_url="http://testserver",
+                headers={"Authorization": f"Bearer {officer_token}"},
+            ) as audit_http:
+                records_resp = await audit_http.get("/api/records/bookings")
+                assert records_resp.status_code == 200
+                records = records_resp.json()
+                assert len(records["permits"]) == 1
+                assert records["permits"][0]["visitor_id_hash"] == hash_identity("GB9948210")
+                assert records["permits"][0]["actor_agent_id"] == "cinnamon-agent-01"
+                assert len(records["train_bookings"]) == 1
+                assert records["train_bookings"][0]["passenger_id_hash"] == hash_identity(
+                    "GB9948210"
+                )
+
             async with open_session() as session:
                 metrics = await get_governance_metrics(session)
-                assert metrics["total_revenue_lkr"] == 50
-                assert metrics["commercial_calls"] == 1
-                assert metrics["total_calls"] == 3
+                assert metrics["total_revenue_lkr"] == 100
+                assert metrics["commercial_calls"] == 2
+                assert metrics["total_calls"] == 4
     finally:
         default_rate_limiter.reset()
         gateway_app.dependency_overrides.clear()

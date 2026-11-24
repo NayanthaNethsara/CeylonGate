@@ -9,7 +9,8 @@ from gov_mcp_gateway.db import get_db_session
 from gov_mcp_gateway.repositories import (
     get_governance_metrics,
     list_audit_logs,
-    list_park_blocks,
+    list_train_bookings,
+    list_wildlife_permits,
 )
 
 router = APIRouter(prefix="/api", tags=["governance"])
@@ -53,20 +54,42 @@ async def read_governance_metrics(
     return await get_governance_metrics(session)
 
 
-@router.get("/parks/yala")
-async def read_yala_parks(
+@router.get("/records/bookings")
+async def read_issued_bookings(
+    _actor: Annotated[ActorContext, Depends(_audit_auth)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> list[dict[str, Any]]:
-    blocks = await list_park_blocks(session)
-    return [
-        {
-            "park_name": block.park_name,
-            "block_code": block.block_code,
-            "status": block.status,
-            "reason": block.reason,
-            "reopens_at": block.reopens_at,
-            "updated_by": block.updated_by,
-            "updated_at": block.updated_at.isoformat(),
-        }
-        for block in blocks
-    ]
+    limit: int = Query(default=25, ge=1, le=100),
+) -> dict[str, list[dict[str, Any]]]:
+    permits = await list_wildlife_permits(session, limit=limit)
+    bookings = await list_train_bookings(session, limit=limit)
+    return {
+        "permits": [
+            {
+                "permit_number": permit.permit_number,
+                "block_code": permit.block_code,
+                "visit_date": permit.visit_date,
+                "visitor_name": permit.visitor_name,
+                "visitor_id_hash": permit.visitor_id_hash,
+                "visitor_count": permit.visitor_count,
+                "subject_id": permit.subject_id,
+                "actor_agent_id": permit.actor_agent_id,
+                "created_at": permit.created_at.isoformat(),
+            }
+            for permit in permits
+        ],
+        "train_bookings": [
+            {
+                "pnr": booking.pnr,
+                "train_code": booking.train_code,
+                "travel_date": booking.travel_date,
+                "passenger_name": booking.passenger_name,
+                "passenger_id_hash": booking.passenger_id_hash,
+                "seat_count": booking.seat_count,
+                "total_fare_lkr": booking.total_fare_lkr,
+                "subject_id": booking.subject_id,
+                "actor_agent_id": booking.actor_agent_id,
+                "created_at": booking.created_at.isoformat(),
+            }
+            for booking in bookings
+        ],
+    }

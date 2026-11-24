@@ -45,7 +45,13 @@ app.include_router(agents_router)
 
 @app.get("/health")
 async def read_health() -> dict[str, str]:
-    return {"status": "ok", "service": "agents-gov"}
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "service": "agents-gov",
+        "llm_provider": settings.gov_llm_provider,
+        "llm_model": settings.gov_llm_model,
+    }
 
 
 @app.get("/api/auth/whoami", response_model=ActorContext)

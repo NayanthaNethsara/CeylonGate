@@ -58,12 +58,16 @@ def _mint_token(
     return jwt.encode(payload, private_key, algorithm="RS256", headers={"kid": kid})
 
 
-def _make_verifier(jwks_payload: dict[str, Any], issuer: str = TEST_ISSUER) -> TokenVerifier:
+def _make_verifier(
+    jwks_payload: dict[str, Any],
+    issuer: str = TEST_ISSUER,
+    b2b_client_ids: tuple[str, ...] = (),
+) -> TokenVerifier:
     async def load_keys() -> dict[str, Any]:
         return jwks_payload
 
     provider = JWKSKeyProvider(jwks_url="", keys_loader=load_keys)
-    return TokenVerifier(key_provider=provider, issuer=issuer)
+    return TokenVerifier(key_provider=provider, issuer=issuer, b2b_client_ids=b2b_client_ids)
 
 
 async def test_verify_direct_user_token() -> None:
@@ -235,3 +239,20 @@ def test_scope_and_delegated_agent_enforcement() -> None:
         )
         assert ok_resp.status_code == 200
         assert ok_resp.json()["actor_agent_id"] == "cinnamon-agent-01"
+
+
+async def test_verify_b2b_client_id_classified_as_delegated_agent() -> None:
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]}, b2b_client_ids=("cinnamon-client-1",))
+
+    spa_token = _mint_token(private_key, sub="tourist-555")
+    spa_actor = await verifier.verify(spa_token, expected_audience="gov-mcp-public")
+    assert spa_actor.actor_type == "delegated_agent"
+    assert spa_actor.actor_agent_id == "b2b-client:cinnamon-client-1"
+    assert spa_actor.is_delegated is True
+
+    obo_token = _mint_token(private_key, sub="tourist-555", act_sub="explicit-agent-01")
+    obo_actor = await verifier.verify(obo_token, expected_audience="gov-mcp-public")
+    assert obo_actor.actor_type == "delegated_agent"
+    assert obo_actor.actor_agent_id == "explicit-agent-01"
+    assert obo_actor.is_delegated is True

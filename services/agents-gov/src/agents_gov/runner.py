@@ -4,6 +4,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService
 from google.genai import types
 
+MAX_AGENT_EVENTS = 20
 _session_service: DatabaseSessionService | None = None
 
 
@@ -57,6 +58,8 @@ async def run_agent_turn(
 
     runner = Runner(agent=agent, app_name=app_name, session_service=session_service)
     reply_chunks: list[str] = []
+    event_count = 0
+    reached_limit = False
     try:
         async for event in runner.run_async(
             user_id=user_id,
@@ -67,7 +70,17 @@ async def run_agent_turn(
                 for part in event.content.parts:
                     if part.text:
                         reply_chunks.append(part.text)
+            event_count += 1
+            if event_count >= MAX_AGENT_EVENTS:
+                reached_limit = True
+                break
     finally:
         await runner.close()
 
-    return "\n".join(reply_chunks).strip()
+    reply = "\n".join(reply_chunks).strip()
+    if not reply and reached_limit:
+        return (
+            "Stopped after reaching the tool-call limit. Check that required WSO2 scopes and "
+            "backend services are available."
+        )
+    return reply

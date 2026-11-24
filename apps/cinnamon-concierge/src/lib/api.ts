@@ -9,6 +9,31 @@ const AGENT_B2B_URL = (process.env.NEXT_PUBLIC_AGENT_B2B_URL ?? "http://localhos
   "",
 );
 
+function parseJsonBody(text: string): unknown {
+  if (!text) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function resolveErrorDetail(payload: unknown, text: string, status: number): string {
+  if (payload && typeof payload === "object" && "detail" in payload) {
+    const detail = (payload as { detail?: unknown }).detail;
+    if (typeof detail === "string" && detail) {
+      return detail;
+    }
+  }
+  const trimmed = text.trim();
+  if (trimmed && !trimmed.startsWith("<") && trimmed.length <= 240) {
+    return trimmed;
+  }
+  return `HTTP ${status}`;
+}
+
 export async function sendConciergeMessage(
   token: string | null,
   message: string,
@@ -32,10 +57,9 @@ export async function sendConciergeMessage(
     }),
   });
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  const payload = parseJsonBody(text);
   if (!response.ok) {
-    const detail = typeof payload.detail === "string" ? payload.detail : `HTTP ${response.status}`;
-    throw new Error(detail);
+    throw new Error(resolveErrorDetail(payload, text, response.status));
   }
-  return payload as unknown as ConciergeReply;
+  return (payload ?? {}) as ConciergeReply;
 }

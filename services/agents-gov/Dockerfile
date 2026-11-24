@@ -6,6 +6,9 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 COPY packages/core ./packages/core
+COPY services/gov-mcp-gateway/pyproject.toml ./services/gov-mcp-gateway/pyproject.toml
+COPY services/agents-gov/pyproject.toml ./services/agents-gov/pyproject.toml
+COPY services/agent-b2b/pyproject.toml ./services/agent-b2b/pyproject.toml
 COPY services/agents-gov ./services/agents-gov
 
 RUN uv sync --frozen --package agents-gov --no-dev

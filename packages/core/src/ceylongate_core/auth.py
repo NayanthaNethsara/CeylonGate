@@ -119,10 +119,12 @@ class TokenVerifier:
         key_provider: JWKSKeyProvider,
         issuer: str = "",
         allowed_algorithms: tuple[str, ...] = ("RS256",),
+        b2b_client_ids: Iterable[str] = (),
     ) -> None:
         self._key_provider = key_provider
         self._issuer = issuer
         self._allowed_algorithms = allowed_algorithms
+        self._b2b_client_ids = frozenset(item.strip() for item in b2b_client_ids if item.strip())
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "TokenVerifier":
@@ -134,6 +136,7 @@ class TokenVerifier:
             key_provider=key_provider,
             issuer=settings.resolved_wso2_issuer,
             allowed_algorithms=settings.wso2_allowed_algorithms,
+            b2b_client_ids=settings.resolved_b2b_client_ids,
         )
 
     async def verify(self, token: str, expected_audience: str | None = None) -> ActorContext:
@@ -165,7 +168,7 @@ class TokenVerifier:
         except jwt.InvalidTokenError as exc:
             raise AuthError(401, "Invalid authentication token") from exc
 
-        return _parse_actor_context(payload)
+        return _parse_actor_context(payload, b2b_client_ids=self._b2b_client_ids)
 
 
 def authorize_actor(
@@ -181,24 +184,30 @@ def authorize_actor(
     return actor
 
 
-def _parse_actor_context(payload: dict[str, Any]) -> ActorContext:
+def _parse_actor_context(
+    payload: dict[str, Any],
+    *,
+    b2b_client_ids: frozenset[str] = frozenset(),
+) -> ActorContext:
     subject = str(payload["sub"])
     act_claim = payload.get("act")
     actor_agent_id = (
         str(act_claim["sub"]) if isinstance(act_claim, dict) and act_claim.get("sub") else None
     )
     aut_claim = payload.get("aut")
+    raw_client_id = payload.get("client_id") or payload.get("azp")
+    client_id = str(raw_client_id) if raw_client_id is not None else None
 
     if aut_claim == "AGENT":
         actor_type: Literal["user", "delegated_agent", "autonomous_agent"] = "autonomous_agent"
         actor_agent_id = actor_agent_id or subject
     elif actor_agent_id is not None:
         actor_type = "delegated_agent"
+    elif client_id is not None and client_id in b2b_client_ids:
+        actor_type = "delegated_agent"
+        actor_agent_id = f"b2b-client:{client_id}"
     else:
         actor_type = "user"
-
-    raw_client_id = payload.get("client_id") or payload.get("azp")
-    client_id = str(raw_client_id) if raw_client_id is not None else None
 
     return ActorContext(
         subject=subject,

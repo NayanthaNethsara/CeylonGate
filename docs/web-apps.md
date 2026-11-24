@@ -9,12 +9,13 @@ CeylonGate splits the UI into two standalone Next.js applications to reflect the
 
 ## 1. Environment & WSO2 Callback Requirements
 
-Both Next.js `next.config.ts` files automatically load variables from the repository root `.env` file (`loadEnvConfig` from `@next/env`). Ensure the following are set in `.env`:
+Both Next.js `next.config.ts` files automatically load `NEXT_PUBLIC_*` variables from the repository root `.env` file (`loadRootPublicEnv` via `node:fs` for local dev, and Docker build-time `ARG`s in `docker-compose.yml`). Ensure the following are set in `.env`:
 
 - `GOOGLE_API_KEY`: Gemini API key for ADK agents
 - `NEXT_PUBLIC_WSO2_BASE_URL` (e.g., `https://api.asgardeo.io/t/<org_name>`)
 - `NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID`
 - `NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID`
+- `WSO2_CINNAMON_CLIENT_ID` / `WSO2_B2B_CLIENT_IDS` (so Cinnamon Concierge tokens classify as commercial B2B calls and meter LKR 50)
 - `WSO2_GOV_IMMIGRATION_AGENT_ID` and `WSO2_GOV_IMMIGRATION_AGENT_SECRET` (for `gov_immigration_agent` calling `/mcp/internal/`)
 
 In your WSO2 / Choreo Labs Console:

@@ -12,6 +12,7 @@ import {
   LogOut,
   RotateCcw,
   Route,
+  ShieldAlert,
   ShieldCheck,
   TrainFront,
   Trees,
@@ -19,11 +20,14 @@ import {
 } from "lucide-react";
 import { ConsentDialog } from "@/components/ConsentDialog";
 import { FormattedText } from "@/components/FormattedText";
-import { sendConciergeMessage } from "@/lib/api";
+import { ProtocolTrace } from "@/components/ProtocolTrace";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { type ProtocolTraceItem, sendConciergeMessage } from "@/lib/api";
 import {
   buildAuthFromToken,
   clearStoredAuth,
   isWso2Configured,
+  REQUESTED_PUBLIC_SCOPES,
   saveStoredAuth,
   startOAuthLogin,
   useStoredAuth,
@@ -32,6 +36,7 @@ import {
 interface ChatMessage {
   role: "guest" | "concierge";
   text: string;
+  toolTrace?: ProtocolTraceItem[];
 }
 
 const DEMO_PROMPT =
@@ -127,7 +132,11 @@ export default function Home() {
       setSessionId(result.session_id);
       setMessages((prev) => [
         ...prev,
-        { role: "concierge", text: result.reply || "Request processed." },
+        {
+          role: "concierge",
+          text: result.reply || "Request processed.",
+          toolTrace: result.tool_trace,
+        },
       ]);
       setInput("");
     } catch (err: unknown) {
@@ -152,6 +161,10 @@ export default function Home() {
   }
 
   const wso2Ready = isWso2Configured();
+  const grantedMcpCount = auth
+    ? REQUESTED_PUBLIC_SCOPES.filter((scope) => auth.scopes.includes(scope)).length
+    : 0;
+  const hasMissingScopes = Boolean(auth) && grantedMcpCount === 0;
 
   return (
     <div className="flex min-h-screen flex-1 flex-col">
@@ -176,7 +189,8 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <ThemeToggle />
             {messages.length > 0 && (
               <button
                 type="button"
@@ -189,9 +203,15 @@ export default function Home() {
             )}
             {auth ? (
               <>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success-soft px-2.5 py-0.5 font-mono text-xs font-medium text-success">
+                <span
+                  className={
+                    hasMissingScopes
+                      ? "inline-flex items-center gap-1.5 rounded-full border border-destructive/25 bg-destructive-soft px-2.5 py-0.5 font-mono text-xs font-medium text-destructive"
+                      : "inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success-soft px-2.5 py-0.5 font-mono text-xs font-medium text-success"
+                  }
+                >
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-                  Consented: {auth.subject}
+                  {grantedMcpCount}/{REQUESTED_PUBLIC_SCOPES.length} MCP scopes
                 </span>
                 <button
                   type="button"
@@ -242,15 +262,35 @@ export default function Home() {
           </div>
           <span
             className={
-              auth
-                ? "inline-flex items-center gap-1.5 font-mono font-medium text-success"
-                : "inline-flex items-center gap-1.5 font-mono font-medium text-muted-foreground"
+              hasMissingScopes
+                ? "inline-flex items-center gap-1.5 font-mono font-medium text-destructive"
+                : auth
+                  ? "inline-flex items-center gap-1.5 font-mono font-medium text-success"
+                  : "inline-flex items-center gap-1.5 font-mono font-medium text-muted-foreground"
             }
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-            {auth ? "Delegated Consent Active" : "Consent Required"}
+            {hasMissingScopes
+              ? "Token Missing MCP Scopes"
+              : auth
+                ? `Consented: ${auth.subject}`
+                : "Consent Required"}
           </span>
         </div>
+
+        {hasMissingScopes && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-4 py-3 text-xs text-destructive"
+          >
+            <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              Your WSO2 access token has 0 of {REQUESTED_PUBLIC_SCOPES.length} required public MCP
+              scopes. In WSO2 Console, set API Authorization Policy to No Policy (or assign RBAC
+              roles) on Cinnamon Concierge, then Revoke and re-consent.
+            </p>
+          </div>
+        )}
 
         {showManualToken && (
           <form
@@ -281,7 +321,7 @@ export default function Home() {
                   <Compass aria-hidden="true" className="h-6 w-6" />
                 </span>
                 <h2 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
-                  Your Sri Lanka Travel Concierge
+                  Where in Sri Lanka shall we take you?
                 </h2>
                 <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
                   Grant scoped consent above, then ask the concierge to verify tourist ETA
@@ -343,6 +383,7 @@ export default function Home() {
                           Cinnamon Life Concierge
                         </p>
                         <FormattedText text={item.text} />
+                        <ProtocolTrace steps={item.toolTrace} />
                       </div>
                     </div>
                   ),

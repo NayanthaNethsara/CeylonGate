@@ -21,10 +21,16 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
 };
 
+const COLOR_SCHEME_INIT_SCRIPT =
+  'try{var m=document.querySelector(\'meta[name="color-scheme"]\');var v=localStorage.getItem("color-scheme");if(m&&(v==="light"||v==="dark"))m.content=v;}catch(e){}';
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-background text-foreground">{children}</body>
+      <body className="min-h-full flex flex-col bg-background text-foreground">
+        <script dangerouslySetInnerHTML={{ __html: COLOR_SCHEME_INIT_SCRIPT }} />
+        {children}
+      </body>
     </html>
   );
 }

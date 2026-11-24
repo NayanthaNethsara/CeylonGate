@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   Activity,
   KeyRound,
@@ -14,7 +14,9 @@ import {
 import { CitizenPanel } from "@/components/CitizenPanel";
 import { OfficerPanel } from "@/components/OfficerPanel";
 import { OversightPanel } from "@/components/OversightPanel";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { AlertBanner, StatusBadge } from "@/components/ui";
+import { AGENTS_GOV_URL, fetchServiceHealth, GATEWAY_URL, type ServiceHealth } from "@/lib/api";
 import {
   buildAuthFromToken,
   clearStoredAuth,
@@ -30,7 +32,7 @@ const TABS: Array<{ id: TabId; label: string; subtitle: string; icon: LucideIcon
   {
     id: "officer",
     label: "Officer Command",
-    subtitle: "Publish live operational directives to the sovereign MCP gateway",
+    subtitle: "Publish live operational directives and inspect ministry inventory",
     icon: Radio,
   },
   {
@@ -42,7 +44,7 @@ const TABS: Array<{ id: TabId; label: string; subtitle: string; icon: LucideIcon
   {
     id: "oversight",
     label: "Oversight Dashboard",
-    subtitle: "Immutable PDPA audit trail and commercial B2B revenue metering",
+    subtitle: "Immutable PDPA audit ledger, issued permits/PNRs, and LKR revenue",
     icon: Activity,
   },
 ];
@@ -53,6 +55,41 @@ export default function Home() {
   const [showManualToken, setShowManualToken] = useState(false);
   const [manualToken, setManualToken] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [gatewayOnline, setGatewayOnline] = useState<boolean | null>(null);
+  const [agentsHealth, setAgentsHealth] = useState<ServiceHealth | null>(null);
+  const [agentsOffline, setAgentsOffline] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchServiceHealth(GATEWAY_URL)
+      .then(() => {
+        if (!cancelled) {
+          setGatewayOnline(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGatewayOnline(false);
+        }
+      });
+
+    fetchServiceHealth(AGENTS_GOV_URL)
+      .then((health) => {
+        if (!cancelled) {
+          setAgentsHealth(health);
+          setAgentsOffline(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAgentsOffline(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleLogin() {
     setAuthError(null);
@@ -85,17 +122,20 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-1 flex-col lg:flex-row">
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-border bg-surface/80 p-5 backdrop-blur-md lg:flex">
-        <div className="flex items-center gap-3 px-1">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-accent/25 bg-accent-soft text-accent shadow-xs">
-            <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-foreground">CeylonGate</h1>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-accent">
-              Sovereign DPI
-            </p>
+      <aside className="hidden w-72 shrink-0 flex-col border-r border-border bg-surface/85 p-5 backdrop-blur-md lg:flex">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-accent/25 bg-accent-soft text-accent shadow-xs">
+              <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-base font-semibold tracking-tight text-foreground">CeylonGate</h1>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-accent">
+                Sovereign DPI
+              </p>
+            </div>
           </div>
+          <ThemeToggle />
         </div>
 
         <nav aria-label="Workspaces" className="mt-8 space-y-1.5">
@@ -124,24 +164,52 @@ export default function Home() {
           })}
         </nav>
 
-        <div className="mt-8 rounded-xl border border-border bg-background/80 p-3.5">
+        <div className="mt-8 rounded-xl border border-border bg-background/85 p-3.5">
           <div className="flex items-center gap-2 text-xs font-medium text-foreground">
             <Server aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
             <span>Sovereign Mesh</span>
           </div>
-          <ul className="mt-2.5 space-y-1.5 font-mono text-[11px] text-muted-foreground">
-            <li className="flex items-center justify-between">
+          <ul className="mt-2.5 space-y-2 font-mono text-[11px] text-muted-foreground">
+            <li className="flex items-center justify-between gap-2">
               <span>MCP Gateway</span>
-              <span className="text-success">:8000</span>
+              <span
+                className={
+                  gatewayOnline === true
+                    ? "text-success"
+                    : gatewayOnline === false
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                }
+              >
+                {gatewayOnline === true
+                  ? "Online"
+                  : gatewayOnline === false
+                    ? "Offline"
+                    : "Checking"}
+              </span>
             </li>
-            <li className="flex items-center justify-between">
-              <span>Gov Agents + A2A</span>
-              <span className="text-success">:8001</span>
+            <li className="flex items-center justify-between gap-2">
+              <span>Gov Agents</span>
+              <span
+                className={
+                  agentsHealth
+                    ? "text-success"
+                    : agentsOffline
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                }
+              >
+                {agentsHealth ? "Online" : agentsOffline ? "Offline" : "Checking"}
+              </span>
             </li>
-            <li className="flex items-center justify-between">
-              <span>PDPA Ledger</span>
-              <span className="text-accent">Active</span>
-            </li>
+            {agentsHealth?.llm_model && (
+              <li className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                <span>Model</span>
+                <span className="truncate text-foreground" title={agentsHealth.llm_model}>
+                  {agentsHealth.llm_model}
+                </span>
+              </li>
+            )}
           </ul>
         </div>
 
@@ -151,7 +219,7 @@ export default function Home() {
               WSO2 Identity
             </span>
             <StatusBadge tone={auth ? "success" : "neutral"} dot>
-              {auth ? "Active" : "Guest"}
+              {auth ? `${auth.scopes.length} scopes` : "Guest"}
             </StatusBadge>
           </div>
           {auth ? (
@@ -207,10 +275,11 @@ export default function Home() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 lg:hidden">
+              <ThemeToggle />
               {auth ? (
                 <>
                   <StatusBadge tone="success" dot>
-                    Signed in
+                    {auth.scopes.length} scopes
                   </StatusBadge>
                   <button
                     type="button"
@@ -235,6 +304,7 @@ export default function Home() {
                 type="button"
                 onClick={() => setShowManualToken((prev) => !prev)}
                 aria-expanded={showManualToken}
+                aria-label="Toggle manual bearer token input"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
               >
                 <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />

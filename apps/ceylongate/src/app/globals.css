@@ -43,6 +43,14 @@
   accent-color: var(--accent);
   scrollbar-color: var(--border-strong) transparent;
 
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
   @media (prefers-color-scheme: dark) {
     --background: var(--background-dark);
     --foreground: var(--foreground-dark);
@@ -105,12 +113,17 @@
 
 body {
   background-color: var(--background);
-  background-image: radial-gradient(
-    ellipse 80% 45% at 50% -10%,
-    color-mix(in oklab, var(--accent) 7%, transparent),
-    transparent
-  );
-  background-repeat: no-repeat;
+  background-image:
+    radial-gradient(
+      ellipse 80% 45% at 50% -10%,
+      color-mix(in oklab, var(--accent) 8%, transparent),
+      transparent
+    ),
+    radial-gradient(color-mix(in oklab, var(--border-strong) 45%, transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    22px 22px;
+  background-repeat: no-repeat, repeat;
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }

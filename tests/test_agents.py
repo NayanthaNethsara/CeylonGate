@@ -43,6 +43,7 @@ from ceylongate_core import (
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+from google.adk.models import Gemini
 from google.adk.models.lite_llm import LiteLlm
 from google.adk.tools.mcp_tool import McpToolset
 from jwt.algorithms import RSAAlgorithm
@@ -92,8 +93,34 @@ def _make_verifier(jwks_payload: dict[str, Any]) -> TokenVerifier:
 
 
 def test_resolve_adk_model() -> None:
-    gemini_settings = Settings(gov_llm_provider="gemini", gov_llm_model="gemini-2.5-flash")
-    assert resolve_adk_model("gov", gemini_settings) == "gemini-2.5-flash"
+    no_key_settings = Settings(
+        gov_llm_provider="gemini",
+        gov_llm_model="gemini-2.5-flash",
+        google_api_key="",
+        gov_llm_api_key="",
+    )
+    assert resolve_adk_model("gov", no_key_settings) == "gemini-2.5-flash"
+
+    fallback_key_settings = Settings(
+        gov_llm_provider="gemini",
+        gov_llm_model="gemini-2.5-flash",
+        google_api_key="test-key",
+        gov_llm_api_key="",
+    )
+    gemini_model = resolve_adk_model("gov", fallback_key_settings)
+    assert isinstance(gemini_model, Gemini)
+    assert gemini_model.model == "gemini-2.5-flash"
+    assert gemini_model.client_kwargs == {"api_key": "test-key"}
+
+    zone_key_settings = Settings(
+        gov_llm_provider="gemini",
+        gov_llm_model="gemini-2.5-flash",
+        google_api_key="fallback-key",
+        gov_llm_api_key="zone-key",
+    )
+    zone_gemini = resolve_adk_model("gov", zone_key_settings)
+    assert isinstance(zone_gemini, Gemini)
+    assert zone_gemini.client_kwargs == {"api_key": "zone-key"}
 
     gemma_settings = Settings(
         gov_llm_provider="openai_compatible",
@@ -369,3 +396,68 @@ async def test_immigration_agent_token_provider_caches_token() -> None:
     immigration = build_immigration_agent(settings=settings)
     assert isinstance(immigration.tools[0], McpToolset)
     assert isinstance(immigration.tools[0]._header_provider, WSO2AgentTokenProvider)
+
+
+async def test_agent_endpoints_preserve_cors_on_errors() -> None:
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]})
+    officer_token = _mint_token(
+        private_key,
+        sub="warden@yala.gov.lk",
+        scope="mcp:update_park_status",
+        aud="gov-mcp-internal",
+    )
+
+    async def failing_concierge_runner(agent: Any, **_kwargs: Any) -> str:
+        try:
+            raise ExceptionGroup("mcp failed", [RuntimeError("401 from gateway")])
+        finally:
+            for sub_agent in agent.sub_agents:
+                client = getattr(sub_agent, "_httpx_client", None)
+                if client is not None and not client.is_closed:
+                    await client.aclose()
+
+    async def failing_officer_runner(_agent: Any, **_kwargs: Any) -> str:
+        raise RuntimeError("model unavailable")
+
+    b2b_app.dependency_overrides[get_concierge_runner] = lambda: failing_concierge_runner
+    agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
+    agents_app.dependency_overrides[get_agent_runner] = lambda: failing_officer_runner
+
+    try:
+        with TestClient(b2b_app) as b2b_client:
+            unauth_resp = b2b_client.post(
+                "/api/concierge/chat",
+                headers={"Origin": "http://localhost:3001"},
+                json={"message": "Plan my trip"},
+            )
+            assert unauth_resp.status_code == 401
+            assert unauth_resp.headers.get("access-control-allow-origin") == "http://localhost:3001"
+
+            err_resp = b2b_client.post(
+                "/api/concierge/chat",
+                headers={
+                    "Origin": "http://localhost:3001",
+                    "Authorization": "Bearer b2b-delegated-jwt",
+                },
+                json={"message": "Plan my trip"},
+            )
+            assert err_resp.status_code == 502
+            assert err_resp.headers.get("access-control-allow-origin") == "http://localhost:3001"
+            assert "RuntimeError: 401 from gateway" in err_resp.json()["detail"]
+
+        with TestClient(agents_app) as gov_client:
+            off_err = gov_client.post(
+                "/api/officer/publish",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Authorization": f"Bearer {officer_token}",
+                },
+                json={"message": "Close Yala-1"},
+            )
+            assert off_err.status_code == 502
+            assert off_err.headers.get("access-control-allow-origin") == "http://localhost:3000"
+            assert "model unavailable" in off_err.json()["detail"]
+    finally:
+        b2b_app.dependency_overrides.clear()
+        agents_app.dependency_overrides.clear()

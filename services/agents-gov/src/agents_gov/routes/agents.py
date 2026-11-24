@@ -1,10 +1,11 @@
 import base64
 import binascii
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from ceylongate_core import ActorContext, get_settings
+from ceylongate_core import ActorContext, format_exception_detail, get_settings
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
@@ -13,6 +14,7 @@ from agents_gov.agents import build_citizen_agent, build_officer_agent
 from agents_gov.auth import bearer_scheme, require_auth
 from agents_gov.runner import run_agent_turn
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["agents"])
 AgentTurnRunner = Callable[..., Awaitable[str]]
 
@@ -54,13 +56,19 @@ async def publish_officer_update(
 ) -> AgentReplyResponse:
     session_id = payload.session_id or f"officer-{uuid.uuid4().hex[:12]}"
     bearer_token = credentials.credentials if credentials else None
-    agent = build_officer_agent(bearer_token=bearer_token)
-    reply = await runner(
-        agent,
-        user_id=actor.subject,
-        session_id=session_id,
-        message=payload.message,
-    )
+    try:
+        agent = build_officer_agent(bearer_token=bearer_token)
+        reply = await runner(
+            agent,
+            user_id=actor.subject,
+            session_id=session_id,
+            message=payload.message,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Officer agent turn failed")
+        raise HTTPException(status_code=502, detail=format_exception_detail(exc)) from exc
     return AgentReplyResponse(reply=reply, session_id=session_id, actor=actor)
 
 
@@ -80,13 +88,19 @@ async def assist_citizen(
 
     session_id = payload.session_id or f"citizen-{uuid.uuid4().hex[:12]}"
     bearer_token = credentials.credentials if credentials else None
-    agent = build_citizen_agent(bearer_token=bearer_token)
-    reply = await runner(
-        agent,
-        user_id=actor.subject,
-        session_id=session_id,
-        message=payload.message,
-        image_bytes=image_bytes,
-        image_mime_type=payload.image_mime_type if image_bytes is not None else None,
-    )
+    try:
+        agent = build_citizen_agent(bearer_token=bearer_token)
+        reply = await runner(
+            agent,
+            user_id=actor.subject,
+            session_id=session_id,
+            message=payload.message,
+            image_bytes=image_bytes,
+            image_mime_type=payload.image_mime_type if image_bytes is not None else None,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Citizen assistant turn failed")
+        raise HTTPException(status_code=502, detail=format_exception_detail(exc)) from exc
     return AgentReplyResponse(reply=reply, session_id=session_id, actor=actor)

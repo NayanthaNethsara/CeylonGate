@@ -1,20 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background-light: #ffffff;
-  --background-dark: #0a0a0a;
-  --foreground-light: #171717;
-  --foreground-dark: #ededed;
-  --surface-light: #f4f4f5;
-  --surface-dark: #18181b;
-  --border-light: #d4d4d8;
-  --border-dark: #3f3f46;
-  --muted-foreground-light: #52525b;
-  --muted-foreground-dark: #a1a1aa;
-  --accent-light: #9a3412;
-  --accent-dark: #fb923c;
+  --background-light: #fafaf9;
+  --background-dark: #0c0a09;
+  --foreground-light: #1c1917;
+  --foreground-dark: #fafaf9;
+  --surface-light: #ffffff;
+  --surface-dark: #141210;
+  --surface-elevated-light: #f5f5f4;
+  --surface-elevated-dark: #1c1917;
+  --border-light: #e7e5e4;
+  --border-dark: #292524;
+  --border-strong-light: #d6d3d1;
+  --border-strong-dark: #44403c;
+  --muted-foreground-light: #57534e;
+  --muted-foreground-dark: #a8a29e;
+  --accent-light: #b45309;
+  --accent-dark: #f59e0b;
   --accent-foreground-light: #ffffff;
-  --accent-foreground-dark: #431407;
+  --accent-foreground-dark: #1c1917;
   --success-light: #15803d;
   --success-dark: #4ade80;
   --destructive-light: #b91c1c;
@@ -23,7 +27,9 @@
   --background: var(--background-light);
   --foreground: var(--foreground-light);
   --surface: var(--surface-light);
+  --surface-elevated: var(--surface-elevated-light);
   --border: var(--border-light);
+  --border-strong: var(--border-strong-light);
   --muted-foreground: var(--muted-foreground-light);
   --accent: var(--accent-light);
   --accent-foreground: var(--accent-foreground-light);
@@ -31,12 +37,16 @@
   --destructive: var(--destructive-light);
 
   color-scheme: light dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
 
   @media (prefers-color-scheme: dark) {
     --background: var(--background-dark);
     --foreground: var(--foreground-dark);
     --surface: var(--surface-dark);
+    --surface-elevated: var(--surface-elevated-dark);
     --border: var(--border-dark);
+    --border-strong: var(--border-strong-dark);
     --muted-foreground: var(--muted-foreground-dark);
     --accent: var(--accent-dark);
     --accent-foreground: var(--accent-foreground-dark);
@@ -48,33 +58,97 @@
     --background: light-dark(var(--background-light), var(--background-dark));
     --foreground: light-dark(var(--foreground-light), var(--foreground-dark));
     --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-elevated: light-dark(var(--surface-elevated-light), var(--surface-elevated-dark));
     --border: light-dark(var(--border-light), var(--border-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
     --muted-foreground: light-dark(var(--muted-foreground-light), var(--muted-foreground-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-foreground: light-dark(var(--accent-foreground-light), var(--accent-foreground-dark));
     --success: light-dark(var(--success-light), var(--success-dark));
     --destructive: light-dark(var(--destructive-light), var(--destructive-dark));
   }
+
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 12%, transparent);
+  --destructive-soft: color-mix(in oklab, var(--destructive) 12%, transparent);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
+::selection {
+  background: var(--accent-soft);
+  color: var(--foreground);
+}
+
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image: radial-gradient(
+    ellipse 80% 45% at 50% -10%,
+    color-mix(in oklab, var(--accent) 7%, transparent),
+    transparent
+  );
+  background-repeat: no-repeat;
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+textarea {
+  field-sizing: content;
+  resize: vertical;
+}
+
+dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.25s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(0.96);
+  }
+}
+
+dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+
+    @starting-style {
+      transform: scale(0.96);
+    }
+  }
+
+  &::backdrop {
+    background-color: color-mix(in oklab, black 55%, transparent);
+    backdrop-filter: blur(4px);
+
+    @starting-style {
+      background-color: transparent;
+    }
+  }
 }
 
 dialog:modal {
@@ -84,5 +158,16 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: color-mix(in oklab, black 55%, transparent);
+  background-color: transparent;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.25s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog,
+  dialog::backdrop {
+    transition-duration: 0.1s;
+  }
 }

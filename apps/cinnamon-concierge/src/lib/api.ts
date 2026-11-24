@@ -1,7 +1,14 @@
+export interface ProtocolTraceItem {
+  name: string;
+  kind: "a2a" | "mcp_resource" | "mcp_tool";
+  detail: string;
+}
+
 export interface ConciergeReply {
   reply: string;
   session_id: string;
   user_id: string;
+  tool_trace?: ProtocolTraceItem[];
 }
 
 const AGENT_B2B_URL = (process.env.NEXT_PUBLIC_AGENT_B2B_URL ?? "http://localhost:8002").replace(

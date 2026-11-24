@@ -1,4 +1,9 @@
-from ceylongate_core import get_settings
+from ceylongate_core import (
+    AgentTurnResult,
+    ProtocolTraceStep,
+    extract_trace_steps_from_event,
+    get_settings,
+)
 from google.adk.agents import LlmAgent
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService
@@ -36,7 +41,7 @@ async def run_agent_turn(
     message: str,
     image_bytes: bytes | None = None,
     image_mime_type: str | None = None,
-) -> str:
+) -> AgentTurnResult:
     session_service = get_session_service()
     app_name = agent.name
     existing = await session_service.get_session(
@@ -58,6 +63,7 @@ async def run_agent_turn(
 
     runner = Runner(agent=agent, app_name=app_name, session_service=session_service)
     reply_chunks: list[str] = []
+    trace_steps: list[ProtocolTraceStep] = []
     event_count = 0
     reached_limit = False
     try:
@@ -66,6 +72,7 @@ async def run_agent_turn(
             session_id=session_id,
             new_message=new_message,
         ):
+            trace_steps.extend(extract_trace_steps_from_event(event))
             if event.is_final_response() and event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:
@@ -79,8 +86,8 @@ async def run_agent_turn(
 
     reply = "\n".join(reply_chunks).strip()
     if not reply and reached_limit:
-        return (
+        reply = (
             "Stopped after reaching the tool-call limit. Check that required WSO2 scopes and "
             "backend services are available."
         )
-    return reply
+    return AgentTurnResult(reply=reply, tool_trace=trace_steps)

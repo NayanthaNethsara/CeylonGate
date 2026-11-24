@@ -57,3 +57,12 @@ async def create_wildlife_permit(
     session.add(permit)
     await session.flush()
     return permit
+
+
+async def list_wildlife_permits(session: AsyncSession, limit: int = 50) -> list[WildlifePermit]:
+    result = await session.scalars(
+        select(WildlifePermit)
+        .order_by(WildlifePermit.created_at.desc(), WildlifePermit.id.desc())
+        .limit(limit)
+    )
+    return list(result)

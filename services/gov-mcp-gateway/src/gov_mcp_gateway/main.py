@@ -10,7 +10,7 @@ from gov_mcp_gateway.auth import MCPAuthMiddleware, get_token_verifier, require_
 from gov_mcp_gateway.db import close_db, init_db, open_session, seed_database
 from gov_mcp_gateway.mcp_internal import internal_mcp
 from gov_mcp_gateway.mcp_public import public_mcp
-from gov_mcp_gateway.routes import audit_router
+from gov_mcp_gateway.routes import audit_router, public_data_router
 
 public_mcp_app = public_mcp.http_app(path="/")
 internal_mcp_app = internal_mcp.http_app(path="/")
@@ -65,6 +65,7 @@ app.mount(
     ),
 )
 app.include_router(audit_router)
+app.include_router(public_data_router)
 
 
 @app.get("/health")

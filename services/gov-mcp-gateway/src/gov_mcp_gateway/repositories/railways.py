@@ -59,3 +59,12 @@ async def create_train_booking(
     session.add(booking)
     await session.flush()
     return booking
+
+
+async def list_train_bookings(session: AsyncSession, limit: int = 50) -> list[TrainBooking]:
+    result = await session.scalars(
+        select(TrainBooking)
+        .order_by(TrainBooking.created_at.desc(), TrainBooking.id.desc())
+        .limit(limit)
+    )
+    return list(result)

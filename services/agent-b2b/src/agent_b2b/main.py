@@ -4,7 +4,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from ceylongate_core import format_exception_detail, get_settings
+from ceylongate_core import (
+    AgentTurnResult,
+    ProtocolTraceStep,
+    format_exception_detail,
+    get_settings,
+)
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,7 +23,7 @@ from agent_b2b.concierge_agent import (
 
 logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
-ConciergeTurnRunner = Callable[..., Awaitable[str]]
+ConciergeTurnRunner = Callable[..., Awaitable[AgentTurnResult | str]]
 
 
 class ConciergeChatRequest(BaseModel):
@@ -31,6 +36,7 @@ class ConciergeChatResponse(BaseModel):
     reply: str
     session_id: str
     user_id: str
+    tool_trace: list[ProtocolTraceStep] = Field(default_factory=list)
 
 
 @asynccontextmanager
@@ -57,7 +63,19 @@ def get_concierge_runner() -> ConciergeTurnRunner:
 
 @app.get("/health")
 async def read_health() -> dict[str, str]:
-    return {"status": "ok", "service": "agent-b2b"}
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "service": "agent-b2b",
+        "llm_provider": settings.b2b_llm_provider,
+        "llm_model": settings.b2b_llm_model,
+    }
+
+
+def _unpack_turn_result(result: AgentTurnResult | str) -> AgentTurnResult:
+    if isinstance(result, str):
+        return AgentTurnResult(reply=result)
+    return result
 
 
 @app.post("/api/concierge/chat", response_model=ConciergeChatResponse)
@@ -75,11 +93,13 @@ async def chat_with_concierge(
     session_id = payload.session_id or f"b2b-{uuid.uuid4().hex[:12]}"
     try:
         agent = build_concierge_agent(bearer_token=credentials.credentials)
-        reply = await runner(
-            agent,
-            user_id=payload.user_id,
-            session_id=session_id,
-            message=payload.message,
+        turn = _unpack_turn_result(
+            await runner(
+                agent,
+                user_id=payload.user_id,
+                session_id=session_id,
+                message=payload.message,
+            )
         )
     except HTTPException:
         raise
@@ -87,4 +107,9 @@ async def chat_with_concierge(
         logger.exception("Concierge turn failed")
         raise HTTPException(status_code=502, detail=format_exception_detail(exc)) from exc
 
-    return ConciergeChatResponse(reply=reply, session_id=session_id, user_id=payload.user_id)
+    return ConciergeChatResponse(
+        reply=turn.reply,
+        session_id=session_id,
+        user_id=payload.user_id,
+        tool_trace=turn.tool_trace,
+    )

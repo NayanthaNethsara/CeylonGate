@@ -2,6 +2,7 @@ import base64
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -34,10 +35,13 @@ from agents_gov.runner import (
     configure_session_service as configure_gov_sessions,
 )
 from ceylongate_core import (
+    AgentTurnResult,
     JWKSKeyProvider,
     LLMConfigError,
+    ProtocolTraceStep,
     Settings,
     TokenVerifier,
+    extract_trace_steps_from_event,
     resolve_adk_model,
 )
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -491,3 +495,99 @@ async def test_gov_agents_swap_to_openai_compatible_gemma() -> None:
             client = getattr(sub_agent, "_httpx_client", None)
             if client is not None and not client.is_closed:
                 await client.aclose()
+
+
+async def test_protocol_trace_and_health_telemetry() -> None:
+    fake_event = SimpleNamespace(
+        content=SimpleNamespace(
+            parts=[
+                SimpleNamespace(
+                    function_call=SimpleNamespace(
+                        name="transfer_to_agent",
+                        args={"agent_name": "gov_immigration_agent"},
+                    )
+                ),
+                SimpleNamespace(
+                    function_call=SimpleNamespace(
+                        name="load_mcp_resource",
+                        args={"resource_names": ["gov://wildlife/yala/status"]},
+                    )
+                ),
+                SimpleNamespace(
+                    function_call=SimpleNamespace(
+                        name="book_train_seat",
+                        args={"train_code": "SLR-1005", "seat_count": 1},
+                    )
+                ),
+            ]
+        )
+    )
+    steps = extract_trace_steps_from_event(fake_event)
+    assert [(step.kind, step.name) for step in steps] == [
+        ("a2a", "gov_immigration_agent"),
+        ("mcp_resource", "gov://wildlife/yala/status"),
+        ("mcp_tool", "book_train_seat"),
+    ]
+
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]})
+    officer_token = _mint_token(
+        private_key,
+        sub="warden@yala.gov.lk",
+        scope="mcp:update_park_status",
+        aud="gov-mcp-internal",
+    )
+
+    async def traced_concierge_runner(agent: Any, **_kwargs: Any) -> AgentTurnResult:
+        try:
+            return AgentTurnResult(
+                reply="Booked train and safari permit.",
+                tool_trace=[
+                    ProtocolTraceStep(name="gov_immigration_agent", kind="a2a"),
+                    ProtocolTraceStep(name="book_train_seat", kind="mcp_tool"),
+                ],
+            )
+        finally:
+            for sub_agent in agent.sub_agents:
+                client = getattr(sub_agent, "_httpx_client", None)
+                if client is not None and not client.is_closed:
+                    await client.aclose()
+
+    async def traced_officer_runner(_agent: Any, **_kwargs: Any) -> AgentTurnResult:
+        return AgentTurnResult(
+            reply="Updated Yala-1.",
+            tool_trace=[ProtocolTraceStep(name="update_park_block_status", kind="mcp_tool")],
+        )
+
+    b2b_app.dependency_overrides[get_concierge_runner] = lambda: traced_concierge_runner
+    agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
+    agents_app.dependency_overrides[get_agent_runner] = lambda: traced_officer_runner
+
+    try:
+        with TestClient(b2b_app) as b2b_client, TestClient(agents_app) as gov_client:
+            b2b_health = b2b_client.get("/health").json()
+            gov_health = gov_client.get("/health").json()
+            assert "llm_provider" in b2b_health and "llm_model" in b2b_health
+            assert "llm_provider" in gov_health and "llm_model" in gov_health
+
+            chat_resp = b2b_client.post(
+                "/api/concierge/chat",
+                headers={"Authorization": "Bearer b2b-delegated-jwt"},
+                json={"message": "Plan my trip"},
+            )
+            assert chat_resp.status_code == 200
+            assert [item["name"] for item in chat_resp.json()["tool_trace"]] == [
+                "gov_immigration_agent",
+                "book_train_seat",
+            ]
+
+            off_resp = gov_client.post(
+                "/api/officer/publish",
+                headers={"Authorization": f"Bearer {officer_token}"},
+                json={"message": "Close Yala-1"},
+            )
+            assert off_resp.status_code == 200
+            assert off_resp.json()["tool_trace"][0]["name"] == "update_park_block_status"
+    finally:
+        b2b_app.dependency_overrides.clear()
+        agents_app.dependency_overrides.clear()

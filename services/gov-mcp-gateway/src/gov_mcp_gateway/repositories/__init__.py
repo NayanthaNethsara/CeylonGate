@@ -8,12 +8,14 @@ from gov_mcp_gateway.repositories.railways import (
     create_train_booking,
     decrement_train_seats,
     get_train_schedule,
+    list_train_bookings,
     search_train_schedules,
 )
 from gov_mcp_gateway.repositories.wildlife import (
     create_wildlife_permit,
     get_park_block,
     list_park_blocks,
+    list_wildlife_permits,
     update_park_block_status,
 )
 
@@ -28,6 +30,8 @@ __all__ = [
     "get_train_schedule",
     "list_audit_logs",
     "list_park_blocks",
+    "list_train_bookings",
+    "list_wildlife_permits",
     "search_train_schedules",
     "update_park_block_status",
 ]

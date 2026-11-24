@@ -461,3 +461,33 @@ async def test_agent_endpoints_preserve_cors_on_errors() -> None:
     finally:
         b2b_app.dependency_overrides.clear()
         agents_app.dependency_overrides.clear()
+
+
+async def test_gov_agents_swap_to_openai_compatible_gemma() -> None:
+    settings = Settings(
+        gov_llm_provider="openai_compatible",
+        gov_llm_model="openai/gemma-4-12b-it",
+        gov_llm_api_base="https://api.roar-ai.example/v1",
+        gov_llm_api_key="roar-test-key",
+        b2b_llm_provider="gemini",
+        b2b_llm_model="gemini-2.5-flash",
+        google_api_key="gemini-test-key",
+    )
+
+    officer = build_officer_agent(bearer_token="off-tok", settings=settings)
+    citizen = build_citizen_agent(bearer_token="cit-tok", settings=settings)
+    immigration = build_immigration_agent(bearer_token="imm-tok", settings=settings)
+    concierge = build_concierge_agent(bearer_token="b2b-tok", settings=settings)
+
+    try:
+        for gov_agent in (officer, citizen, immigration):
+            assert isinstance(gov_agent.model, LiteLlm)
+            assert gov_agent.model.model == "openai/gemma-4-12b-it"
+
+        assert isinstance(concierge.model, Gemini)
+        assert concierge.model.model == "gemini-2.5-flash"
+    finally:
+        for sub_agent in concierge.sub_agents:
+            client = getattr(sub_agent, "_httpx_client", None)
+            if client is not None and not client.is_closed:
+                await client.aclose()

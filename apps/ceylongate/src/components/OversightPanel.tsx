@@ -20,6 +20,7 @@ export function OversightPanel({ token }: OversightPanelProps) {
   const [metrics, setMetrics] = useState<GovernanceMetrics | null>(null);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [filter, setFilter] = useState<StatusFilter>("ALL");
+  const [isAutoRefresh, setIsAutoRefresh] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +67,32 @@ export function OversightPanel({ token }: OversightPanelProps) {
     };
   }, [token]);
 
+  useEffect(() => {
+    if (!isAutoRefresh || !token) {
+      return;
+    }
+    let cancelled = false;
+    const intervalId = window.setInterval(() => {
+      Promise.all([fetchGovernanceMetrics(token), fetchAuditLogs(token, 50)])
+        .then(([metricsData, auditData]) => {
+          if (!cancelled) {
+            setMetrics(metricsData);
+            setLogs(auditData);
+            setError(null);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : "Failed to load oversight metrics");
+          }
+        });
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [isAutoRefresh, token]);
+
   const activeMetrics = token ? metrics : null;
   const activeLogs = token ? logs : [];
   const filteredLogs =
@@ -100,6 +127,24 @@ export function OversightPanel({ token }: OversightPanelProps) {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            aria-pressed={isAutoRefresh}
+            disabled={!token}
+            onClick={() => setIsAutoRefresh((prev) => !prev)}
+            className={
+              isAutoRefresh
+                ? "inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 text-xs font-medium text-accent disabled:opacity-50"
+                : "inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground disabled:opacity-50"
+            }
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${isAutoRefresh ? "animate-pulse bg-accent" : "bg-muted-foreground"}`}
+            />
+            Auto-Refresh 5s
+          </button>
 
           <button
             type="button"

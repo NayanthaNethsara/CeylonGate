@@ -29,6 +29,7 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [blocks, setBlocks] = useState<ParkBlock[]>([]);
   const [isLoadingBlocks, setIsLoadingBlocks] = useState(true);
+  const [isAutoRefresh, setIsAutoRefresh] = useState(false);
 
   async function refreshBlocks() {
     setIsLoadingBlocks(true);
@@ -64,6 +65,31 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAutoRefresh) {
+      return;
+    }
+    let cancelled = false;
+    const intervalId = window.setInterval(() => {
+      fetchYalaBlocks()
+        .then((data) => {
+          if (!cancelled) {
+            setBlocks(data);
+            setError(null);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : "Failed to load park blocks");
+          }
+        });
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [isAutoRefresh]);
 
   async function submitDirective() {
     if (!token) {
@@ -209,18 +235,37 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void refreshBlocks()}
-            disabled={isLoadingBlocks}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated disabled:opacity-50"
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={`h-3.5 w-3.5 ${isLoadingBlocks ? "animate-spin" : ""}`}
-            />
-            {isLoadingBlocks ? "Refreshing..." : "Refresh"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={isAutoRefresh}
+              onClick={() => setIsAutoRefresh((prev) => !prev)}
+              className={
+                isAutoRefresh
+                  ? "inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 text-xs font-medium text-accent"
+                  : "inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${isAutoRefresh ? "animate-pulse bg-accent" : "bg-muted-foreground"}`}
+              />
+              Auto-Refresh 5s
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void refreshBlocks()}
+              disabled={isLoadingBlocks}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated disabled:opacity-50"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 ${isLoadingBlocks ? "animate-spin" : ""}`}
+              />
+              {isLoadingBlocks ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">

@@ -50,15 +50,39 @@ const AGENTS_GOV_URL = (process.env.NEXT_PUBLIC_AGENTS_GOV_URL ?? "http://localh
   "",
 );
 
+function parseJsonBody(text: string): unknown {
+  if (!text) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function resolveErrorDetail(payload: unknown, text: string, status: number): string {
+  if (payload && typeof payload === "object" && "detail" in payload) {
+    const detail = (payload as { detail?: unknown }).detail;
+    if (typeof detail === "string" && detail) {
+      return detail;
+    }
+  }
+  const trimmed = text.trim();
+  if (trimmed && !trimmed.startsWith("<") && trimmed.length <= 240) {
+    return trimmed;
+  }
+  return `HTTP ${status}`;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  const payload = parseJsonBody(text);
   if (!response.ok) {
-    const detail = typeof payload.detail === "string" ? payload.detail : `HTTP ${response.status}`;
-    throw new Error(detail);
+    throw new Error(resolveErrorDetail(payload, text, response.status));
   }
-  return payload as T;
+  return (payload ?? {}) as T;
 }
 
 export function fetchYalaBlocks(): Promise<ParkBlock[]> {

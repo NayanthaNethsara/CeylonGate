@@ -67,7 +67,7 @@ Code under `services/gov-mcp-gateway/src/gov_mcp_gateway/` is organized into fou
 ## 4. Governance Rules
 
 - **PDPA Identity Hashing:** Visitor and passenger IDs passed to `issue_wildlife_permit` and `book_train_seat` are normalized and hashed with SHA-256 (truncated to 16 hex characters) via `hash_identity` before persistence.
-- **LKR Revenue Metering:** Billable write actions (`issue_wildlife_permit`, `book_train_seat`) charge `50` LKR (`B2B_TRANSACTION_FEE_LKR`) when `actor.is_delegated` is true (`delegated_agent` with `act.sub`), and `0` LKR (`FREE_TIER_FEE_LKR`) for direct citizen calls and all read/internal operations.
+- **LKR Revenue Metering:** Billable write actions (`issue_wildlife_permit`, `book_train_seat`) charge `50` LKR (`B2B_TRANSACTION_FEE_LKR`) when `actor.is_delegated` is true (`delegated_agent` via `act.sub` or registered partner client IDs in `WSO2_B2B_CLIENT_IDS` / `WSO2_CINNAMON_CLIENT_ID`), and `0` LKR (`FREE_TIER_FEE_LKR`) for direct citizen calls and all read/internal operations.
 - **Anti-Scalping Rate Limiter:** `SlidingWindowRateLimiter` defaults to 5 requests per 60 seconds keyed by `(actor_agent_id or subject, hashed_id)`. Breaches log a `DENIED` audit entry and return `429` (`Anti-scalping rate limit exceeded`).
 
 ---

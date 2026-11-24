@@ -12,7 +12,7 @@ db-down:
 	docker compose stop postgres-gov postgres-b2b
 
 seed:
-	uv run python -m gov_mcp_gateway.db.seed
+	uv run python -c "import asyncio; from gov_mcp_gateway.db.seed import run_seed; asyncio.run(run_seed())"
 
 dev-gateway:
 	uv run uvicorn gov_mcp_gateway.main:app --reload --port 8000

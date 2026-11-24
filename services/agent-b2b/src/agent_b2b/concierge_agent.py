@@ -7,6 +7,7 @@ from google.adk.sessions import DatabaseSessionService
 from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
 from google.genai import types
 
+MAX_AGENT_EVENTS = 20
 _session_service: DatabaseSessionService | None = None
 
 
@@ -69,7 +70,10 @@ def build_concierge_agent(
             "gov_immigration_agent over A2A, inspect live Yala park status via public MCP "
             "resources, adapt itineraries around closed blocks (e.g., pivot from Yala-1 to "
             "Yala-5), search train schedules, and require explicit guest approval before "
-            "executing billable bookings (book_train_seat, issue_wildlife_permit)."
+            "executing billable bookings (book_train_seat, issue_wildlife_permit). "
+            "If any MCP resource, tool, or A2A call returns an authorization, scope, or "
+            "availability error, do not retry the same call repeatedly; stop and report the "
+            "exact error clearly to the guest."
         ),
         tools=[public_toolset],
         sub_agents=[remote_immigration_agent],
@@ -100,6 +104,8 @@ async def run_concierge_turn(
     new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
     runner = Runner(agent=agent, app_name=app_name, session_service=session_service)
     reply_chunks: list[str] = []
+    event_count = 0
+    reached_limit = False
     try:
         async for event in runner.run_async(
             user_id=user_id,
@@ -110,6 +116,10 @@ async def run_concierge_turn(
                 for part in event.content.parts:
                     if part.text:
                         reply_chunks.append(part.text)
+            event_count += 1
+            if event_count >= MAX_AGENT_EVENTS:
+                reached_limit = True
+                break
     finally:
         await runner.close()
         for sub_agent in agent.sub_agents:
@@ -117,4 +127,10 @@ async def run_concierge_turn(
             if client is not None and not client.is_closed:
                 await client.aclose()
 
-    return "\n".join(reply_chunks).strip()
+    reply = "\n".join(reply_chunks).strip()
+    if not reply and reached_limit:
+        return (
+            "Stopped after reaching the tool-call limit. Check that required WSO2 scopes and "
+            "backend services are available."
+        )
+    return reply

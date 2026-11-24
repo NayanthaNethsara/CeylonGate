@@ -11,7 +11,7 @@ Incoming bearer JWTs are verified asynchronously against the tenant JWKS endpoin
 | `actor_type` | JWT Claims | Meaning |
 |---|---|---|
 | `user` | `sub` only | Human user authenticated directly (no acting agent) |
-| `delegated_agent` | `sub` + `act.sub` (`aut: "APPLICATION_USER"`) | External or internal AI agent acting On-Behalf-Of (`OBO`) a consenting human (`is_delegated = True`) |
+| `delegated_agent` | `sub` + `act.sub` (`aut: "APPLICATION_USER"`), or `sub` with a registered partner `client_id` in `WSO2_B2B_CLIENT_IDS` / `WSO2_CINNAMON_CLIENT_ID` | External or internal AI agent acting On-Behalf-Of (`OBO`) a consenting human (`is_delegated = True`; explicit `act.sub` takes precedence over `b2b-client:<client_id>`) |
 | `autonomous_agent` | `sub` + `aut: "AGENT"` | Headless/sovereign AI agent acting with its own Agent ID (`actor_agent_id = sub`) |
 
 ### `ActorContext` Fields & Helpers

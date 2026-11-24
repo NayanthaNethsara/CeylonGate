@@ -39,10 +39,19 @@ class Settings(BaseSettings):
     wso2_jwks_url: str = ""
     wso2_public_audience: str = "gov-mcp-public"
     wso2_internal_audience: str = "gov-mcp-internal"
+    wso2_cinnamon_client_id: str = ""
+    wso2_b2b_client_ids: str = ""
     wso2_gov_immigration_agent_id: str = ""
     wso2_gov_immigration_agent_secret: str = ""
     wso2_jwks_cache_ttl_seconds: int = 300
     wso2_allowed_algorithms: tuple[str, ...] = ("RS256",)
+
+    @property
+    def resolved_b2b_client_ids(self) -> frozenset[str]:
+        ids = {item.strip() for item in self.wso2_b2b_client_ids.split(",") if item.strip()}
+        if self.wso2_cinnamon_client_id.strip():
+            ids.add(self.wso2_cinnamon_client_id.strip())
+        return frozenset(ids)
 
     @property
     def resolved_cors_origins(self) -> list[str]:

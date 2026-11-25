@@ -1,5 +1,5 @@
 import uuid
-from typing import Any
+from typing import Any, NoReturn
 
 from ceylongate_core import ActorContext
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,6 +97,30 @@ async def update_park_block(
     }
 
 
+async def _reject_with_audit(
+    session: AsyncSession,
+    actor: ActorContext,
+    *,
+    action: str,
+    resource: str,
+    scope_used: str,
+    status_code: int,
+    detail: str,
+) -> NoReturn:
+    await record_audit(
+        session,
+        actor,
+        action=action,
+        resource=resource,
+        scope_used=scope_used,
+        fee_lkr=FREE_TIER_FEE_LKR,
+        status="DENIED",
+        detail=detail,
+    )
+    await session.commit()
+    raise GovernanceError(status_code, detail)
+
+
 async def _enforce_rate_limit(
     session: AsyncSession,
     actor: ActorContext,
@@ -110,18 +134,15 @@ async def _enforce_rate_limit(
     try:
         limiter.check_and_record(bucket_key)
     except GovernanceError as exc:
-        await record_audit(
+        await _reject_with_audit(
             session,
             actor,
             action=action,
             resource=resource,
             scope_used=scope_used,
-            fee_lkr=FREE_TIER_FEE_LKR,
-            status="DENIED",
+            status_code=exc.status_code,
             detail=exc.detail,
         )
-        await session.commit()
-        raise
 
 
 async def issue_wildlife_permit(
@@ -157,19 +178,15 @@ async def issue_wildlife_permit(
         raise GovernanceError(404, f"Park block {block_code} not found")
     if block.status != "OPEN":
         reason_suffix = f": {block.reason}" if block.reason else ""
-        detail = f"Park block {block_code} is CLOSED{reason_suffix}"
-        await record_audit(
+        await _reject_with_audit(
             session,
             actor,
             action="issue_wildlife_permit",
             resource=f"wildlife:{block_code}",
             scope_used="mcp:issue_permit",
-            fee_lkr=FREE_TIER_FEE_LKR,
-            status="DENIED",
-            detail=detail,
+            status_code=409,
+            detail=f"Park block {block_code} is CLOSED{reason_suffix}",
         )
-        await session.commit()
-        raise GovernanceError(409, detail)
 
     permit_number = f"DWC-{uuid.uuid4().hex[:8].upper()}"
     fee_lkr = compute_fee_lkr(actor, is_billable=True)
@@ -270,21 +287,28 @@ async def book_train_seat(
     if schedule is None:
         raise GovernanceError(404, f"Train {train_code} not found")
     if schedule.available_seats < seat_count:
-        detail = f"Train {train_code} only has {schedule.available_seats} seats available"
-        await record_audit(
+        await _reject_with_audit(
             session,
             actor,
             action="book_train_seat",
             resource=f"railways:{train_code}",
             scope_used="mcp:book_train",
-            fee_lkr=FREE_TIER_FEE_LKR,
-            status="DENIED",
-            detail=detail,
+            status_code=409,
+            detail=f"Train {train_code} only has {schedule.available_seats} seats available",
         )
-        await session.commit()
-        raise GovernanceError(409, detail)
 
-    await decrement_train_seats(session, schedule, seat_count)
+    decremented = await decrement_train_seats(session, schedule, seat_count)
+    if not decremented:
+        await session.refresh(schedule)
+        await _reject_with_audit(
+            session,
+            actor,
+            action="book_train_seat",
+            resource=f"railways:{train_code}",
+            scope_used="mcp:book_train",
+            status_code=409,
+            detail=f"Train {train_code} only has {schedule.available_seats} seats available",
+        )
     pnr = f"SLR-{uuid.uuid4().hex[:8].upper()}"
     total_fare_lkr = schedule.fare_lkr * seat_count
     fee_lkr = compute_fee_lkr(actor, is_billable=True)
@@ -332,6 +356,7 @@ async def check_eta_status(
 ) -> dict[str, Any]:
     normalized_passport = passport_number.strip().upper()
     record = await get_immigration_record(session, normalized_passport)
+    eta_status = record.eta_status if record is not None else "NOT_FOUND"
     await record_audit(
         session,
         actor,
@@ -339,6 +364,7 @@ async def check_eta_status(
         resource=f"immigration:{hash_identity(normalized_passport)}",
         scope_used="mcp:check_eta",
         fee_lkr=FREE_TIER_FEE_LKR,
+        detail=f"eta={eta_status}",
     )
     await session.commit()
     if record is None:

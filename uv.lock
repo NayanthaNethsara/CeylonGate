@@ -53,6 +53,7 @@ dependencies = [
     { name = "ceylongate-core" },
     { name = "fastapi" },
     { name = "google-adk", extra = ["a2a", "mcp"] },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -63,6 +64,7 @@ requires-dist = [
     { name = "ceylongate-core", editable = "packages/core" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "google-adk", extras = ["a2a", "mcp"], specifier = ">=1.0.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
 ]
 
@@ -77,6 +79,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "google-adk", extra = ["a2a", "mcp"] },
     { name = "litellm" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -88,6 +91,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "google-adk", extras = ["a2a", "mcp"], specifier = ">=1.0.0" },
     { name = "litellm", specifier = ">=1.60.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
 ]
 

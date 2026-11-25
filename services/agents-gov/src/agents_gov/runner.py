@@ -1,6 +1,7 @@
 from ceylongate_core import (
     AgentTurnResult,
     ProtocolTraceStep,
+    apply_trace_responses_from_event,
     extract_trace_steps_from_event,
     get_settings,
 )
@@ -73,6 +74,7 @@ async def run_agent_turn(
             new_message=new_message,
         ):
             trace_steps.extend(extract_trace_steps_from_event(event))
+            apply_trace_responses_from_event(event, trace_steps)
             if event.is_final_response() and event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:

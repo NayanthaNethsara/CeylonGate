@@ -2,11 +2,14 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from typing import Annotated
 
 from ceylongate_core import (
     AgentTurnResult,
+    AuthError,
     ProtocolTraceStep,
+    TokenVerifier,
     format_exception_detail,
     get_settings,
 )
@@ -29,7 +32,7 @@ ConciergeTurnRunner = Callable[..., Awaitable[AgentTurnResult | str]]
 class ConciergeChatRequest(BaseModel):
     message: str = Field(min_length=1)
     session_id: str | None = None
-    user_id: str = "guest-demo"
+    user_id: str | None = None
 
 
 class ConciergeChatResponse(BaseModel):
@@ -37,6 +40,11 @@ class ConciergeChatResponse(BaseModel):
     session_id: str
     user_id: str
     tool_trace: list[ProtocolTraceStep] = Field(default_factory=list)
+
+
+@lru_cache
+def get_token_verifier() -> TokenVerifier:
+    return TokenVerifier.from_settings(get_settings())
 
 
 @asynccontextmanager
@@ -82,6 +90,7 @@ def _unpack_turn_result(result: AgentTurnResult | str) -> AgentTurnResult:
 async def chat_with_concierge(
     payload: ConciergeChatRequest,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
     runner: Annotated[ConciergeTurnRunner, Depends(get_concierge_runner)],
 ) -> ConciergeChatResponse:
     if credentials is None or not credentials.credentials:
@@ -90,13 +99,21 @@ async def chat_with_concierge(
             detail="Missing bearer token. Grant scoped consent first.",
         )
 
+    try:
+        actor = await verifier.verify(
+            credentials.credentials,
+            expected_audience=get_settings().wso2_public_audience,
+        )
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
     session_id = payload.session_id or f"b2b-{uuid.uuid4().hex[:12]}"
     try:
         agent = build_concierge_agent(bearer_token=credentials.credentials)
         turn = _unpack_turn_result(
             await runner(
                 agent,
-                user_id=payload.user_id,
+                user_id=actor.subject,
                 session_id=session_id,
                 message=payload.message,
             )
@@ -110,6 +127,6 @@ async def chat_with_concierge(
     return ConciergeChatResponse(
         reply=turn.reply,
         session_id=session_id,
-        user_id=payload.user_id,
+        user_id=actor.subject,
         tool_trace=turn.tool_trace,
     )

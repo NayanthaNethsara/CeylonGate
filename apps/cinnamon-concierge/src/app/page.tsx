@@ -1,13 +1,11 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useState } from "react";
+import Link from "next/link";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowUp,
-  CheckCircle2,
   Compass,
-  Globe,
-  KeyRound,
   Loader2,
   LogOut,
   RotateCcw,
@@ -21,14 +19,16 @@ import {
 import { ConsentDialog } from "@/components/ConsentDialog";
 import { FormattedText } from "@/components/FormattedText";
 import { ProtocolTrace } from "@/components/ProtocolTrace";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { type ProtocolTraceItem, sendConciergeMessage } from "@/lib/api";
 import {
-  buildAuthFromToken,
+  ApiError,
+  fetchConciergeHealth,
+  type ProtocolTraceItem,
+  sendConciergeMessage,
+} from "@/lib/api";
+import {
   clearStoredAuth,
   isWso2Configured,
   REQUESTED_PUBLIC_SCOPES,
-  saveStoredAuth,
   startOAuthLogin,
   useStoredAuth,
 } from "@/lib/auth";
@@ -41,6 +41,8 @@ interface ChatMessage {
 
 const DEMO_PROMPT =
   "Plan my 5-day Ella and Yala trip, check visa GB9948210, check live Yala status, and book trains and safari permit.";
+const EXPIRED_ETA_PROMPT =
+  "Verify tourist visa ETA for passport DE4410922 and let me know if they are eligible to travel.";
 
 const STARTER_PROMPTS: Array<{
   tag: string;
@@ -50,14 +52,15 @@ const STARTER_PROMPTS: Array<{
   icon: LucideIcon;
 }> = [
   {
-    tag: "Passport GB9948210",
+    tag: "Signature Journey",
     title: "5-Day Ella & Yala Trip",
-    description: "Verify ETA via A2A, inspect open Yala blocks, and book rail + safari permit.",
+    description:
+      "Verify visa eligibility, inspect open Yala blocks, and book rail + safari permit.",
     prompt: DEMO_PROMPT,
     icon: Route,
   },
   {
-    tag: "Wildlife MCP",
+    tag: "Wildlife Safari",
     title: "Live Yala Park Status",
     description: "Query live block closures and route to an open safari zone.",
     prompt:
@@ -65,7 +68,7 @@ const STARTER_PROMPTS: Array<{
     icon: Trees,
   },
   {
-    tag: "Railways MCP",
+    tag: "Scenic Rail",
     title: "Kandy to Ella Scenic Trains",
     description: "Search available Sri Lanka Railways schedules and seat classes.",
     prompt: "Search available train schedules from Kandy to Ella for tomorrow morning.",
@@ -76,35 +79,44 @@ const STARTER_PROMPTS: Array<{
 export default function Home() {
   const auth = useStoredAuth();
   const [isConsentOpen, setIsConsentOpen] = useState(false);
-  const [showManualToken, setShowManualToken] = useState(false);
-  const [manualToken, setManualToken] = useState("");
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<string | undefined>(undefined);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conciergeOffline, setConciergeOffline] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchConciergeHealth()
+      .then(() => {
+        if (!cancelled) {
+          setConciergeOffline(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setConciergeOffline(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, isSending]);
 
   async function handleConfirmConsent() {
     setError(null);
     setIsConsentOpen(false);
     try {
-      await startOAuthLogin();
+      await startOAuthLogin("/");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to start WSO2 consent");
+      setError(err instanceof Error ? err.message : "Failed to start sign-in");
     }
-  }
-
-  function handleSaveManualToken(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = manualToken.trim();
-    if (!trimmed) {
-      return;
-    }
-    const parsed = buildAuthFromToken(trimmed);
-    saveStoredAuth(parsed);
-    setManualToken("");
-    setShowManualToken(false);
-    setError(null);
   }
 
   function handleResetSession() {
@@ -118,17 +130,17 @@ export default function Home() {
     if (!trimmed) {
       return;
     }
+    if (!auth?.accessToken) {
+      setError(null);
+      setIsConsentOpen(true);
+      return;
+    }
     setError(null);
     setIsSending(true);
     setMessages((prev) => [...prev, { role: "guest", text: trimmed }]);
 
     try {
-      const result = await sendConciergeMessage(
-        auth?.accessToken ?? null,
-        trimmed,
-        sessionId,
-        auth?.subject ?? "guest-demo",
-      );
+      const result = await sendConciergeMessage(auth.accessToken, trimmed, sessionId, auth.subject);
       setSessionId(result.session_id);
       setMessages((prev) => [
         ...prev,
@@ -140,6 +152,14 @@ export default function Home() {
       ]);
       setInput("");
     } catch (err: unknown) {
+      setMessages((prev) =>
+        prev.length > 0 && prev[prev.length - 1]?.role === "guest" ? prev.slice(0, -1) : prev,
+      );
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredAuth();
+        setError("Your session expired. Sign in again to continue planning.");
+        return;
+      }
       setError(err instanceof Error ? err.message : "Concierge request failed");
     } finally {
       setIsSending(false);
@@ -161,10 +181,10 @@ export default function Home() {
   }
 
   const wso2Ready = isWso2Configured();
-  const grantedMcpCount = auth
-    ? REQUESTED_PUBLIC_SCOPES.filter((scope) => auth.scopes.includes(scope)).length
-    : 0;
-  const hasMissingScopes = Boolean(auth) && grantedMcpCount === 0;
+  const missingScopes = auth
+    ? REQUESTED_PUBLIC_SCOPES.filter((scope) => !auth.scopes.includes(scope))
+    : [];
+  const hasMissingScopes = Boolean(auth) && missingScopes.length > 0;
 
   return (
     <div className="flex min-h-screen flex-1 flex-col">
@@ -175,22 +195,14 @@ export default function Home() {
               <Compass aria-hidden="true" className="h-5 w-5" />
             </span>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight text-foreground">
-                  Cinnamon Life Concierge
-                </h1>
-                <span className="rounded-full border border-accent/20 bg-accent-soft px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent">
-                  External B2B Partner
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Delegated Travel Studio on CeylonGate DPI
-              </p>
+              <h1 className="text-base font-semibold tracking-tight text-foreground">
+                Cinnamon Life Concierge
+              </h1>
+              <p className="text-xs text-muted-foreground">Sri Lanka Travel Studio</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <ThemeToggle />
             {messages.length > 0 && (
               <button
                 type="button"
@@ -204,131 +216,80 @@ export default function Home() {
             {auth ? (
               <>
                 <span
-                  className={
-                    hasMissingScopes
-                      ? "inline-flex items-center gap-1.5 rounded-full border border-destructive/25 bg-destructive-soft px-2.5 py-0.5 font-mono text-xs font-medium text-destructive"
-                      : "inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success-soft px-2.5 py-0.5 font-mono text-xs font-medium text-success"
-                  }
+                  title={auth.email ?? auth.displayName}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success-soft px-3 py-1 text-xs font-medium text-success"
                 >
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-                  {grantedMcpCount}/{REQUESTED_PUBLIC_SCOPES.length} MCP scopes
+                  <span className="max-w-36 truncate">{auth.displayName}</span>
                 </span>
                 <button
                   type="button"
                   onClick={clearStoredAuth}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
                 >
                   <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
-                  Revoke
+                  Sign Out
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setIsConsentOpen(true)}
+              <Link
+                href="/login"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90"
               >
                 <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                Grant Scoped Consent
-              </button>
+                Sign In
+              </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setShowManualToken((prev) => !prev)}
-              aria-expanded={showManualToken}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
-            >
-              <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
-              {showManualToken ? "Hide Token" : "Token"}
-            </button>
           </div>
         </div>
       </header>
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-6 py-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-xs shadow-2xs">
-          <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              Public MCP Gateway
-            </span>
-            <span aria-hidden="true" className="text-border-strong">
-              /
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-              <Globe aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              Immigration A2A
-            </span>
-          </div>
-          <span
-            className={
-              hasMissingScopes
-                ? "inline-flex items-center gap-1.5 font-mono font-medium text-destructive"
-                : auth
-                  ? "inline-flex items-center gap-1.5 font-mono font-medium text-success"
-                  : "inline-flex items-center gap-1.5 font-mono font-medium text-muted-foreground"
-            }
+        {conciergeOffline && (
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-4 py-2.5 text-xs text-destructive"
           >
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-            {hasMissingScopes
-              ? "Token Missing MCP Scopes"
-              : auth
-                ? `Consented: ${auth.subject}`
-                : "Consent Required"}
-          </span>
-        </div>
+            <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <p>Concierge service is currently unavailable.</p>
+          </div>
+        )}
 
         {hasMissingScopes && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-4 py-3 text-xs text-destructive"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-2.5 text-xs text-accent"
           >
-            <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              Your WSO2 access token has 0 of {REQUESTED_PUBLIC_SCOPES.length} required public MCP
-              scopes. In WSO2 Console, set API Authorization Policy to No Policy (or assign RBAC
-              roles) on Cinnamon Concierge, then Revoke and re-consent.
-            </p>
+            <div className="flex items-center gap-2">
+              <ShieldAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span>Additional permissions needed for full itinerary booking.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsConsentOpen(true)}
+              className="rounded-lg border border-current/25 bg-surface px-3 py-1 font-medium text-foreground transition-colors hover:bg-surface-elevated"
+            >
+              Reconnect
+            </button>
           </div>
         )}
 
-        {showManualToken && (
-          <form
-            onSubmit={handleSaveManualToken}
-            className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface p-3.5 shadow-xs"
-          >
-            <input
-              type="password"
-              value={manualToken}
-              onChange={(event) => setManualToken(event.target.value)}
-              placeholder="Paste a delegated WSO2 JWT token for testing..."
-              className="min-w-64 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-foreground transition-opacity hover:opacity-90"
-            >
-              Use Token
-            </button>
-          </form>
-        )}
-
-        <main className="flex h-[calc(100vh-12rem)] min-h-[34rem] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+        <main className="flex h-[calc(100vh-9.5rem)] min-h-[34rem] flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-xs">
           <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
             {messages.length === 0 ? (
               <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center py-4 text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/25 bg-accent-soft text-accent shadow-xs">
                   <Compass aria-hidden="true" className="h-6 w-6" />
                 </span>
-                <h2 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
+                <h2 className="font-display mt-4 text-3xl tracking-tight text-foreground sm:text-4xl">
                   Where in Sri Lanka shall we take you?
                 </h2>
-                <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
-                  Grant scoped consent above, then ask the concierge to verify tourist ETA
-                  eligibility, inspect live Yala park blocks, search trains, and book permits.
+                <p className="mt-2 max-w-lg text-sm text-muted-foreground">
+                  Plan scenic rail journeys, check Yala safari openings, and confirm travel details
+                  in one place.
                 </p>
 
-                <div className="mt-6 grid w-full gap-3 text-left sm:grid-cols-3">
+                <div className="mt-7 grid w-full gap-3 text-left sm:grid-cols-3">
                   {STARTER_PROMPTS.map((starter) => {
                     const Icon = starter.icon;
                     return (
@@ -336,10 +297,10 @@ export default function Home() {
                         key={starter.title}
                         type="button"
                         onClick={() => setInput(starter.prompt)}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
+                        className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-background p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-full border border-accent/20 bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-medium text-accent">
+                          <span className="rounded-full border border-accent/20 bg-accent-soft px-2.5 py-0.5 text-[11px] font-medium text-accent">
                             {starter.tag}
                           </span>
                           <Icon aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
@@ -364,7 +325,7 @@ export default function Home() {
                       className="ml-auto max-w-xl rounded-2xl bg-accent px-4 py-3 text-accent-foreground shadow-xs"
                     >
                       <p className="font-mono text-[11px] uppercase tracking-wide opacity-80">
-                        Guest
+                        {auth?.displayName ?? "Guest"}
                       </p>
                       <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">
                         {item.text}
@@ -396,10 +357,11 @@ export default function Home() {
                     </span>
                     <div className="inline-flex items-center gap-2 rounded-2xl border border-border bg-surface-elevated px-4 py-2.5 text-sm text-muted-foreground">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
-                      Consulting CeylonGate MCP and Immigration A2A...
+                      Planning your itinerary...
                     </div>
                   </div>
                 )}
+                <div ref={messagesEndRef} />
               </div>
             )}
           </div>
@@ -409,16 +371,27 @@ export default function Home() {
               {error && (
                 <div
                   role="alert"
-                  className="mb-3 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-sm text-destructive"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-sm text-destructive"
                 >
-                  <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                  <p>Error: {error}</p>
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                    <p>{error}</p>
+                  </div>
+                  {!auth && (
+                    <button
+                      type="button"
+                      onClick={() => setIsConsentOpen(true)}
+                      className="rounded-lg border border-destructive/30 bg-surface px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-elevated"
+                    >
+                      Sign In Again
+                    </button>
+                  )}
                 </div>
               )}
 
               <form
                 onSubmit={handleSubmit}
-                className="rounded-2xl border border-border bg-background p-3 shadow-xs transition-colors focus-within:border-accent"
+                className="composer-glow rounded-2xl bg-background p-3 transition-colors focus-within:border-accent"
               >
                 <textarea
                   rows={1}
@@ -430,23 +403,20 @@ export default function Home() {
                 />
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     {auth ? (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
                         <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                        Scoped session active
+                        Ready to book
                       </span>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span>Consent required before booking</span>
-                        <button
-                          type="button"
-                          onClick={() => setIsConsentOpen(true)}
-                          className="font-medium text-accent underline underline-offset-2"
-                        >
-                          Grant Consent
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsConsentOpen(true)}
+                        className="text-xs font-medium text-accent underline underline-offset-2"
+                      >
+                        Sign in to book
+                      </button>
                     )}
 
                     <button
@@ -454,22 +424,41 @@ export default function Home() {
                       onClick={() => setInput(DEMO_PROMPT)}
                       className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
                     >
-                      Load 5-Day Demo
+                      5-Day Ella & Yala
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setInput(EXPIRED_ETA_PROMPT)}
+                      className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
+                    >
+                      Check Visa Eligibility
                     </button>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSending || !input.trim()}
-                    aria-label="Send prompt"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-40"
-                  >
-                    {isSending ? (
-                      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowUp aria-hidden="true" className="h-4 w-4" />
-                    )}
-                  </button>
+                  {auth ? (
+                    <button
+                      type="submit"
+                      disabled={isSending || !input.trim()}
+                      aria-label="Send prompt"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-40"
+                    >
+                      {isSending ? (
+                        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowUp aria-hidden="true" className="h-4 w-4" />
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsConsentOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90"
+                    >
+                      <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                      Sign In to Send
+                    </button>
+                  )}
                 </div>
               </form>
             </div>

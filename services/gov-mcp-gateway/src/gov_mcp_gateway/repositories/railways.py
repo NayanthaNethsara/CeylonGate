@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gov_mcp_gateway.db.models import TrainBooking, TrainSchedule
@@ -26,10 +26,20 @@ async def decrement_train_seats(
     session: AsyncSession,
     schedule: TrainSchedule,
     seat_count: int,
-) -> TrainSchedule:
-    schedule.available_seats -= seat_count
-    await session.flush()
-    return schedule
+) -> bool:
+    stmt = (
+        update(TrainSchedule)
+        .where(
+            TrainSchedule.train_code == schedule.train_code,
+            TrainSchedule.available_seats >= seat_count,
+        )
+        .values(available_seats=TrainSchedule.available_seats - seat_count)
+    )
+    result = await session.execute(stmt)
+    if (result.rowcount or 0) == 0:
+        return False
+    await session.refresh(schedule)
+    return True
 
 
 async def create_train_booking(

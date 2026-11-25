@@ -276,9 +276,31 @@ async def test_train_booking_and_anti_scalping_rate_limit(isolated_db: None) -> 
             )
         assert rate_err.value.status_code == 429
 
+        with pytest.raises(GovernanceError) as seat_err:
+            await book_train_seat(
+                session,
+                b2b_actor,
+                train_code="SLR-1007",
+                travel_date="2026-11-24",
+                passenger_name="Alice Sterling",
+                passenger_id="PASSPORT-SEAT-TEST",
+                seat_count=99,
+                rate_limiter=limiter,
+            )
+        assert seat_err.value.status_code == 409
+        after_oversell = await search_trains(session, b2b_actor, origin="Kandy", destination="Ella")
+        slr_1007 = next(train for train in after_oversell if train["train_code"] == "SLR-1007")
+        assert slr_1007["available_seats"] == 18
+
         audits = await list_audit_logs(session, limit=10)
-        assert audits[0].status == "DENIED"
-        assert audits[0].detail == "Anti-scalping rate limit exceeded"
+        assert any(
+            entry.status == "DENIED" and entry.detail == "Anti-scalping rate limit exceeded"
+            for entry in audits
+        )
+        assert any(
+            entry.status == "DENIED" and "only has 18 seats available" in (entry.detail or "")
+            for entry in audits
+        )
 
 
 async def test_immigration_eta_minimal_verdict(isolated_db: None) -> None:
@@ -287,6 +309,7 @@ async def test_immigration_eta_minimal_verdict(isolated_db: None) -> None:
         valid = await check_eta_status(session, agent, passport_number="gb9948210")
         expired = await check_eta_status(session, agent, passport_number="DE4410922")
         missing = await check_eta_status(session, agent, passport_number="ZZ0000000")
+        audits = await list_audit_logs(session, limit=10)
 
     assert valid["found"] is True
     assert valid["eligible"] is True
@@ -300,6 +323,13 @@ async def test_immigration_eta_minimal_verdict(isolated_db: None) -> None:
     assert missing["found"] is False
     assert missing["eligible"] is False
     assert missing["eta_status"] == "NOT_FOUND"
+
+    eta_details = [entry.detail for entry in audits if entry.action == "check_eta_status"]
+    assert eta_details == ["eta=NOT_FOUND", "eta=EXPIRED", "eta=VALID"]
+    for entry in audits:
+        for raw_passport in ("GB9948210", "DE4410922", "ZZ0000000"):
+            assert raw_passport not in (entry.detail or "")
+            assert raw_passport not in entry.resource
 
 
 def test_mcp_auth_boundaries_and_audit_endpoints(tmp_path: Path) -> None:

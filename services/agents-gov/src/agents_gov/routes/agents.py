@@ -23,6 +23,8 @@ from agents_gov.runner import run_agent_turn
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["agents"])
 AgentTurnRunner = Callable[..., Awaitable[AgentTurnResult | str]]
+MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024
+ALLOWED_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
 _officer_auth = require_auth(
     required_scopes=("mcp:update_park_status",),
@@ -100,11 +102,16 @@ async def assist_citizen(
     runner: Annotated[AgentTurnRunner, Depends(get_agent_runner)],
 ) -> AgentReplyResponse:
     image_bytes: bytes | None = None
+    normalized_mime_type = payload.image_mime_type.lower()
     if payload.image_base64:
+        if normalized_mime_type not in ALLOWED_IMAGE_MIME_TYPES:
+            raise HTTPException(status_code=400, detail="Unsupported image MIME type")
         try:
             image_bytes = base64.b64decode(payload.image_base64, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid base64 image payload") from exc
+        if len(image_bytes) > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded image exceeds 5 MB limit")
 
     session_id = payload.session_id or f"citizen-{uuid.uuid4().hex[:12]}"
     bearer_token = credentials.credentials if credentials else None
@@ -117,7 +124,7 @@ async def assist_citizen(
                 session_id=session_id,
                 message=payload.message,
                 image_bytes=image_bytes,
-                image_mime_type=payload.image_mime_type if image_bytes is not None else None,
+                image_mime_type=normalized_mime_type if image_bytes is not None else None,
             )
         )
     except HTTPException:

@@ -83,7 +83,7 @@ export function MetricCard({
   tone?: MetricTone;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-xs">
+    <div className="rounded-2xl border border-border bg-glass-surface p-4 shadow-xs backdrop-blur-sm">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
         <span

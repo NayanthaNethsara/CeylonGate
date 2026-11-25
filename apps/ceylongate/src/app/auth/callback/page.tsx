@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
-import { exchangeCodeForToken } from "@/lib/auth";
+import { consumeReturnTo, exchangeCodeForToken } from "@/lib/auth";
 
 function CallbackHandler() {
   const router = useRouter();
@@ -25,7 +25,7 @@ function CallbackHandler() {
     exchangeCodeForToken(code, state)
       .then(() => {
         if (!cancelled) {
-          router.replace("/");
+          router.replace(consumeReturnTo("/portal"));
         }
       })
       .catch((err: unknown) => {
@@ -51,12 +51,20 @@ function CallbackHandler() {
             <h1 className="text-lg font-semibold text-foreground">Authentication Error</h1>
           </div>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{activeError}</p>
-          <Link
-            href="/"
-            className="mt-5 inline-flex items-center rounded-xl border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-elevated"
-          >
-            Return to CeylonGate
-          </Link>
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/login"
+              className="inline-flex items-center rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+            >
+              Try Signing In Again
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center rounded-xl border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-elevated"
+            >
+              Return to Overview
+            </Link>
+          </div>
         </section>
       </main>
     );

@@ -19,6 +19,7 @@ from agent_b2b.concierge_agent import (
 )
 from agent_b2b.main import app as b2b_app
 from agent_b2b.main import get_concierge_runner
+from agent_b2b.main import get_token_verifier as get_b2b_verifier
 from agents_gov.agents import (
     build_citizen_agent,
     build_immigration_agent,
@@ -41,6 +42,7 @@ from ceylongate_core import (
     ProtocolTraceStep,
     Settings,
     TokenVerifier,
+    apply_trace_responses_from_event,
     extract_trace_steps_from_event,
     resolve_adk_model,
 )
@@ -226,6 +228,12 @@ def test_a2a_discovery_and_rpc_auth() -> None:
     private_key, jwk = _generate_rsa_pair()
     verifier = _make_verifier({"keys": [jwk]})
     agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
+    wrong_aud_token = _mint_token(
+        private_key,
+        sub="tourist-88",
+        scope="mcp:read_wildlife",
+        aud="unrelated-app",
+    )
 
     try:
         with TestClient(agents_app) as client:
@@ -244,6 +252,13 @@ def test_a2a_discovery_and_rpc_auth() -> None:
                 json={"jsonrpc": "2.0", "id": "1"},
             )
             assert bad_rpc.status_code == 401
+
+            wrong_aud_rpc = client.post(
+                "/a2a/immigration",
+                headers={"Authorization": f"Bearer {wrong_aud_token}"},
+                json={"jsonrpc": "2.0", "id": "1"},
+            )
+            assert wrong_aud_rpc.status_code == 401
     finally:
         agents_app.dependency_overrides.clear()
 
@@ -316,6 +331,33 @@ def test_officer_and_citizen_endpoints() -> None:
             )
 
             encoded_img = base64.b64encode(b"fake-jpeg-bytes").decode("ascii")
+            assert (
+                client.post(
+                    "/api/citizen/assist",
+                    headers={"Authorization": f"Bearer {citizen_token}"},
+                    json={
+                        "message": "Check doc",
+                        "image_base64": encoded_img,
+                        "image_mime_type": "image/gif",
+                    },
+                ).status_code
+                == 400
+            )
+
+            oversized_img = base64.b64encode(b"x" * (5 * 1024 * 1024 + 1)).decode("ascii")
+            assert (
+                client.post(
+                    "/api/citizen/assist",
+                    headers={"Authorization": f"Bearer {citizen_token}"},
+                    json={
+                        "message": "Check doc",
+                        "image_base64": oversized_img,
+                        "image_mime_type": "image/png",
+                    },
+                ).status_code
+                == 413
+            )
+
             cit_resp = client.post(
                 "/api/citizen/assist",
                 headers={"Authorization": f"Bearer {citizen_token}"},
@@ -333,6 +375,20 @@ def test_officer_and_citizen_endpoints() -> None:
 
 
 async def test_concierge_chat_forwards_token() -> None:
+    private_key, jwk = _generate_rsa_pair()
+    verifier = _make_verifier({"keys": [jwk]})
+    b2b_token = _mint_token(
+        private_key,
+        sub="tourist-88",
+        scope="mcp:read_wildlife mcp:read_trains mcp:book_train mcp:issue_permit",
+        aud="gov-mcp-public",
+    )
+    wrong_aud_token = _mint_token(
+        private_key,
+        sub="tourist-88",
+        scope="mcp:read_wildlife",
+        aud="unrelated-app",
+    )
     captured: list[dict[str, Any]] = []
 
     async def fake_runner(agent: Any, **kwargs: Any) -> str:
@@ -345,15 +401,40 @@ async def test_concierge_chat_forwards_token() -> None:
                 if client is not None and not client.is_closed:
                     await client.aclose()
 
+    b2b_app.dependency_overrides[get_b2b_verifier] = lambda: verifier
     b2b_app.dependency_overrides[get_concierge_runner] = lambda: fake_runner
     try:
         with TestClient(b2b_app) as client:
+            bad_token_resp = client.post(
+                "/api/concierge/chat",
+                headers={"Origin": "http://localhost:3001", "Authorization": "Bearer not-a-jwt"},
+                json={"message": "Plan my 5-day Ella and Yala trip", "user_id": "spoofed-user"},
+            )
+            assert bad_token_resp.status_code == 401
+            assert (
+                bad_token_resp.headers.get("access-control-allow-origin") == "http://localhost:3001"
+            )
+
+            wrong_aud_resp = client.post(
+                "/api/concierge/chat",
+                headers={
+                    "Origin": "http://localhost:3001",
+                    "Authorization": f"Bearer {wrong_aud_token}",
+                },
+                json={"message": "Plan my 5-day Ella and Yala trip", "user_id": "spoofed-user"},
+            )
+            assert wrong_aud_resp.status_code == 401
+            assert (
+                wrong_aud_resp.headers.get("access-control-allow-origin") == "http://localhost:3001"
+            )
+            assert len(captured) == 0
+
             resp = client.post(
                 "/api/concierge/chat",
-                headers={"Authorization": "Bearer b2b-delegated-jwt"},
+                headers={"Authorization": f"Bearer {b2b_token}"},
                 json={
                     "message": "Plan my 5-day Ella and Yala trip",
-                    "user_id": "tourist-88",
+                    "user_id": "spoofed-user",
                     "session_id": "trip-88",
                 },
             )
@@ -362,8 +443,9 @@ async def test_concierge_chat_forwards_token() -> None:
             assert body["reply"] == "Planned Ella and Yala-5 itinerary"
             assert body["session_id"] == "trip-88"
             assert body["user_id"] == "tourist-88"
+            assert captured[0]["user_id"] == "tourist-88"
             assert captured[0]["agent"].tools[0]._connection_params.headers == {
-                "Authorization": "Bearer b2b-delegated-jwt"
+                "Authorization": f"Bearer {b2b_token}"
             }
     finally:
         b2b_app.dependency_overrides.clear()
@@ -411,6 +493,12 @@ async def test_agent_endpoints_preserve_cors_on_errors() -> None:
         scope="mcp:update_park_status",
         aud="gov-mcp-internal",
     )
+    b2b_token = _mint_token(
+        private_key,
+        sub="tourist-88",
+        scope="mcp:read_wildlife",
+        aud="gov-mcp-public",
+    )
 
     async def failing_concierge_runner(agent: Any, **_kwargs: Any) -> str:
         try:
@@ -424,6 +512,7 @@ async def test_agent_endpoints_preserve_cors_on_errors() -> None:
     async def failing_officer_runner(_agent: Any, **_kwargs: Any) -> str:
         raise RuntimeError("model unavailable")
 
+    b2b_app.dependency_overrides[get_b2b_verifier] = lambda: verifier
     b2b_app.dependency_overrides[get_concierge_runner] = lambda: failing_concierge_runner
     agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
     agents_app.dependency_overrides[get_agent_runner] = lambda: failing_officer_runner
@@ -442,7 +531,7 @@ async def test_agent_endpoints_preserve_cors_on_errors() -> None:
                 "/api/concierge/chat",
                 headers={
                     "Origin": "http://localhost:3001",
-                    "Authorization": "Bearer b2b-delegated-jwt",
+                    "Authorization": f"Bearer {b2b_token}",
                 },
                 json={"message": "Plan my trip"},
             )
@@ -516,18 +605,42 @@ async def test_protocol_trace_and_health_telemetry() -> None:
                 SimpleNamespace(
                     function_call=SimpleNamespace(
                         name="book_train_seat",
-                        args={"train_code": "SLR-1005", "seat_count": 1},
+                        args={
+                            "train_code": "SLR-1005",
+                            "passenger_id": "GB9948210",
+                            "seat_count": 1,
+                        },
                     )
                 ),
             ]
         )
     )
     steps = extract_trace_steps_from_event(fake_event)
-    assert [(step.kind, step.name) for step in steps] == [
-        ("a2a", "gov_immigration_agent"),
-        ("mcp_resource", "gov://wildlife/yala/status"),
-        ("mcp_tool", "book_train_seat"),
+    assert [(step.kind, step.name, step.status) for step in steps] == [
+        ("a2a", "gov_immigration_agent", "ok"),
+        ("mcp_resource", "gov://wildlife/yala/status", "ok"),
+        ("mcp_tool", "book_train_seat", "ok"),
     ]
+    assert "GB9948210" not in steps[2].detail
+    assert "passenger_id=***8210" in steps[2].detail
+
+    error_response_event = SimpleNamespace(
+        content=SimpleNamespace(
+            parts=[
+                SimpleNamespace(
+                    function_response=SimpleNamespace(
+                        name="book_train_seat",
+                        response={
+                            "result": "isError: True Missing required scopes: mcp:book_train"
+                        },
+                    )
+                )
+            ]
+        )
+    )
+    apply_trace_responses_from_event(error_response_event, steps)
+    assert steps[2].status == "error"
+    assert steps[0].status == "ok"
 
     private_key, jwk = _generate_rsa_pair()
     verifier = _make_verifier({"keys": [jwk]})
@@ -536,6 +649,12 @@ async def test_protocol_trace_and_health_telemetry() -> None:
         sub="warden@yala.gov.lk",
         scope="mcp:update_park_status",
         aud="gov-mcp-internal",
+    )
+    b2b_token = _mint_token(
+        private_key,
+        sub="tourist-88",
+        scope="mcp:read_wildlife mcp:book_train",
+        aud="gov-mcp-public",
     )
 
     async def traced_concierge_runner(agent: Any, **_kwargs: Any) -> AgentTurnResult:
@@ -559,6 +678,7 @@ async def test_protocol_trace_and_health_telemetry() -> None:
             tool_trace=[ProtocolTraceStep(name="update_park_block_status", kind="mcp_tool")],
         )
 
+    b2b_app.dependency_overrides[get_b2b_verifier] = lambda: verifier
     b2b_app.dependency_overrides[get_concierge_runner] = lambda: traced_concierge_runner
     agents_app.dependency_overrides[get_agents_verifier] = lambda: verifier
     agents_app.dependency_overrides[get_agent_runner] = lambda: traced_officer_runner
@@ -572,7 +692,7 @@ async def test_protocol_trace_and_health_telemetry() -> None:
 
             chat_resp = b2b_client.post(
                 "/api/concierge/chat",
-                headers={"Authorization": "Bearer b2b-delegated-jwt"},
+                headers={"Authorization": f"Bearer {b2b_token}"},
                 json={"message": "Plan my trip"},
             )
             assert chat_resp.status_code == 200

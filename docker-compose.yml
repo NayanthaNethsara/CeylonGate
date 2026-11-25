@@ -52,6 +52,12 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - gov-net
       - edge-net
@@ -67,7 +73,7 @@ services:
       postgres-gov:
         condition: service_healthy
       gov-mcp-gateway:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
@@ -75,6 +81,12 @@ services:
       GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
       AGENTS_GOV_URL: http://agents-gov:8001
       DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - gov-net
       - edge-net
@@ -90,9 +102,9 @@ services:
       postgres-b2b:
         condition: service_healthy
       gov-mcp-gateway:
-        condition: service_started
+        condition: service_healthy
       agents-gov:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
@@ -100,6 +112,12 @@ services:
       GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
       AGENTS_GOV_URL: http://agents-gov:8001
       DATABASE_URL: postgresql+asyncpg://${B2B_POSTGRES_USER:-cinnamon}:${B2B_POSTGRES_PASSWORD:-cinnamon_dev}@postgres-b2b:5432/${B2B_POSTGRES_DB:-cinnamon_concierge}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - b2b-net
       - edge-net

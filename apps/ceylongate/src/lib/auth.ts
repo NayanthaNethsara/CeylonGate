@@ -5,6 +5,8 @@ import { useSyncExternalStore } from "react";
 export interface StoredAuth {
   accessToken: string;
   subject: string;
+  displayName: string;
+  email: string | null;
   scopes: string[];
   expiresAt: number | null;
 }
@@ -12,6 +14,7 @@ export interface StoredAuth {
 const VERIFIER_KEY = "ceylongate_pkce_verifier";
 const STATE_KEY = "ceylongate_pkce_state";
 const AUTH_KEY = "ceylongate_auth_session";
+const RETURN_TO_KEY = "ceylongate_auth_return_to";
 const AUTH_EVENT = "ceylongate-auth-change";
 const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 
@@ -72,12 +75,65 @@ export function decodeJwtPayload(token: string): Record<string, unknown> {
   }
 }
 
-export function buildAuthFromToken(accessToken: string): StoredAuth {
+function readNonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function resolveDisplayName(
+  idPayload: Record<string, unknown>,
+  accessPayload: Record<string, unknown>,
+  subject: string,
+): string {
+  const fullName = readNonEmptyString(idPayload.name);
+  if (fullName) {
+    return fullName;
+  }
+  const givenName = readNonEmptyString(idPayload.given_name);
+  const familyName = readNonEmptyString(idPayload.family_name);
+  if (givenName && familyName) {
+    return `${givenName} ${familyName}`;
+  }
+  if (givenName) {
+    return givenName;
+  }
+  return (
+    readNonEmptyString(idPayload.preferred_username) ??
+    readNonEmptyString(idPayload.username) ??
+    readNonEmptyString(idPayload.email) ??
+    readNonEmptyString(accessPayload.username) ??
+    readNonEmptyString(accessPayload.email) ??
+    subject
+  );
+}
+
+export function sanitizeReturnTo(raw: string | null | undefined, fallback: string): string {
+  if (!raw) {
+    return fallback;
+  }
+  const trimmed = raw.trim();
+  return trimmed.startsWith("/") && !trimmed.startsWith("//") ? trimmed : fallback;
+}
+
+export function consumeReturnTo(fallback: string): string {
+  if (typeof window === "undefined") {
+    return fallback;
+  }
+  const raw = window.sessionStorage.getItem(RETURN_TO_KEY);
+  window.sessionStorage.removeItem(RETURN_TO_KEY);
+  return sanitizeReturnTo(raw, fallback);
+}
+
+export function buildAuthFromToken(accessToken: string, idToken?: string): StoredAuth {
   const payload = decodeJwtPayload(accessToken);
+  const idPayload = idToken ? decodeJwtPayload(idToken) : {};
   const rawScope = typeof payload.scope === "string" ? payload.scope : "";
+  const subject = readNonEmptyString(payload.sub) ?? "authenticated-user";
+  const email = readNonEmptyString(idPayload.email) ?? readNonEmptyString(payload.email);
   return {
     accessToken,
-    subject: typeof payload.sub === "string" ? payload.sub : "authenticated-user",
+    subject,
+    displayName: resolveDisplayName(idPayload, payload, subject),
+    email,
     scopes: rawScope ? rawScope.split(/\s+/).filter(Boolean) : [],
     expiresAt: typeof payload.exp === "number" ? payload.exp : null,
   };
@@ -88,11 +144,21 @@ function parseRawAuth(raw: string | null): StoredAuth | null {
     return null;
   }
   try {
-    const parsed = JSON.parse(raw) as StoredAuth;
+    const parsed = JSON.parse(raw) as Partial<StoredAuth> & {
+      accessToken: string;
+      subject: string;
+    };
     if (parsed.expiresAt && parsed.expiresAt * 1000 <= Date.now()) {
       return null;
     }
-    return parsed;
+    return {
+      accessToken: parsed.accessToken,
+      subject: parsed.subject,
+      displayName: parsed.displayName || parsed.subject,
+      email: parsed.email ?? null,
+      scopes: Array.isArray(parsed.scopes) ? parsed.scopes : [],
+      expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : null,
+    };
   } catch {
     return null;
   }
@@ -125,14 +191,15 @@ export function clearStoredAuth(): void {
   window.sessionStorage.removeItem(AUTH_KEY);
   window.sessionStorage.removeItem(VERIFIER_KEY);
   window.sessionStorage.removeItem(STATE_KEY);
+  window.sessionStorage.removeItem(RETURN_TO_KEY);
   window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
-export async function startOAuthLogin(): Promise<void> {
+export async function startOAuthLogin(returnTo?: string): Promise<void> {
   const { baseUrl, clientId } = getWso2Config();
   if (!baseUrl || !clientId || baseUrl.includes("<your_org_name>")) {
     throw new Error(
-      "Configure NEXT_PUBLIC_WSO2_BASE_URL and NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID in .env",
+      "Authentication provider is not configured. Check WSO2 settings in your environment.",
     );
   }
   const verifier = generateRandomString(48);
@@ -140,6 +207,11 @@ export async function startOAuthLogin(): Promise<void> {
   const challenge = await createCodeChallenge(verifier);
   window.sessionStorage.setItem(VERIFIER_KEY, verifier);
   window.sessionStorage.setItem(STATE_KEY, state);
+  if (returnTo) {
+    window.sessionStorage.setItem(RETURN_TO_KEY, sanitizeReturnTo(returnTo, "/portal"));
+  } else {
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
+  }
 
   const params = new URLSearchParams({
     response_type: "code",
@@ -183,6 +255,7 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
     });
     const data = (await response.json()) as {
       access_token?: string;
+      id_token?: string;
       error_description?: string;
       error?: string;
     };
@@ -192,7 +265,7 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
 
     window.sessionStorage.removeItem(VERIFIER_KEY);
     window.sessionStorage.removeItem(STATE_KEY);
-    const auth = buildAuthFromToken(data.access_token);
+    const auth = buildAuthFromToken(data.access_token, data.id_token);
     saveStoredAuth(auth);
     return auth;
   })().catch((err: unknown) => {

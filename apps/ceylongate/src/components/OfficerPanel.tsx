@@ -4,9 +4,11 @@ import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
 import {
   CheckCircle2,
   Loader2,
+  Lock,
   RefreshCw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Terminal,
   TrainFront,
   Trees,
@@ -15,6 +17,7 @@ import { FormattedText } from "@/components/FormattedText";
 import { ProtocolTrace } from "@/components/ProtocolTrace";
 import { AlertBanner, MetricCard, StatusBadge } from "@/components/ui";
 import {
+  ApiError,
   fetchTrains,
   fetchYalaBlocks,
   type ParkBlock,
@@ -25,6 +28,8 @@ import {
 
 interface OfficerPanelProps {
   token: string | null;
+  onSignIn: () => void;
+  onSessionExpired: () => void;
 }
 
 const DIRECTIVE_PRESETS = [
@@ -38,7 +43,7 @@ const DIRECTIVE_PRESETS = [
   },
 ] as const;
 
-export function OfficerPanel({ token }: OfficerPanelProps) {
+export function OfficerPanel({ token, onSignIn, onSessionExpired }: OfficerPanelProps) {
   const [message, setMessage] = useState("Close Yala Block 1 for 3 days due to flooding");
   const [sessionId, setSessionId] = useState<string | undefined>(undefined);
   const [reply, setReply] = useState<string | null>(null);
@@ -116,7 +121,7 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
 
   async function submitDirective() {
     if (!token) {
-      setError("Sign in with WSO2 (or paste an officer token) before publishing.");
+      onSignIn();
       return;
     }
     if (!message.trim()) {
@@ -133,6 +138,16 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
       setReplyTrace(result.tool_trace ?? []);
       await refreshState();
     } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        if (err.status === 403) {
+          setError("Your account does not have Officer publishing permissions.");
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "Failed to publish update");
     } finally {
       setIsSubmitting(false);
@@ -176,12 +191,14 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="rounded-2xl border border-border bg-surface p-6 shadow-xs lg:col-span-5">
+        <section className="rounded-2xl border border-border bg-glass-surface p-6 shadow-xs backdrop-blur-sm lg:col-span-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-foreground">Operational Command</h3>
+              <h3 className="text-base font-semibold tracking-tight text-foreground">
+                Operational Command
+              </h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Issue plain-language directives to update wildlife park zones via internal MCP.
+                Publish closures or reopenings in plain language for Wildlife and Railways zones.
               </p>
             </div>
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent-soft text-accent">
@@ -189,57 +206,82 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
             </span>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-border bg-background p-4 shadow-2xs transition-colors focus-within:border-accent">
-              <label
-                htmlFor="officer-message"
-                className="block font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
-              >
-                Directive Prompt
-              </label>
-              <textarea
-                id="officer-message"
-                rows={3}
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                onKeyDown={handleKeyDown}
-                className="mt-2 w-full bg-transparent text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
-                placeholder="Close Yala Block 1 for 3 days due to flooding"
-                required
-              />
+          {token ? (
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-background p-4 shadow-2xs transition-colors focus-within:border-accent">
+                <label
+                  htmlFor="officer-message"
+                  className="block font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
+                >
+                  Directive Prompt
+                </label>
+                <textarea
+                  id="officer-message"
+                  rows={3}
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  className="mt-2 w-full bg-transparent text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  placeholder="Close Yala Block 1 for 3 days due to flooding"
+                  required
+                />
 
-              <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
-                {DIRECTIVE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setMessage(preset.prompt)}
-                    className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-elevated"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
+                  {DIRECTIVE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setMessage(preset.prompt)}
+                      className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-elevated"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <StatusBadge tone={token ? "success" : "neutral"} dot>
-                {token ? "Officer token ready" : "Sign in to publish"}
-              </StatusBadge>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <StatusBadge tone="success" dot>
+                  Officer session ready
+                </StatusBadge>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || !message.trim()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  {isSubmitting ? (
+                    <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send aria-hidden="true" className="h-4 w-4" />
+                  )}
+                  {isSubmitting ? "Publishing..." : "Publish Live State"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4 rounded-2xl border border-border bg-background/85 p-5">
+              <div className="flex items-start gap-3">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent-soft text-accent">
+                  <Lock aria-hidden="true" className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Officer Sign-In Required</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Sign in with an authorized ministry account to publish live operational
+                    directives. Public Yala and railway inventory remains visible on the right.
+                  </p>
+                </div>
+              </div>
               <button
-                type="submit"
-                disabled={isSubmitting || !message.trim()}
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90"
               >
-                {isSubmitting ? (
-                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send aria-hidden="true" className="h-4 w-4" />
-                )}
-                {isSubmitting ? "Publishing..." : "Publish Live State"}
+                <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                Sign In to Publish
               </button>
             </div>
-          </form>
+          )}
 
           {error && (
             <div className="mt-4">
@@ -264,14 +306,17 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
         </section>
 
         <div className="space-y-6 lg:col-span-7">
-          <section className="space-y-5 rounded-2xl border border-border bg-surface p-6 shadow-xs">
+          <section className="space-y-5 rounded-2xl border border-border bg-glass-surface p-6 shadow-xs backdrop-blur-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 id="yala-status-heading" className="text-base font-semibold text-foreground">
+                <h3
+                  id="yala-status-heading"
+                  className="text-base font-semibold tracking-tight text-foreground"
+                >
                   Live Yala Park Status
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Real-time wildlife zone inventory exposed via public MCP resource
+                  Live park openings synced across public channels
                 </p>
               </div>
 
@@ -327,95 +372,49 @@ export function OfficerPanel({ token }: OfficerPanelProps) {
                     <p className="line-clamp-2 text-xs text-muted-foreground">
                       {block.reason ?? "Normal wildlife safari operations"}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMessage(
-                          isOpen
-                            ? `Close ${block.block_code} for 3 days due to flooding`
-                            : `Reopen ${block.block_code} immediately`,
-                        )
-                      }
-                      className="self-start rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-elevated"
-                    >
-                      {isOpen ? "Draft Closure" : "Draft Reopen"}
-                    </button>
+                    <div className="space-y-2.5 border-t border-border/70 pt-2.5">
+                      <p
+                        className="truncate font-mono text-[11px] text-muted-foreground"
+                        title={`Updated by ${block.updated_by}`}
+                      >
+                        Updated by {block.updated_by}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMessage(
+                            isOpen
+                              ? `Close ${block.block_code} for 3 days due to flooding`
+                              : `Reopen ${block.block_code} immediately`,
+                          )
+                        }
+                        className="self-start rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-elevated"
+                      >
+                        {isOpen ? "Draft Closure" : "Draft Reopen"}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
             </div>
 
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="yala-status-heading"
-              className="table-wrapper rounded-xl border border-border bg-background"
-            >
-              <table className="w-full border-collapse text-left text-sm">
-                <caption className="sr-only">Live operational status of Yala park blocks</caption>
-                <thead>
-                  <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Block
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Reason
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Updated By
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {blocks.map((block) => (
-                    <tr
-                      key={block.block_code}
-                      className="border-b border-border transition-colors last:border-b-0 hover:bg-surface-elevated/60"
-                    >
-                      <th
-                        scope="row"
-                        className="px-4 py-3 font-mono text-xs font-semibold text-foreground"
-                      >
-                        {block.block_code}
-                      </th>
-                      <td className="px-4 py-3">
-                        <StatusBadge tone={block.status === "OPEN" ? "success" : "destructive"} dot>
-                          {block.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{block.reason ?? "-"}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                        {block.updated_by}
-                      </td>
-                    </tr>
-                  ))}
-                  {blocks.length === 0 && !isLoadingBlocks && (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
-                        No park blocks found. Ensure gov-mcp-gateway is running.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {blocks.length === 0 && !isLoadingBlocks && (
+              <p className="rounded-xl border border-border bg-background px-4 py-6 text-center text-sm text-muted-foreground">
+                No park blocks loaded. Refresh to check ministry state.
+              </p>
+            )}
           </section>
 
-          <section className="space-y-4 rounded-2xl border border-border bg-surface p-6 shadow-xs">
+          <section className="space-y-4 rounded-2xl border border-border bg-glass-surface p-6 shadow-xs backdrop-blur-sm">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3
                   id="train-inventory-heading"
-                  className="text-base font-semibold text-foreground"
+                  className="text-base font-semibold tracking-tight text-foreground"
                 >
                   Live Kandy-Ella Railway Inventory
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Seat availability decrements automatically when partners book via MCP
-                </p>
+                <p className="text-xs text-muted-foreground">Live Kandy-Ella seat availability</p>
               </div>
               <StatusBadge tone="accent">{trains.length} Trains</StatusBadge>
             </div>

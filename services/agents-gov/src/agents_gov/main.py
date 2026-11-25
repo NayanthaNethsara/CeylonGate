@@ -63,7 +63,7 @@ app.mount(
     "/",
     A2AAuthMiddleware(
         immigration_a2a_app,
-        expected_audience=None,
+        expected_audience=get_settings().wso2_public_audience,
         verifier_getter=_resolve_verifier,
     ),
 )

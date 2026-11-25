@@ -1,80 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --background-light: #fafaf9;
-  --background-dark: #0c0a09;
-  --foreground-light: #1c1917;
-  --foreground-dark: #fafaf9;
-  --surface-light: #ffffff;
-  --surface-dark: #141210;
-  --surface-elevated-light: #f5f5f4;
-  --surface-elevated-dark: #1c1917;
-  --border-light: #e7e5e4;
-  --border-dark: #292524;
-  --border-strong-light: #d6d3d1;
-  --border-strong-dark: #44403c;
-  --muted-foreground-light: #57534e;
-  --muted-foreground-dark: #a8a29e;
-  --accent-light: #b45309;
-  --accent-dark: #f59e0b;
-  --accent-foreground-light: #ffffff;
-  --accent-foreground-dark: #1c1917;
-  --success-light: #15803d;
-  --success-dark: #4ade80;
-  --destructive-light: #b91c1c;
-  --destructive-dark: #f87171;
+  --background: #fafaf9;
+  --foreground: #1c1917;
+  --surface: #ffffff;
+  --surface-elevated: #f5f5f4;
+  --border: #e7e5e4;
+  --border-strong: #d6d3d1;
+  --muted-foreground: #57534e;
+  --accent: #b45309;
+  --accent-foreground: #ffffff;
+  --success: #15803d;
+  --destructive: #b91c1c;
 
-  --background: var(--background-light);
-  --foreground: var(--foreground-light);
-  --surface: var(--surface-light);
-  --surface-elevated: var(--surface-elevated-light);
-  --border: var(--border-light);
-  --border-strong: var(--border-strong-light);
-  --muted-foreground: var(--muted-foreground-light);
-  --accent: var(--accent-light);
-  --accent-foreground: var(--accent-foreground-light);
-  --success: var(--success-light);
-  --destructive: var(--destructive-light);
-
-  color-scheme: light dark;
+  color-scheme: light;
   accent-color: var(--accent);
   scrollbar-color: var(--border-strong) transparent;
-
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
-    color-scheme: dark;
-  }
-
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
-    color-scheme: light;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    --background: var(--background-dark);
-    --foreground: var(--foreground-dark);
-    --surface: var(--surface-dark);
-    --surface-elevated: var(--surface-elevated-dark);
-    --border: var(--border-dark);
-    --border-strong: var(--border-strong-dark);
-    --muted-foreground: var(--muted-foreground-dark);
-    --accent: var(--accent-dark);
-    --accent-foreground: var(--accent-foreground-dark);
-    --success: var(--success-dark);
-    --destructive: var(--destructive-dark);
-  }
-
-  @supports (color: light-dark(white, black)) {
-    --background: light-dark(var(--background-light), var(--background-dark));
-    --foreground: light-dark(var(--foreground-light), var(--foreground-dark));
-    --surface: light-dark(var(--surface-light), var(--surface-dark));
-    --surface-elevated: light-dark(var(--surface-elevated-light), var(--surface-elevated-dark));
-    --border: light-dark(var(--border-light), var(--border-dark));
-    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
-    --muted-foreground: light-dark(var(--muted-foreground-light), var(--muted-foreground-dark));
-    --accent: light-dark(var(--accent-light), var(--accent-dark));
-    --accent-foreground: light-dark(var(--accent-foreground-light), var(--accent-foreground-dark));
-    --success: light-dark(var(--success-light), var(--success-dark));
-    --destructive: light-dark(var(--destructive-light), var(--destructive-dark));
-  }
 
   --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
   --success-soft: color-mix(in oklab, var(--success) 12%, transparent);
@@ -98,6 +39,7 @@
   --color-destructive-soft: var(--destructive-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display);
 }
 
 ::selection {
@@ -125,6 +67,20 @@ body {
 textarea {
   field-sizing: content;
   resize: vertical;
+}
+
+.composer-glow {
+  border: 1px solid var(--border);
+  box-shadow:
+    0 12px 32px -16px color-mix(in oklab, var(--accent) 24%, transparent),
+    0 4px 16px -8px color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+@media (forced-colors: active) {
+  .composer-glow {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
 }
 
 dialog {

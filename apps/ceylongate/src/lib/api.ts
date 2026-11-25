@@ -77,6 +77,7 @@ export interface ProtocolTraceItem {
   name: string;
   kind: "a2a" | "mcp_resource" | "mcp_tool";
   detail: string;
+  status?: "ok" | "error";
 }
 
 export interface AgentReply {
@@ -95,6 +96,16 @@ export interface ServiceHealth {
   service: string;
   llm_provider?: string;
   llm_model?: string;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
 }
 
 export const GATEWAY_URL = (
@@ -134,7 +145,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const text = await response.text();
   const payload = parseJsonBody(text);
   if (!response.ok) {
-    throw new Error(resolveErrorDetail(payload, text, response.status));
+    throw new ApiError(response.status, resolveErrorDetail(payload, text, response.status));
   }
   return (payload ?? {}) as T;
 }

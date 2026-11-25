@@ -5,30 +5,46 @@ import {
   Activity,
   Banknote,
   Building2,
+  Download,
   Lock,
   RefreshCw,
   Search,
+  Server,
   ShieldAlert,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { AlertBanner, MetricCard, StatusBadge } from "@/components/ui";
 import {
+  AGENTS_GOV_URL,
+  ApiError,
   type AuditLogEntry,
   fetchAuditLogs,
   fetchGovernanceMetrics,
   fetchIssuedRecords,
+  fetchServiceHealth,
+  GATEWAY_URL,
   type GovernanceMetrics,
   type IssuedRecordsResponse,
+  type ServiceHealth,
 } from "@/lib/api";
 
 interface OversightPanelProps {
   token: string | null;
+  onSignIn: () => void;
+  onSessionExpired: () => void;
 }
 
 type StatusFilter = "ALL" | "ALLOWED" | "DENIED";
 type OversightView = "audit" | "records";
 
-export function OversightPanel({ token }: OversightPanelProps) {
+function escapeCsvCell(rawValue: unknown): string {
+  const text = String(rawValue ?? "");
+  const neutralized = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export function OversightPanel({ token, onSignIn, onSessionExpired }: OversightPanelProps) {
   const [metrics, setMetrics] = useState<GovernanceMetrics | null>(null);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [records, setRecords] = useState<IssuedRecordsResponse | null>(null);
@@ -38,6 +54,41 @@ export function OversightPanel({ token }: OversightPanelProps) {
   const [isAutoRefresh, setIsAutoRefresh] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gatewayOnline, setGatewayOnline] = useState<boolean | null>(null);
+  const [agentsHealth, setAgentsHealth] = useState<ServiceHealth | null>(null);
+  const [agentsOffline, setAgentsOffline] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchServiceHealth(GATEWAY_URL)
+      .then(() => {
+        if (!cancelled) {
+          setGatewayOnline(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGatewayOnline(false);
+        }
+      });
+
+    fetchServiceHealth(AGENTS_GOV_URL)
+      .then((health) => {
+        if (!cancelled) {
+          setAgentsHealth(health);
+          setAgentsOffline(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAgentsOffline(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function refreshAudit() {
     if (!token) {
@@ -55,6 +106,16 @@ export function OversightPanel({ token }: OversightPanelProps) {
       setLogs(auditData);
       setRecords(recordsData);
     } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        if (err.status === 403) {
+          setError("Your account does not have Oversight audit permissions.");
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "Failed to load oversight metrics");
     } finally {
       setIsLoading(false);
@@ -81,13 +142,21 @@ export function OversightPanel({ token }: OversightPanelProps) {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
+          if (err instanceof ApiError && err.status === 401) {
+            onSessionExpired();
+            return;
+          }
+          if (err instanceof ApiError && err.status === 403) {
+            setError("Your account does not have Oversight audit permissions.");
+            return;
+          }
           setError(err instanceof Error ? err.message : "Failed to load oversight metrics");
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [onSessionExpired, token]);
 
   useEffect(() => {
     if (!isAutoRefresh || !token) {
@@ -110,6 +179,14 @@ export function OversightPanel({ token }: OversightPanelProps) {
         })
         .catch((err: unknown) => {
           if (!cancelled) {
+            if (err instanceof ApiError && err.status === 401) {
+              onSessionExpired();
+              return;
+            }
+            if (err instanceof ApiError && err.status === 403) {
+              setError("Your account does not have Oversight audit permissions.");
+              return;
+            }
             setError(err instanceof Error ? err.message : "Failed to load oversight metrics");
           }
         });
@@ -118,7 +195,7 @@ export function OversightPanel({ token }: OversightPanelProps) {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [isAutoRefresh, token]);
+  }, [isAutoRefresh, onSessionExpired, token]);
 
   const activeMetrics = token ? metrics : null;
   const activeLogs = token ? logs : [];
@@ -143,15 +220,66 @@ export function OversightPanel({ token }: OversightPanelProps) {
     return fields.some((field) => field.toLowerCase().includes(normalizedQuery));
   });
 
+  function handleExportCsv() {
+    if (filteredLogs.length === 0) {
+      return;
+    }
+    const headers = [
+      "id",
+      "timestamp",
+      "subject",
+      "actor_agent_id",
+      "actor_type",
+      "client_id",
+      "action",
+      "resource",
+      "scope_used",
+      "fee_lkr",
+      "status",
+      "detail",
+    ];
+    const rows = filteredLogs.map((entry) =>
+      [
+        entry.id,
+        entry.timestamp,
+        entry.subject,
+        entry.actor_agent_id ?? "",
+        entry.actor_type,
+        entry.client_id ?? "",
+        entry.action,
+        entry.resource,
+        entry.scope_used,
+        entry.fee_lkr,
+        entry.status,
+        entry.detail ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+    );
+    const csvContent = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ceylongate-pdpa-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 id="audit-table-heading" className="text-base font-semibold text-foreground">
+          <h3
+            id="audit-table-heading"
+            className="text-base font-semibold tracking-tight text-foreground"
+          >
             PDPA Audit Trail & LKR Revenue Metering
           </h3>
           <p className="text-sm text-muted-foreground">
-            Requires an authenticated internal token with the gov:read_audit scope.
+            Live PDPA compliance ledger, issued permits, railway bookings, and commercial revenue.
           </p>
         </div>
 
@@ -211,25 +339,83 @@ export function OversightPanel({ token }: OversightPanelProps) {
             />
             {isLoading ? "Refreshing..." : "Refresh Audit"}
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filteredLogs.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-surface-elevated disabled:opacity-50"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
         </div>
       </div>
 
       {!token && (
-        <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-5 shadow-xs">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-elevated text-muted-foreground">
-            <Lock aria-hidden="true" className="h-4 w-4" />
-          </span>
-          <div>
-            <p className="text-sm font-medium text-foreground">Authentication Required</p>
-            <p className="text-sm text-muted-foreground">
-              Sign in with WSO2 (or paste an internal token) to load live PDPA audit logs, issued
-              permits, and revenue metering.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5 shadow-xs">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent-soft text-accent">
+              <Lock aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Oversight Authentication Required
+              </p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Sign in with an authorized oversight account to inspect live PDPA audit logs, issued
+                permits, and revenue metering.
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-accent-foreground shadow-xs transition-opacity hover:opacity-90"
+          >
+            <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+            Sign In to View Ledger
+          </button>
         </div>
       )}
 
       {error && <AlertBanner tone="destructive">Error: {error}</AlertBanner>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-glass-surface px-4 py-2.5 text-xs backdrop-blur-sm">
+        <div className="flex items-center gap-2 font-medium text-foreground">
+          <Server aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          <span>System Status</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-muted-foreground">
+          <span>
+            Gateway:{" "}
+            <span
+              className={
+                gatewayOnline === true
+                  ? "text-success"
+                  : gatewayOnline === false
+                    ? "text-destructive"
+                    : undefined
+              }
+            >
+              {gatewayOnline === true ? "Online" : gatewayOnline === false ? "Offline" : "Checking"}
+            </span>
+          </span>
+          <span>
+            Gov Agents:{" "}
+            <span
+              className={
+                agentsHealth ? "text-success" : agentsOffline ? "text-destructive" : undefined
+              }
+            >
+              {agentsHealth ? "Online" : agentsOffline ? "Offline" : "Checking"}
+            </span>
+          </span>
+          {agentsHealth?.llm_model && (
+            <span className="text-foreground">Model: {agentsHealth.llm_model}</span>
+          )}
+        </div>
+      </div>
 
       {activeMetrics && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -316,16 +502,13 @@ export function OversightPanel({ token }: OversightPanelProps) {
                       Action
                     </th>
                     <th scope="col" className="px-4 py-3 font-medium">
-                      Subject (sub)
+                      User
                     </th>
                     <th scope="col" className="px-4 py-3 font-medium">
-                      Agent (act.sub)
+                      Partner Agent
                     </th>
                     <th scope="col" className="px-4 py-3 font-medium">
                       Resource
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Scope
                     </th>
                     <th scope="col" className="px-4 py-3 font-medium">
                       Detail
@@ -337,7 +520,7 @@ export function OversightPanel({ token }: OversightPanelProps) {
                       Status
                     </th>
                     <th scope="col" className="px-4 py-3 font-medium">
-                      Timestamp
+                      Time
                     </th>
                   </tr>
                 </thead>
@@ -349,6 +532,7 @@ export function OversightPanel({ token }: OversightPanelProps) {
                     >
                       <th
                         scope="row"
+                        title={`Scope: ${entry.scope_used}`}
                         className="px-4 py-3 font-mono text-xs font-medium text-foreground"
                       >
                         {entry.action}
@@ -362,10 +546,10 @@ export function OversightPanel({ token }: OversightPanelProps) {
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                         {entry.resource}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                        {entry.scope_used}
-                      </td>
-                      <td className="max-w-52 truncate px-4 py-3 font-mono text-xs text-muted-foreground">
+                      <td
+                        title={entry.detail ?? undefined}
+                        className="max-w-52 truncate px-4 py-3 font-mono text-xs text-muted-foreground"
+                      >
                         {entry.detail ?? "-"}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs font-medium tabular-nums text-foreground">
@@ -387,7 +571,7 @@ export function OversightPanel({ token }: OversightPanelProps) {
                   {filteredLogs.length === 0 && (
                     <tr>
                       <td
-                        colSpan={9}
+                        colSpan={8}
                         className="bg-background px-4 py-8 text-center text-muted-foreground"
                       >
                         {token

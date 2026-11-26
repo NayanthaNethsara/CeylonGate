@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import { ChoiceToggle } from "@/components/choice-toggle";
+import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
@@ -38,7 +39,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useAuditLogs, useGovernanceMetrics, useIssuedRecords } from "@/lib/queries";
 import { AdminPortal } from "@/views/admin/admin-portal";
+
+function liveHint(loading: boolean): string {
+  return loading
+    ? "Loading from the gateway…"
+    : "Sign in as an auditor with the gateway running to see live entries.";
+}
 
 const periods = [
   { value: "today", label: "Today" },
@@ -117,6 +125,9 @@ const refusedCalls = [
 export function OversightPage() {
   const [period, setPeriod] = useState("today");
   const [lastCheck, setLastCheck] = useState("14:05");
+  const metrics = useGovernanceMetrics().data;
+  const audit = useAuditLogs(15);
+  const records = useIssuedRecords(8);
 
   return (
     <AdminPortal member="auditor">
@@ -124,15 +135,28 @@ export function OversightPage() {
         eyebrow="Today · Wed 2 Dec 2026"
         title="Who used government services, and on what terms"
         action={
-          <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
+          <div className="flex items-center gap-3">
+            <DataSourceBadge live={Boolean(metrics)} />
+            <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
+          </div>
         }
       />
 
       <StatRow
         stats={[
-          { value: "LKR 58,420", label: "State revenue from partner fees", tone: "primary" },
-          { value: "4,912", label: "Partner calls" },
-          { value: "1,306", label: "Citizen requests, free" },
+          {
+            value: metrics ? `LKR ${metrics.total_revenue_lkr.toLocaleString()}` : "LKR 58,420",
+            label: "State revenue from partner fees",
+            tone: "primary",
+          },
+          {
+            value: metrics ? metrics.commercial_calls.toLocaleString() : "4,912",
+            label: "Partner calls",
+          },
+          {
+            value: metrics ? metrics.free_calls.toLocaleString() : "1,306",
+            label: "Citizen requests, free",
+          },
           { value: "3", label: "Cases waiting for officers" },
           { value: "6%", label: "Officer overrides of AI advice" },
         ]}
@@ -254,7 +278,98 @@ export function OversightPage() {
         </CardContent>
       </Card>
 
-      <SectionCard title="Refused calls">
+      <SectionCard
+        title="Audit log"
+        description="Latest gateway entries. People appear only as hashed subjects."
+        action={<DataSourceBadge live={Boolean(audit.data)} />}
+      >
+        {audit.data ? (
+          <Table className="min-w-170">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Time</TableHead>
+                <TableHead>Caller</TableHead>
+                <TableHead>Action</TableHead>
+                <TableHead>Scope</TableHead>
+                <TableHead className="text-right">Fee</TableHead>
+                <TableHead>Result</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {audit.data.map((entry) => (
+                <TableRow key={entry.id}>
+                  <TableCell>{new Date(entry.timestamp).toLocaleTimeString()}</TableCell>
+                  <TableCell>{entry.client_id ?? entry.actor_type}</TableCell>
+                  <TableCell className="text-foreground">
+                    {entry.action} · {entry.resource}
+                  </TableCell>
+                  <TableCell>{entry.scope_used}</TableCell>
+                  <TableCell className="text-right">LKR {entry.fee_lkr}</TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={
+                        entry.status.toUpperCase() === "ALLOWED" ? "secondary" : "destructive"
+                      }
+                    >
+                      {entry.status}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <Note>{liveHint(audit.isFetching)}</Note>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Issued records"
+        description="Train bookings and safari permits issued through the gateway"
+        action={<DataSourceBadge live={Boolean(records.data)} />}
+      >
+        {records.data ? (
+          <ItemGroup className="gap-2">
+            {records.data.train_bookings.map((booking) => (
+              <Item key={booking.pnr} variant="outline" size="sm">
+                <ItemContent>
+                  <ItemTitle>
+                    PNR {booking.pnr} · {booking.train_code}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {booking.travel_date} · {booking.seat_count} seats · LKR{" "}
+                    {booking.total_fare_lkr.toLocaleString()} ·{" "}
+                    {booking.actor_agent_id ?? "citizen"}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            ))}
+            {records.data.permits.map((permit) => (
+              <Item key={permit.permit_number} variant="outline" size="sm">
+                <ItemContent>
+                  <ItemTitle>
+                    Permit {permit.permit_number} · {permit.block_code}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {permit.visit_date} · {permit.visitor_count} people ·{" "}
+                    {permit.actor_agent_id ?? "citizen"}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            ))}
+            {records.data.train_bookings.length + records.data.permits.length === 0 && (
+              <Note>No bookings or permits issued yet.</Note>
+            )}
+          </ItemGroup>
+        ) : (
+          <Note>{liveHint(records.isFetching)}</Note>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Refused calls"
+        description={metrics ? `${metrics.denied_calls} refused in total` : undefined}
+      >
         <ItemGroup className="gap-2">
           {refusedCalls.map((call) => (
             <Item key={call.code} variant="muted" size="sm">

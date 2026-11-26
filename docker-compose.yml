@@ -148,11 +148,6 @@ services:
     restart: unless-stopped
     ports:
       - "3001:3001"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      NEXT_PUBLIC_AGENT_B2B_URL: ${NEXT_PUBLIC_AGENT_B2B_URL:-http://localhost:8002}
     networks:
       - b2b-net
 

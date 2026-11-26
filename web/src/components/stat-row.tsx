@@ -35,6 +35,7 @@ export function StatRow({ stats }: { stats: Stat[] }) {
           <dd
             className={cn(
               "font-heading text-[32px] leading-none font-bold tracking-tight sm:text-[42px]",
+              stats.length === 5 && "lg:text-[34px]",
               valueTones[stat.tone ?? "default"],
             )}
           >

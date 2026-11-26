@@ -1,0 +1,86 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN", "PARTNER"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    env: Literal["local", "cloud", "test"] = "local"
+
+    database_url: str = "sqlite+aiosqlite:///./ceylongate.db"
+    cache_url: str = ""
+
+    auth_provider: Literal["wso2", "local"] = "local"
+    wso2_base_url: str = ""
+    wso2_jwks_url: str = ""
+    wso2_issuer: str = ""
+    wso2_jwks_cache_ttl_seconds: int = 300
+    local_jwt_secret: str = "local-development-secret-change-me-0123456789"
+    local_jwt_issuer: str = "ceylongate-local"
+
+    internal_service_token: str = "local-internal-token"
+    pii_hash_key: str = "local-pii-hash-key"
+    gov_signing_key: str = ""
+    gov_signing_key_id: str = "cg-gov-1"
+
+    gateway_url: str = "http://localhost:8000"
+    sandboxes_url: str = "http://localhost:8010"
+    sovereign_agent_url: str = "http://localhost:8020"
+    gov_portal_api_url: str = "http://localhost:8030"
+    public_gateway_url: str = "http://localhost:8000"
+    cors_origins: str = "http://localhost:3000,http://localhost:3001"
+
+    sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"
+    sovereign_model: str = "gemini-3.5-flash-lite"
+    sovereign_model_url: str = ""
+    officer_model_provider: Literal["gemini", "vllm"] = "gemini"
+    officer_model: str = "gemini-3.5-flash-lite"
+    officer_model_url: str = ""
+    citizen_model_provider: Literal["gemini", "vllm"] = "gemini"
+    citizen_model: str = "gemini-3.5-flash-lite"
+    citizen_model_url: str = ""
+    partner_model: str = "gemini-3.5-flash-lite"
+    google_api_key: str = ""
+
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = ""
+    otel_capture_content: bool = False
+
+    citizen_quota_ratio: float = 0.3
+    quota_release_hours: int = 48
+
+    @property
+    def resolved_cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def resolved_wso2_jwks_url(self) -> str:
+        if self.wso2_jwks_url:
+            return self.wso2_jwks_url
+        return f"{self.wso2_base_url.rstrip('/')}/oauth2/jwks" if self.wso2_base_url else ""
+
+    @property
+    def resolved_wso2_issuer(self) -> str:
+        if self.wso2_issuer:
+            return self.wso2_issuer
+        return f"{self.wso2_base_url.rstrip('/')}/oauth2/token" if self.wso2_base_url else ""
+
+    def model_provider(self, role: ModelRole) -> str:
+        if role == "PARTNER":
+            return "gemini"
+        return getattr(self, f"{role.lower()}_model_provider")
+
+    def model_name(self, role: ModelRole) -> str:
+        return getattr(self, f"{role.lower()}_model")
+
+    def model_url(self, role: ModelRole) -> str:
+        return "" if role == "PARTNER" else getattr(self, f"{role.lower()}_model_url")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,44 @@
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase
+
+
+class Database:
+    def __init__(self, url: str, schemas: Sequence[str]) -> None:
+        self.url = url
+        self.schemas = tuple(schemas)
+        self.is_sqlite = url.startswith("sqlite")
+        execution_options = (
+            {"schema_translate_map": dict.fromkeys(self.schemas)} if self.is_sqlite else {}
+        )
+        self.engine: AsyncEngine = create_async_engine(
+            url, pool_pre_ping=not self.is_sqlite, execution_options=execution_options
+        )
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    async def create_all(self, base: type[DeclarativeBase]) -> None:
+        async with self.engine.begin() as connection:
+            if not self.is_sqlite:
+                for schema in self.schemas:
+                    await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+            await connection.run_sync(base.metadata.create_all)
+
+    async def drop_all(self, base: type[DeclarativeBase]) -> None:
+        async with self.engine.begin() as connection:
+            await connection.run_sync(base.metadata.drop_all)
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        async with self.sessions() as session:
+            yield session
+
+    async def dispose(self) -> None:
+        await self.engine.dispose()

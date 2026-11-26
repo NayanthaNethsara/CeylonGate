@@ -12,3 +12,6 @@ apps/*/out/
 tsconfig.tsbuildinfo
 .DS_Store
 *.log
+
+.keys/
+*.db

@@ -4,6 +4,7 @@ import { MicIcon, SendIcon, Volume2Icon } from "lucide-react";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
 import { Eyebrow, Note, StepIndex, padIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -13,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -28,6 +29,8 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import type { ProtocolTraceItem } from "@/lib/api";
+import { useAccessToken, useCitizenAssist } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
@@ -40,15 +43,37 @@ const planItems = [
   { title: "යාල 5 කලාපය · සෆාරිය", detail: "Sun 6 Dec · morning · 4 people" },
 ];
 
+type Turn = { question: string; reply: string; trace: ProtocolTraceItem[] };
+
 export function AssistantPage() {
   const navigate = useNavigate();
   const [listening, setListening] = useState(false);
   const [readingAloud, setReadingAloud] = useState(true);
   const [draft, setDraft] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [sessionId, setSessionId] = useState<string>();
+  const token = useAccessToken();
+  const assist = useCitizenAssist();
 
   function send(event: FormEvent) {
     event.preventDefault();
-    setDraft("");
+    const message = draft.trim();
+    if (!message || !token) {
+      return;
+    }
+    assist.mutate(
+      { message, session_id: sessionId },
+      {
+        onSuccess: (reply) => {
+          setSessionId(reply.session_id);
+          setTurns((previous) => [
+            ...previous,
+            { question: message, reply: reply.reply, trace: reply.tool_trace ?? [] },
+          ]);
+          setDraft("");
+        },
+      },
+    );
   }
 
   return (
@@ -97,6 +122,44 @@ export function AssistantPage() {
             </CardFooter>
           </Card>
 
+          {turns.map((turn, index) => (
+            <div key={index} className="flex max-w-3xl flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <Eyebrow>ඔබ කීවේ · You said</Eyebrow>
+                <p className="text-base text-foreground">{turn.question}</p>
+              </div>
+              <Card className="border-l-2 border-l-primary">
+                <CardHeader>
+                  <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                    {turn.reply}
+                  </p>
+                  {turn.trace.length > 0 && (
+                    <div lang="en" className="flex flex-wrap gap-1.5">
+                      {turn.trace.map((item, traceIndex) => (
+                        <Badge
+                          key={`${item.name}-${traceIndex}`}
+                          variant={item.status === "error" ? "destructive" : "outline"}
+                        >
+                          {item.kind === "a2a" ? "A2A" : "MCP"} · {item.name}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          ))}
+
+          {assist.error && (
+            <Alert variant="destructive" lang="en" className="max-w-3xl">
+              <AlertTitle>The assistant could not answer</AlertTitle>
+              <AlertDescription>{assist.error.message}</AlertDescription>
+            </Alert>
+          )}
+
           <form onSubmit={send} className="mt-auto flex flex-wrap items-end gap-4 border-t pt-6">
             <Button
               type="button"
@@ -120,12 +183,26 @@ export function AssistantPage() {
                   className="text-sm"
                 />
                 <InputGroupAddon align="inline-end">
-                  <InputGroupButton type="submit" variant="secondary">
+                  <InputGroupButton
+                    type="submit"
+                    variant="secondary"
+                    disabled={!token || assist.isPending}
+                  >
                     <SendIcon aria-hidden="true" />
                     යවන්න
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
+              {!token && (
+                <FieldDescription lang="en">
+                  Demo mode: sign in with your NIC to ask the live assistant.
+                </FieldDescription>
+              )}
+              {assist.isPending && (
+                <FieldDescription lang="en">
+                  The assistant is checking live services…
+                </FieldDescription>
+              )}
             </Field>
           </form>
         </section>

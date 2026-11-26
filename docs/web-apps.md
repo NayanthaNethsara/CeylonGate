@@ -7,6 +7,32 @@ CeylonGate splits the UI into two standalone Next.js applications (both supporti
 
 ---
 
+## Government web app (`web/`, version 2)
+
+`web/` is the new government web app built to the **CeylonGate Government UI** design canvas and section 13 of `CeylonGate_Implementation_Guide.md`. It replaces `apps/ceylongate` once it is wired to the APIs; for now every screen runs on seeded demo data.
+
+| Area | Choice |
+|---|---|
+| Stack | React 19, Vite, TypeScript, Tailwind CSS v4, React Router (lazy routes) |
+| Components | shadcn/ui on Base UI (`web/src/components/ui`), restyled to the design tokens: radius 0, no shadows, 44 px targets |
+| Tokens | `web/src/index.css`: porcelain background, sage `primary`, amber `destructive` (problems only), maroon and gold `identity` strip |
+| Fonts | Self-hosted through Fontsource: Poppins, Inter, JetBrains Mono, Noto Sans Sinhala, Noto Sans Tamil |
+
+```bash
+make dev-web   # http://localhost:5173
+```
+
+| Route | Screen |
+|---|---|
+| `/login` | Sign-in for citizens, staff and partners |
+| `/citizen`, `/citizen/bookings` | Citizen assistant and bookings |
+| `/staff`, `/staff/command`, `/staff/workbench`, `/staff/capacity` | Officer home, Command Box, Workbench, Capacity |
+| `/admin/partners`, `/admin/staff`, `/admin/policies`, `/admin/oversight` | Government administration |
+| `/partner`, `/partner/keys` | Partner portal |
+| `/consent/:requestId` | Government-hosted consent page |
+
+---
+
 ## 1. Environment & WSO2 Callback Requirements
 
 Both Next.js `next.config.ts` files automatically load `NEXT_PUBLIC_*` variables from the repository root `.env` file (`loadRootPublicEnv` via `node:fs` for local dev, and Docker build-time `ARG`s in `docker-compose.yml`). Ensure the following are set in `.env`:

@@ -1,11 +1,10 @@
-import { useState, type ComponentProps, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { GovernmentLine } from "@/components/brand";
+import { Field } from "@/components/field";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Eyebrow, StepIndex } from "@/components/typography";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 type Audience = "citizen" | "staff" | "partner";
@@ -33,15 +32,6 @@ const promises = [
   "Nothing shared without your consent",
   "Every action recorded",
 ];
-
-function Field({ id, label, ...props }: { id: string; label: string } & ComponentProps<"input">) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} {...props} />
-    </div>
-  );
-}
 
 function CitizenFields() {
   return (

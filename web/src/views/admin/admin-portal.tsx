@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { GovernmentLine } from "@/components/brand";
 import { Persona, Portal } from "@/components/portal-layout";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 
 const adminNav = {
   label: "Administration",
@@ -34,13 +36,13 @@ export function AdminPortal({
       actions={
         <>
           {member === "auditor" && (
-            <span className="flex items-center gap-2 text-sm font-semibold text-primary">
-              <span aria-hidden="true" className="size-2 animate-pulse bg-primary" />
+            <Badge variant="outline" className="gap-1.5 text-primary">
+              <span aria-hidden="true" className="size-1.5 animate-pulse bg-primary" />
               Live
-            </span>
+            </Badge>
           )}
           <Persona role={role} name={name} />
-          <Link to="/login" className="text-sm">
+          <Link to="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             Sign out
           </Link>
         </>

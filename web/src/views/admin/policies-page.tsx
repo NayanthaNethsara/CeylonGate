@@ -1,6 +1,16 @@
 import { useState, type ReactNode } from "react";
-import { Eyebrow, Note, PageIntro, Row, SectionHeading } from "@/components/typography";
-import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/typography";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -21,7 +31,7 @@ const pendingChanges: { id: string; title: ReactNode; detail: string }[] = [
     title: (
       <>
         Yala citizen quota: <span className="text-muted-foreground line-through">30%</span> →{" "}
-        <strong className="text-foreground">35%</strong> from 1 Jan 2027
+        <strong>35%</strong> from 1 Jan 2027
       </>
     ),
     detail:
@@ -31,9 +41,8 @@ const pendingChanges: { id: string; title: ReactNode; detail: string }[] = [
     id: "stay",
     title: (
       <>
-        ETA rule <span className="font-mono text-sm">R6_STAY_LENGTH</span>: flag stays over{" "}
-        <span className="text-muted-foreground line-through">30</span> →{" "}
-        <strong className="text-foreground">60</strong> days
+        ETA rule R6_STAY_LENGTH: flag stays over{" "}
+        <span className="text-muted-foreground line-through">30</span> → <strong>60</strong> days
       </>
     ),
     detail:
@@ -112,144 +121,170 @@ export function PoliciesPage() {
 
   return (
     <AdminPortal>
-      <PageIntro
+      <PageHeader
         eyebrow="Rules the gateway enforces"
         title="Services and policies"
         description="Every change needs a second person to approve it, and takes effect on a set date. Nothing here is decided by AI."
       />
 
-      <section aria-label="Waiting for approval" className="flex flex-col">
-        <SectionHeading>Waiting for your approval</SectionHeading>
-        {pendingChanges.map((change) => {
-          const outcome = outcomes[change.id] ?? "waiting";
-          return (
-            <div
-              key={change.id}
-              className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b py-4"
-            >
-              <div className="flex min-w-[280px] flex-1 flex-col gap-1">
-                <span className="text-base text-foreground">{change.title}</span>
-                <span className="text-[13px] text-muted-foreground">{change.detail}</span>
-              </div>
-              {outcome === "waiting" ? (
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => decide(change.id, "approved")}>
-                    Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => decide(change.id, "sent_back")}
-                  >
-                    Send back
-                  </Button>
-                </div>
-              ) : (
-                <span
-                  role="status"
-                  className={cn(
-                    "text-sm font-semibold",
-                    outcome === "approved" ? "text-primary" : "text-foreground",
-                  )}
-                >
-                  {outcome === "approved" ? "Approved · scheduled" : "Sent back to proposer"}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </section>
-
-      <section aria-label="Service catalogue" className="flex flex-col gap-2.5">
-        <Eyebrow>Service catalogue</Eyebrow>
-        <Table className="min-w-[820px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Service</TableHead>
-              <TableHead>Owner</TableHead>
-              <TableHead>Exposed as</TableHead>
-              <TableHead>Person must decide when</TableHead>
-              <TableHead>Partner fee</TableHead>
-              <TableHead>Live</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {services.map((service) => (
-              <TableRow key={service.name}>
-                <TableCell className="text-foreground">{service.name}</TableCell>
-                <TableCell>{service.owner}</TableCell>
-                <TableCell>
-                  <span className="font-mono text-primary">{service.exposure}</span> {service.mode}
-                </TableCell>
-                <TableCell>{service.decides}</TableCell>
-                <TableCell>{service.fee}</TableCell>
-                <TableCell>
-                  <label
-                    className={cn(
-                      "inline-flex min-h-11 items-center gap-2",
-                      !service.live && "text-destructive",
+      <Card>
+        <CardHeader>
+          <CardTitle>Waiting for your approval</CardTitle>
+          <CardDescription>You cannot approve a change you proposed.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ItemGroup>
+            {pendingChanges.map((change) => {
+              const outcome = outcomes[change.id] ?? "waiting";
+              return (
+                <Item key={change.id} variant="outline">
+                  <ItemContent className="min-w-65">
+                    <ItemTitle className="text-sm font-normal">{change.title}</ItemTitle>
+                    <ItemDescription>{change.detail}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    {outcome === "waiting" ? (
+                      <>
+                        <Button onClick={() => decide(change.id, "approved")}>Approve</Button>
+                        <Button variant="outline" onClick={() => decide(change.id, "sent_back")}>
+                          Send back
+                        </Button>
+                      </>
+                    ) : (
+                      <Badge variant={outcome === "approved" ? "default" : "outline"}>
+                        {outcome === "approved" ? "Approved · scheduled" : "Sent back"}
+                      </Badge>
                     )}
-                  >
-                    <Switch
-                      checked={service.live}
-                      onCheckedChange={(live) => setLive(service.name, live)}
-                      aria-label={`${service.name} live`}
-                    />
-                    {service.live ? "On" : "Off"}
-                  </label>
-                </TableCell>
+                  </ItemActions>
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Service catalogue</CardTitle>
+          <CardDescription>
+            Switching a service off stops partner and citizen access at once. Use it for outages or
+            emergencies; it is logged.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table className="min-w-190">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Service</TableHead>
+                <TableHead>Owner</TableHead>
+                <TableHead>Exposed as</TableHead>
+                <TableHead>Person must decide when</TableHead>
+                <TableHead>Partner fee</TableHead>
+                <TableHead>Live</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Note>
-          Switching a service off stops partner and citizen access at once. Use it for outages or
-          emergencies; it is logged.
-        </Note>
-      </section>
+            </TableHeader>
+            <TableBody>
+              {services.map((service) => (
+                <TableRow key={service.name}>
+                  <TableCell className="text-foreground">{service.name}</TableCell>
+                  <TableCell>{service.owner}</TableCell>
+                  <TableCell>
+                    <Badge variant={service.exposure === "MCP" ? "secondary" : "outline"}>
+                      {service.exposure}
+                    </Badge>{" "}
+                    {service.mode}
+                  </TableCell>
+                  <TableCell>{service.decides}</TableCell>
+                  <TableCell>{service.fee}</TableCell>
+                  <TableCell>
+                    <label
+                      className={cn(
+                        "inline-flex items-center gap-2",
+                        !service.live && "text-destructive",
+                      )}
+                    >
+                      <Switch
+                        checked={service.live}
+                        onCheckedChange={(live) => setLive(service.name, live)}
+                        aria-label={`${service.name} live`}
+                      />
+                      {service.live ? "On" : "Off"}
+                    </label>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-      <div className="grid gap-10 lg:grid-cols-2">
-        <section aria-label="Platform rules" className="flex flex-col">
-          <SectionHeading>Platform rules</SectionHeading>
-          {platformRules.map((rule) => (
-            <Row key={rule.name} className="items-center">
-              <span>{rule.name}</span>
-              <span className="flex items-center gap-4">
-                <span className="text-foreground">{rule.value}</span>
-                <a href="#propose" className="text-sm">
-                  Propose change
-                </a>
-              </span>
-            </Row>
-          ))}
-        </section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Platform rules</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ItemGroup className="gap-2">
+              {platformRules.map((rule) => (
+                <Item key={rule.name} variant="muted" size="sm">
+                  <ItemContent>
+                    <ItemDescription>{rule.name}</ItemDescription>
+                    <ItemTitle>{rule.value}</ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <a
+                      href="#propose"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      Propose change
+                    </a>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          </CardContent>
+        </Card>
 
-        <section aria-label="ETA rules" className="flex flex-col">
-          <SectionHeading>ETA rules · a flag sends the case to an officer</SectionHeading>
-          {etaRules.map((rule) => (
-            <div key={rule.code} className="flex flex-wrap gap-x-4 gap-y-1 border-b py-3">
-              <span className="min-w-[190px] font-mono text-[13px] text-foreground">
-                {rule.code}
-              </span>
-              <span>
-                {rule.text}
-                {rule.pending && <span className="text-destructive"> · change pending</span>}
-              </span>
-            </div>
-          ))}
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle>ETA rules</CardTitle>
+            <CardDescription>A flag sends the case to an officer</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ItemGroup className="gap-2">
+              {etaRules.map((rule) => (
+                <Item key={rule.code} variant="muted" size="sm">
+                  <ItemContent>
+                    <ItemTitle>{rule.code}</ItemTitle>
+                    <ItemDescription>{rule.text}</ItemDescription>
+                  </ItemContent>
+                  {rule.pending && (
+                    <ItemActions>
+                      <Badge variant="destructive">Change pending</Badge>
+                    </ItemActions>
+                  )}
+                </Item>
+              ))}
+            </ItemGroup>
+          </CardContent>
+        </Card>
       </div>
 
-      <section aria-label="Change history" className="flex flex-col">
-        <SectionHeading>Change history</SectionHeading>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 border-b py-3">
-          <span className="font-mono text-[13px] text-muted-foreground">20 Nov</span>
-          <span className="text-foreground">Group permit fee set to LKR 200</span>
-          <span className="text-[13px] text-muted-foreground">
-            Proposed by Wildlife admin · approved by A. Rajapaksha
-          </span>
-        </div>
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Change history</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Item variant="outline" size="sm">
+            <ItemContent>
+              <ItemTitle>Group permit fee set to LKR 200</ItemTitle>
+              <ItemDescription>
+                20 Nov · proposed by Wildlife admin · approved by A. Rajapaksha
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        </CardContent>
+      </Card>
     </AdminPortal>
   );
 }

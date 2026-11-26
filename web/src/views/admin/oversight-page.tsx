@@ -1,8 +1,35 @@
 import { useState } from "react";
-import { Segmented } from "@/components/segmented";
+import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
+import { ChoiceToggle } from "@/components/choice-toggle";
+import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { Eyebrow, Note, Row, SectionHeading } from "@/components/typography";
+import { Note, PageHeader } from "@/components/typography";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 import {
   Table,
   TableBody,
@@ -11,7 +38,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
 const periods = [
@@ -36,11 +62,10 @@ const trafficByHour = [
   { hour: "18", partner: 40, citizen: 42 },
 ];
 
-const revenue = [
-  { service: "Railways", amount: "LKR 27,180" },
-  { service: "Wildlife", amount: "LKR 18,890" },
-  { service: "Immigration (ETA)", amount: "LKR 12,350" },
-];
+const trafficConfig = {
+  partner: { label: "Partners (paid)", color: "var(--chart-1)" },
+  citizen: { label: "Citizens (free)", color: "var(--chart-2)" },
+} satisfies ChartConfig;
 
 const liveTasks = [
   {
@@ -89,63 +114,19 @@ const refusedCalls = [
   },
 ];
 
-function TrafficChart() {
-  return (
-    <section aria-label="Traffic by hour" className="flex flex-col gap-3">
-      <div className="flex flex-wrap justify-between gap-2">
-        <Eyebrow>Requests by hour · 06:00 to 18:00</Eyebrow>
-        <span className="flex gap-4 text-xs">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2.5 bg-chart-partner" />
-            Partners (paid)
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2.5 bg-chart-citizen" />
-            Citizens (free)
-          </span>
-        </span>
-      </div>
-      <ol className="grid h-45 grid-cols-13 items-end gap-1.5 border-b border-border-strong sm:gap-3">
-        {trafficByHour.map((slot) => (
-          <li
-            key={slot.hour}
-            aria-label={`${slot.hour}:00 partners ${slot.partner}, citizens ${slot.citizen}`}
-            className="flex h-full items-end gap-0.5"
-          >
-            <div className="flex-1 bg-chart-partner" style={{ height: `${slot.partner}%` }} />
-            <div className="flex-1 bg-chart-citizen" style={{ height: `${slot.citizen}%` }} />
-          </li>
-        ))}
-      </ol>
-      <div
-        aria-hidden="true"
-        className="grid grid-cols-13 gap-1.5 font-mono text-xs text-muted-foreground sm:gap-3"
-      >
-        {trafficByHour.map((slot) => (
-          <span key={slot.hour} className="text-center">
-            {slot.hour}
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function OversightPage() {
   const [period, setPeriod] = useState("today");
   const [lastCheck, setLastCheck] = useState("14:05");
 
   return (
     <AdminPortal member="auditor">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
-        <div className="flex flex-col gap-2">
-          <Eyebrow>Today · Wed 2 Dec 2026</Eyebrow>
-          <h1 className="font-heading text-[26px] leading-tight font-semibold tracking-tight sm:text-[32px]">
-            Who used government services, and on what terms
-          </h1>
-        </div>
-        <Segmented label="Period" options={periods} value={period} onChange={setPeriod} />
-      </div>
+      <PageHeader
+        eyebrow="Today · Wed 2 Dec 2026"
+        title="Who used government services, and on what terms"
+        action={
+          <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
+        }
+      />
 
       <StatRow
         stats={[
@@ -157,123 +138,137 @@ export function OversightPage() {
         ]}
       />
 
-      <TrafficChart />
+      <SectionCard title="Requests by hour" description="06:00 to 18:00">
+        <ChartContainer config={trafficConfig} className="aspect-auto h-60 w-full">
+          <BarChart data={trafficByHour} margin={{ top: 8, right: 8, left: 8 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis dataKey="hour" tickLine={false} axisLine={false} />
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <ChartLegend content={<ChartLegendContent />} />
+            <Bar dataKey="partner" fill="var(--color-partner)" isAnimationActive={false} />
+            <Bar dataKey="citizen" fill="var(--color-citizen)" isAnimationActive={false} />
+          </BarChart>
+        </ChartContainer>
+      </SectionCard>
 
-      <div className="grid gap-10 md:grid-cols-2 xl:grid-cols-3">
-        <section aria-label="Revenue by service" className="flex flex-col">
-          <SectionHeading>Revenue by service</SectionHeading>
-          {revenue.map((item) => (
-            <Row key={item.service}>
-              <span>{item.service}</span>
-              <span className="text-foreground">{item.amount}</span>
-            </Row>
-          ))}
-          <Note className="pt-2">Citizen requests are recorded at LKR 0.</Note>
-        </section>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <SectionCard
+          title="Revenue by service"
+          description="Citizen requests are recorded at LKR 0"
+        >
+          <KeyValueList
+            items={[
+              { label: "Railways", value: "LKR 27,180" },
+              { label: "Wildlife", value: "LKR 18,890" },
+              { label: "Immigration (ETA)", value: "LKR 12,350" },
+            ]}
+          />
+        </SectionCard>
 
-        <section id="ai" aria-label="AI decisions" className="flex flex-col">
-          <SectionHeading>Officer decisions vs AI advice</SectionHeading>
-          <Row>
-            <span>Agreed with advice</span>
-            <span className="text-foreground">47</span>
-          </Row>
-          <Row>
-            <span>Overrode advice</span>
-            <span className="font-semibold text-destructive">3</span>
-          </Row>
-          <Row>
-            <span>Approved by policy, no officer</span>
-            <span className="text-foreground">412</span>
-          </Row>
-          <a href="#ai" className="pt-2.5 text-sm">
-            Review the 3 overrides
-          </a>
-        </section>
+        <Card id="ai">
+          <CardHeader>
+            <CardTitle>Officer decisions vs AI advice</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <KeyValueList
+              items={[
+                { label: "Agreed with advice", value: "47" },
+                { label: "Overrode advice", value: "3", tone: "problem" },
+                { label: "Approved by policy, no officer", value: "412" },
+              ]}
+            />
+          </CardContent>
+          <CardFooter>
+            <a href="#ai">Review the 3 overrides</a>
+          </CardFooter>
+        </Card>
 
-        <section id="audit" aria-label="Audit chain" className="flex flex-col gap-3">
-          <SectionHeading>Audit chain</SectionHeading>
-          <div className="flex flex-col gap-0.5">
-            <span className="font-heading text-xl font-semibold text-primary">
-              Verified, no breaks
-            </span>
-            <span className="text-[13px] text-muted-foreground">
-              62,118 entries · last check {lastCheck}
-            </span>
-          </div>
-          <Row className="border-t">
-            <span>Latest entry hash</span>
-            <span className="font-mono text-foreground">9f3c…a71e</span>
-          </Row>
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={() => setLastCheck("just now")}
-          >
-            Verify again
-          </Button>
-        </section>
+        <Card id="audit">
+          <CardHeader>
+            <CardTitle>Audit chain</CardTitle>
+            <CardDescription>62,118 entries · last check {lastCheck}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <span className="text-base font-semibold text-primary">Verified, no breaks</span>
+            <KeyValueList items={[{ label: "Latest entry hash", value: "9f3c…a71e" }]} />
+          </CardContent>
+          <CardFooter>
+            <Button variant="outline" onClick={() => setLastCheck("just now")}>
+              Verify again
+            </Button>
+          </CardFooter>
+        </Card>
       </div>
 
-      <section aria-label="Delegated tasks now" className="flex flex-col">
-        <SectionHeading>Delegated tasks now (A2A)</SectionHeading>
-        {liveTasks.map((task) => (
-          <div key={task.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b py-3">
-            <span className="font-mono text-[13px] text-foreground">{task.id}</span>
-            <span className="min-w-[240px] flex-1">{task.summary}</span>
-            <span className="text-[13px] text-muted-foreground">{task.waiting}</span>
-            <a href={`#trace-${task.id}`} className="font-mono text-[13px]">
-              trace ↗
-            </a>
-          </div>
-        ))}
-      </section>
+      <SectionCard title="Delegated tasks now (A2A)">
+        <ItemGroup className="gap-2">
+          {liveTasks.map((task) => (
+            <Item key={task.id} variant="outline" size="sm">
+              <ItemContent>
+                <ItemTitle>{task.id}</ItemTitle>
+                <ItemDescription>{task.summary}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground">{task.waiting}</span>
+                <a href={`#trace-${task.id}`}>trace ↗</a>
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
+      </SectionCard>
 
-      <section id="consents" aria-label="Consent log" className="flex flex-col gap-2.5">
-        <Eyebrow>Consent log · who allowed what</Eyebrow>
-        <Table className="min-w-[760px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Time</TableHead>
-              <TableHead>Person (hashed)</TableHead>
-              <TableHead>Partner</TableHead>
-              <TableHead>Allowed</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {consents.map((consent) => (
-              <TableRow key={consent.person}>
-                <TableCell className="font-mono">{consent.time}</TableCell>
-                <TableCell className="font-mono">{consent.person}</TableCell>
-                <TableCell className="text-foreground">{consent.partner}</TableCell>
-                <TableCell>{consent.allowed}</TableCell>
-                <TableCell
-                  className={cn(
-                    "font-semibold",
-                    consent.ended ? "text-destructive" : "text-primary",
-                  )}
-                >
-                  {consent.status}
-                </TableCell>
+      <Card id="consents">
+        <CardHeader>
+          <CardTitle>Consent log</CardTitle>
+          <CardDescription>
+            Who allowed what. People are shown as hashed references.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table className="min-w-170">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Time</TableHead>
+                <TableHead>Person (hashed)</TableHead>
+                <TableHead>Partner</TableHead>
+                <TableHead>Allowed</TableHead>
+                <TableHead>Status</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
+            </TableHeader>
+            <TableBody>
+              {consents.map((consent) => (
+                <TableRow key={consent.person}>
+                  <TableCell>{consent.time}</TableCell>
+                  <TableCell>{consent.person}</TableCell>
+                  <TableCell className="text-foreground">{consent.partner}</TableCell>
+                  <TableCell className="whitespace-normal">{consent.allowed}</TableCell>
+                  <TableCell>
+                    <Badge variant={consent.ended ? "destructive" : "secondary"}>
+                      {consent.status}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-      <section aria-label="Refused calls" className="flex flex-col">
-        <SectionHeading>Refused calls</SectionHeading>
-        {refusedCalls.map((call) => (
-          <div key={call.code} className="flex flex-wrap gap-x-6 gap-y-1 border-b py-3">
-            <span className="font-mono text-[13px] text-muted-foreground">{call.time}</span>
-            <span className="min-w-[220px] font-mono text-[13px] text-destructive">
-              {call.code}
-            </span>
-            <span>{call.detail}</span>
-          </div>
-        ))}
-      </section>
+      <SectionCard title="Refused calls">
+        <ItemGroup className="gap-2">
+          {refusedCalls.map((call) => (
+            <Item key={call.code} variant="muted" size="sm">
+              <ItemContent>
+                <ItemTitle className="text-destructive">{call.code}</ItemTitle>
+                <ItemDescription>{call.detail}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Note>{call.time}</Note>
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
+      </SectionCard>
     </AdminPortal>
   );
 }

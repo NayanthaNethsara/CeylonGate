@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 
 export interface StoredAuth {
@@ -28,8 +26,8 @@ export const REQUESTED_PUBLIC_SCOPES = [
 const WSO2_SCOPES = ["openid", "profile", ...REQUESTED_PUBLIC_SCOPES].join(" ");
 
 function getWso2Config() {
-  const baseUrl = (process.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");
-  const clientId = process.env.NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID ?? "";
+  const baseUrl = (import.meta.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");
+  const clientId = import.meta.env.NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID ?? "";
   return { baseUrl, clientId };
 }
 
@@ -112,9 +110,6 @@ export function sanitizeReturnTo(raw: string | null | undefined, fallback: strin
 }
 
 export function consumeReturnTo(fallback: string): string {
-  if (typeof window === "undefined") {
-    return fallback;
-  }
   const raw = window.sessionStorage.getItem(RETURN_TO_KEY);
   window.sessionStorage.removeItem(RETURN_TO_KEY);
   return sanitizeReturnTo(raw, fallback);

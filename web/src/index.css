@@ -8,6 +8,8 @@
 @import "@fontsource-variable/noto-sans-sinhala";
 @import "@fontsource-variable/noto-sans-tamil";
 
+@custom-variant dark (&:is(.dark *));
+
 @theme inline {
   --font-sans:
     "Inter Variable", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable", system-ui,

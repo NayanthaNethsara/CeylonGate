@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { KeyValueList, SectionCard } from "@/components/section-card";
-import { Note, StepIndex, padIndex } from "@/components/typography";
+import { Note, StepIndex } from "@/components/typography";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import {
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { padIndex } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { StaffPortal } from "@/views/staff/staff-portal";
 

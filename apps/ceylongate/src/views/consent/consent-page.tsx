@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
-import { PageHeader, StepIndex, padIndex } from "@/components/typography";
+import { PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +20,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { padIndex } from "@/lib/format";
 
 type Answer = "pending" | "allowed" | "declined";
 

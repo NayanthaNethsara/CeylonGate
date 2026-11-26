@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { MicIcon, SendIcon, Volume2Icon } from "lucide-react";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
-import { Eyebrow, Note, StepIndex, padIndex } from "@/components/typography";
+import { Eyebrow, Note, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/item";
 import type { ProtocolTraceItem } from "@/lib/api";
 import { useAccessToken, useCitizenAssist } from "@/lib/queries";
+import { padIndex } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 

@@ -1,11 +1,30 @@
 import { useState, type FormEvent } from "react";
-import { Field } from "@/components/field";
+import { CopyIcon, KeyRoundIcon } from "lucide-react";
+import { ChoiceToggle } from "@/components/choice-toggle";
 import { Persona } from "@/components/portal-layout";
-import { Segmented } from "@/components/segmented";
-import { Eyebrow, Note, PageIntro, SectionHeading, Tag } from "@/components/typography";
+import { KeyValueList, SectionCard } from "@/components/section-card";
+import { PageHeader } from "@/components/typography";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import {
   Select,
   SelectContent,
@@ -80,20 +99,6 @@ const initialActivity = [
   { time: "29 Nov 09:02", event: "Sandbox key revoked after test run" },
 ];
 
-const webhook = [
-  {
-    label: "Webhook URL",
-    value: "https://concierge.cinnamon.demo/webhooks/ceylongate",
-    mono: true,
-  },
-  { label: "Events", value: "Task updates · service closures · booking changes" },
-  {
-    label: "Check our signature with",
-    value: "https://gate.gov.lk.demo/.well-known/jwks.json",
-    mono: true,
-  },
-];
-
 function newSecret(environment: Environment) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   const random = crypto.getRandomValues(new Uint8Array(32));
@@ -122,6 +127,11 @@ export function KeysPage() {
     setActivity([{ time: "Just now", event }, ...activity]);
   }
 
+  function reveal(clientId: string) {
+    setCreated({ clientId, secret: newSecret(environment) });
+    setCopied(false);
+  }
+
   function createKey(event: FormEvent) {
     event.preventDefault();
     const label = name.trim() || "Booking agent";
@@ -136,8 +146,7 @@ export function KeysPage() {
         lastUsed: "Never",
       },
     ]);
-    setCreated({ clientId, secret: newSecret(environment) });
-    setCopied(false);
+    reveal(clientId);
     setName("");
     log(`Key ${clientId} created by S. de Mel`);
   }
@@ -148,8 +157,7 @@ export function KeysPage() {
   }
 
   function rotate(clientId: string) {
-    setCreated({ clientId, secret: newSecret(environment) });
-    setCopied(false);
+    reveal(clientId);
     log(`Key ${clientId} rotated by S. de Mel`);
   }
 
@@ -164,10 +172,9 @@ export function KeysPage() {
       footer="Prototype. Ministry systems are sandboxed. Demo data, not real keys."
       actions={
         <>
-          <Segmented
+          <ChoiceToggle
             label="Environment"
-            size="sm"
-            options={environments}
+            choices={environments}
             value={environment}
             onChange={setEnvironment}
           />
@@ -175,204 +182,214 @@ export function KeysPage() {
         </>
       }
     >
-      <PageIntro
+      <PageHeader
         eyebrow={`${environment === "production" ? "Production" : "Sandbox"} · granted: railways, wildlife, immigration:eta.submit`}
         title="API keys and agents"
         description="Each agent gets its own identity. Keys can only use the access the government granted you."
         action={
-          <a href="#create" className={buttonVariants()}>
+          <a href="#create" className={buttonVariants({ size: "lg" })}>
             Create agent key
           </a>
         }
       />
 
       {created && (
-        <section aria-label="New key" className="flex flex-col gap-3 border-y py-4">
-          <Tag>New key created · copy the secret now, it will not be shown again</Tag>
-          <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-[13px] text-muted-foreground">Client ID</span>
-              <span className="font-mono text-sm text-foreground">{created.clientId}</span>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[13px] text-muted-foreground">Client secret</span>
-              <span className="font-mono text-sm break-all text-foreground">{created.secret}</span>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={copySecret}>
-                {copied ? "Copied" : "Copy secret"}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
-                Done
-              </Button>
-            </div>
-          </div>
-        </section>
+        <Alert>
+          <KeyRoundIcon aria-hidden="true" />
+          <AlertTitle>New key created · copy the secret now, it will not be shown again</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2 pt-2">
+            <span>Client ID: {created.clientId}</span>
+            <InputGroup className="max-w-xl">
+              <InputGroupInput readOnly value={created.secret} aria-label="Client secret" />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton onClick={copySecret}>
+                  <CopyIcon aria-hidden="true" />
+                  {copied ? "Copied" : "Copy"}
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+          </AlertDescription>
+          <AlertAction>
+            <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
+              Done
+            </Button>
+          </AlertAction>
+        </Alert>
       )}
 
-      <section aria-label="Agent keys" className="flex flex-col gap-2.5">
-        <Eyebrow>Agent keys</Eyebrow>
-        <Table className="min-w-[820px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Client ID</TableHead>
-              <TableHead>Access</TableHead>
-              <TableHead>Expires</TableHead>
-              <TableHead>Last used</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {keys.map((key) => (
-              <TableRow key={key.clientId}>
-                <TableCell className="text-foreground">{key.name}</TableCell>
-                <TableCell className="font-mono">{key.clientId}</TableCell>
-                <TableCell className="font-mono">{key.access}</TableCell>
-                <TableCell>{key.expires}</TableCell>
-                <TableCell>{key.lastUsed}</TableCell>
-                <TableCell>
-                  {key.revoked ? (
-                    <span className="text-destructive">Revoked</span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Button variant="link" onClick={() => rotate(key.clientId)}>
-                        Rotate
-                      </Button>
-                      ·
-                      <Button
-                        variant="link"
-                        className="text-destructive"
-                        onClick={() => revoke(key.clientId)}
-                      >
-                        Revoke
-                      </Button>
-                    </span>
-                  )}
-                </TableCell>
+      <Card>
+        <CardHeader>
+          <CardTitle>Agent keys</CardTitle>
+          <CardDescription>
+            Keys get short-lived tokens from the government identity server. Booking still needs
+            each guest's consent.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table className="min-w-190">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Client ID</TableHead>
+                <TableHead>Access</TableHead>
+                <TableHead>Expires</TableHead>
+                <TableHead>Last used</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Note>
-          Keys get short-lived tokens from the government identity server. Booking still needs each
-          guest's consent.
-        </Note>
-      </section>
-
-      <div className="grid gap-10 lg:grid-cols-2">
-        <section id="create" aria-label="Create agent key">
-          <form onSubmit={createKey} className="flex flex-col gap-4">
-            <Eyebrow>Create agent key</Eyebrow>
-            <Field
-              id="key-name"
-              label="Name"
-              placeholder="e.g. Booking agent"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <fieldset className="flex flex-col gap-1">
-              <legend className="pb-1.5 text-[13px] text-muted-foreground">
-                Access (only what you were granted)
-              </legend>
-              {grantedScopes.map((scope) => (
-                <label
-                  key={scope}
-                  className="flex min-h-11 items-center gap-3 font-mono text-[13px] text-foreground"
-                >
-                  <Checkbox
-                    checked={scopes.includes(scope)}
-                    onCheckedChange={(checked) =>
-                      setScopes(
-                        checked ? [...scopes, scope] : scopes.filter((item) => item !== scope),
-                      )
-                    }
-                  />
-                  {scope}
-                </label>
+            </TableHeader>
+            <TableBody>
+              {keys.map((key) => (
+                <TableRow key={key.clientId}>
+                  <TableCell className="text-foreground">{key.name}</TableCell>
+                  <TableCell>{key.clientId}</TableCell>
+                  <TableCell>{key.access}</TableCell>
+                  <TableCell>{key.expires}</TableCell>
+                  <TableCell>{key.lastUsed}</TableCell>
+                  <TableCell className="text-right">
+                    {key.revoked ? (
+                      <Badge variant="destructive">Revoked</Badge>
+                    ) : (
+                      <span className="inline-flex gap-1">
+                        <Button variant="outline" size="sm" onClick={() => rotate(key.clientId)}>
+                          Rotate
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => revoke(key.clientId)}
+                        >
+                          Revoke
+                        </Button>
+                      </span>
+                    )}
+                  </TableCell>
+                </TableRow>
               ))}
-            </fieldset>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="key-expiry">Expires after</Label>
-                <Select items={expiryOptions} defaultValue="90">
-                  <SelectTrigger id="key-expiry" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {expiryOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Field
-                id="key-ips"
-                label="Allowed IP addresses (optional)"
-                placeholder="203.0.113.0/24"
-                className="font-mono"
-              />
-            </div>
-            <Button type="submit" className="self-start" disabled={scopes.length === 0}>
-              Create key
-            </Button>
-          </form>
-        </section>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-        <section aria-label="Webhooks and agent card" className="flex flex-col">
-          <SectionHeading>Updates from the government</SectionHeading>
-          {webhook.map((item) => (
-            <div key={item.label} className="flex flex-col gap-1 border-b py-3">
-              <span className="text-[13px] text-muted-foreground">{item.label}</span>
-              <span
-                className={
-                  item.mono ? "font-mono text-[13px] break-all text-foreground" : "text-foreground"
-                }
-              >
-                {item.value}
-              </span>
-            </div>
-          ))}
-          <div className="flex flex-col gap-1 border-b py-3">
-            <span className="text-[13px] text-muted-foreground">
-              Your agent card (for government questions)
-            </span>
-            <span className="font-mono text-[13px] break-all text-foreground">
-              https://concierge.cinnamon.demo/.well-known/agent-card.json
-            </span>
-            <span className="text-[13px] font-semibold text-primary">
-              Verified · answers proof of accommodation
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card id="create">
+          <CardHeader>
+            <CardTitle>Create agent key</CardTitle>
+            <CardDescription>The secret is shown once.</CardDescription>
+          </CardHeader>
+          <form onSubmit={createKey} className="contents">
+            <CardContent>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="key-name">Name</FieldLabel>
+                  <Input
+                    id="key-name"
+                    placeholder="e.g. Booking agent"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </Field>
+                <FieldSet>
+                  <FieldLegend variant="label">Access (only what you were granted)</FieldLegend>
+                  {grantedScopes.map((scope) => (
+                    <Field key={scope} orientation="horizontal">
+                      <Checkbox
+                        id={scope}
+                        checked={scopes.includes(scope)}
+                        onCheckedChange={(checked) =>
+                          setScopes(
+                            checked ? [...scopes, scope] : scopes.filter((item) => item !== scope),
+                          )
+                        }
+                      />
+                      <FieldLabel htmlFor={scope} className="font-normal">
+                        {scope}
+                      </FieldLabel>
+                    </Field>
+                  ))}
+                </FieldSet>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="key-expiry">Expires after</FieldLabel>
+                    <Select items={expiryOptions} defaultValue="90">
+                      <SelectTrigger id="key-expiry" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {expiryOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="key-ips">Allowed IP addresses (optional)</FieldLabel>
+                    <Input id="key-ips" placeholder="203.0.113.0/24" />
+                  </Field>
+                </div>
+              </FieldGroup>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" size="lg" disabled={scopes.length === 0}>
+                Create key
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Updates from the government</CardTitle>
+            <CardDescription>Task updates · service closures · booking changes</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <KeyValueList
+              items={[
+                {
+                  label: "Webhook URL",
+                  value: "https://concierge.cinnamon.demo/webhooks/ceylongate",
+                  mono: true,
+                },
+                {
+                  label: "Your agent card",
+                  value: "https://concierge.cinnamon.demo/.well-known/agent-card.json",
+                  mono: true,
+                },
+                {
+                  label: "Check our signature with",
+                  value: "https://gate.gov.lk.demo/.well-known/jwks.json",
+                  mono: true,
+                },
+              ]}
+            />
+            <Badge variant="secondary">Agent card verified · answers proof of accommodation</Badge>
+          </CardContent>
+          <CardFooter className="justify-between gap-3">
             <span>
               {testSent
                 ? "Test event delivered · 21 of 21 succeeded"
                 : "Last 20 deliveries: 20 succeeded"}
             </span>
-            <Button variant="outline" size="sm" onClick={() => setTestSent(true)}>
+            <Button variant="outline" onClick={() => setTestSent(true)}>
               Send test event
             </Button>
-          </div>
-        </section>
+          </CardFooter>
+        </Card>
       </div>
 
-      <section aria-label="Key activity" className="flex flex-col">
-        <SectionHeading>Key activity</SectionHeading>
-        {activity.map((entry) => (
-          <div
-            key={`${entry.time}-${entry.event}`}
-            className="flex flex-wrap gap-x-6 gap-y-1 border-b py-3"
-          >
-            <span className="min-w-28 font-mono text-[13px] text-muted-foreground">
-              {entry.time}
-            </span>
-            <span>{entry.event}</span>
-          </div>
-        ))}
-      </section>
+      <SectionCard title="Key activity">
+        <ItemGroup className="gap-2">
+          {activity.map((entry) => (
+            <Item key={`${entry.time}-${entry.event}`} variant="muted" size="sm">
+              <ItemContent>
+                <ItemTitle>{entry.event}</ItemTitle>
+                <ItemDescription>{entry.time}</ItemDescription>
+              </ItemContent>
+            </Item>
+          ))}
+        </ItemGroup>
+      </SectionCard>
     </PartnerPortal>
   );
 }

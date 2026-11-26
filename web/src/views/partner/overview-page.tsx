@@ -1,6 +1,24 @@
 import { Persona } from "@/components/portal-layout";
+import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { Eyebrow, Note, PageIntro, Row, SectionHeading, Tag } from "@/components/typography";
+import { PageHeader } from "@/components/typography";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 import {
   Table,
   TableBody,
@@ -40,54 +58,29 @@ const tasks = [
     id: "case_0412",
     summary: "ETA · 3 travellers · 2 approved, 1 with an immigration officer",
     state: "Working",
-    tone: "primary" as const,
+    variant: "default" as const,
     next: "Decision due by 16:12",
   },
   {
     id: "case_0407",
     summary: "ETA · 2 travellers · government asked for the return date",
     state: "Input required",
-    tone: "problem" as const,
+    variant: "destructive" as const,
     next: "Waiting for your guest",
   },
   {
     id: "case_0398",
     summary: "ETA · 4 travellers · all approved · signed outcome sent",
     state: "Completed",
-    tone: "neutral" as const,
+    variant: "outline" as const,
     next: "Billed LKR 50",
-  },
-];
-
-const billing = [
-  { item: "Railways bookings · 121 × 50", amount: "LKR 6,050" },
-  { item: "Safari permits · 65 × 50", amount: "LKR 3,250" },
-  { item: "ETA completions · 64 × 50", amount: "LKR 3,200" },
-  { item: "Searches and status · 2,460 × 1", amount: "LKR 2,460" },
-];
-
-const connection = [
-  { label: "MCP endpoint", value: "https://gate.gov.lk.demo/mcp", mono: true },
-  {
-    label: "Government agent card (A2A)",
-    value: "https://gate.gov.lk.demo/.well-known/agent-card.json",
-    mono: true,
-  },
-  {
-    label: "Your webhook for updates",
-    value: "https://concierge.cinnamon.demo/webhooks/ceylongate",
-    mono: true,
-  },
-  {
-    label: "Sign-in for your agent",
-    value: "Agent identity issued by the government identity server (client credentials)",
   },
 ];
 
 export function PartnerOverviewPage() {
   return (
     <PartnerPortal actions={<Persona role="Active partner" name="Cinnamon Life · Colombo" />}>
-      <PageIntro
+      <PageHeader
         eyebrow="December 2026 · so far"
         title="Your guests used four government services"
         description="Everything your agent did through CeylonGate, what it cost, and what is still with the government."
@@ -102,83 +95,102 @@ export function PartnerOverviewPage() {
         ]}
       />
 
-      <section id="services" aria-label="Services" className="flex flex-col gap-2.5">
-        <Eyebrow>Services you can use</Eyebrow>
-        <Table className="min-w-[720px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Service</TableHead>
-              <TableHead>How your agent uses it</TableHead>
-              <TableHead>Needs guest consent</TableHead>
-              <TableHead>Fee</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {services.map((service) => (
-              <TableRow key={service.name}>
-                <TableCell className="text-foreground">{service.name}</TableCell>
-                <TableCell>
-                  <span className="font-mono text-primary">{service.exposure}</span> ·{" "}
-                  {service.usage}
-                </TableCell>
-                <TableCell>{service.consent}</TableCell>
-                <TableCell>{service.fee}</TableCell>
+      <Card id="services">
+        <CardHeader>
+          <CardTitle>Services you can use</CardTitle>
+          <CardDescription>
+            Part of every train and park is kept for citizens and cannot be booked by partners.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table className="min-w-160">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Service</TableHead>
+                <TableHead>How your agent uses it</TableHead>
+                <TableHead>Needs guest consent</TableHead>
+                <TableHead>Fee</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Note>
-          Part of every train and park is kept for citizens and cannot be booked by partners.
-        </Note>
-      </section>
+            </TableHeader>
+            <TableBody>
+              {services.map((service) => (
+                <TableRow key={service.name}>
+                  <TableCell className="text-foreground">{service.name}</TableCell>
+                  <TableCell>
+                    <Badge variant={service.exposure === "MCP" ? "secondary" : "outline"}>
+                      {service.exposure}
+                    </Badge>{" "}
+                    {service.usage}
+                  </TableCell>
+                  <TableCell>{service.consent}</TableCell>
+                  <TableCell>{service.fee}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-      <section id="tasks" aria-label="Delegated tasks" className="flex flex-col">
-        <SectionHeading>Delegated tasks</SectionHeading>
-        {tasks.map((task) => (
-          <div
-            key={task.id}
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b py-3.5"
-          >
-            <span className="font-mono text-[13px] text-foreground">{task.id}</span>
-            <span className="min-w-[240px] flex-1">{task.summary}</span>
-            <Tag tone={task.tone} className="self-center">
-              {task.state}
-            </Tag>
-            <span className="min-w-[160px] text-[13px] text-muted-foreground">{task.next}</span>
-          </div>
-        ))}
-      </section>
-
-      <div className="grid gap-10 lg:grid-cols-2">
-        <section id="billing" aria-label="Billing" className="flex flex-col">
-          <SectionHeading>Billing · December so far</SectionHeading>
-          {billing.map((line) => (
-            <Row key={line.item}>
-              <span>{line.item}</span>
-              <span className="text-foreground">{line.amount}</span>
-            </Row>
+      <SectionCard title="Delegated tasks">
+        <ItemGroup className="gap-2">
+          {tasks.map((task) => (
+            <Item key={task.id} variant="outline" size="sm">
+              <ItemContent className="min-w-55">
+                <ItemTitle>{task.id}</ItemTitle>
+                <ItemDescription>{task.summary}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground">{task.next}</span>
+                <Badge variant={task.variant}>{task.state}</Badge>
+              </ItemActions>
+            </Item>
           ))}
-          <Row className="items-baseline border-b-0">
+        </ItemGroup>
+      </SectionCard>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card id="billing">
+          <CardHeader>
+            <CardTitle>Billing</CardTitle>
+            <CardDescription>December so far</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <KeyValueList
+              items={[
+                { label: "Railways bookings · 121 × 50", value: "LKR 6,050" },
+                { label: "Safari permits · 65 × 50", value: "LKR 3,250" },
+                { label: "ETA completions · 64 × 50", value: "LKR 3,200" },
+                { label: "Searches and status · 2,460 × 1", value: "LKR 2,460" },
+              ]}
+            />
+          </CardContent>
+          <CardFooter className="justify-between border-t">
             <span className="font-semibold text-foreground">Total</span>
-            <span className="font-heading text-2xl font-bold text-foreground">LKR 14,960</span>
-          </Row>
-        </section>
+            <span className="text-lg font-bold text-foreground">LKR 14,960</span>
+          </CardFooter>
+        </Card>
 
-        <section id="connect" aria-label="Connect your agent" className="flex flex-col">
-          <SectionHeading>Connect your agent</SectionHeading>
-          {connection.map((item) => (
-            <div key={item.label} className="flex flex-col gap-1 border-b py-3">
-              <span className="text-[13px] text-muted-foreground">{item.label}</span>
-              <span
-                className={
-                  item.mono ? "font-mono text-[13px] break-all text-foreground" : "text-foreground"
-                }
-              >
-                {item.value}
-              </span>
-            </div>
-          ))}
-        </section>
+        <SectionCard title="Connect your agent">
+          <KeyValueList
+            items={[
+              { label: "MCP endpoint", value: "https://gate.gov.lk.demo/mcp", mono: true },
+              {
+                label: "Government agent card (A2A)",
+                value: "https://gate.gov.lk.demo/.well-known/agent-card.json",
+                mono: true,
+              },
+              {
+                label: "Your webhook for updates",
+                value: "https://concierge.cinnamon.demo/webhooks/ceylongate",
+                mono: true,
+              },
+              {
+                label: "Sign-in for your agent",
+                value: "Client credentials from the government identity server",
+              },
+            ]}
+          />
+        </SectionCard>
       </div>
     </PartnerPortal>
   );

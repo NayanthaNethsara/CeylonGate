@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource/poppins/600.css";
+@import "@fontsource/poppins/700.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/noto-sans-sinhala";
+@import "@fontsource-variable/noto-sans-tamil";
+
+@theme inline {
+  --font-sans:
+    "Inter Variable", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable", system-ui,
+    sans-serif;
+  --font-heading: "Poppins", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-body: var(--body);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-identity: var(--identity);
+  --color-identity-accent: var(--identity-accent);
+  --color-chart-partner: var(--chart-partner);
+  --color-chart-citizen: var(--chart-citizen);
+
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+}
+
+:root {
+  --radius: 0;
+
+  --background: #fbfcfb;
+  --foreground: #141f19;
+  --body: #3d5248;
+  --card: #fbfcfb;
+  --card-foreground: #141f19;
+  --popover: #fbfcfb;
+  --popover-foreground: #141f19;
+  --primary: #2a6b4f;
+  --primary-foreground: #fbfcfb;
+  --primary-hover: #1f5139;
+  --secondary: #eef3f0;
+  --secondary-foreground: #141f19;
+  --muted: #eef3f0;
+  --muted-foreground: #5a7266;
+  --accent: #eef3f0;
+  --accent-foreground: #141f19;
+  --destructive: #a35824;
+  --border: rgb(20 31 25 / 0.08);
+  --border-strong: rgb(20 31 25 / 0.16);
+  --input: #3d5248;
+  --ring: #2a6b4f;
+  --identity: #7b1a2e;
+  --identity-accent: #c8931e;
+  --chart-partner: #3d5248;
+  --chart-citizen: #8fb7a3;
+
+  color-scheme: light;
+  accent-color: var(--primary);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  body {
+    @apply bg-background text-body;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply text-foreground;
+  }
+  a {
+    @apply text-primary hover:text-primary-hover;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

@@ -1,9 +1,10 @@
-.PHONY: sync db-up db-down seed dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint clean docker-up docker-down
+.PHONY: sync db-up db-down seed dev-gateway dev-agents-gov dev-agent-b2b dev-ceylongate dev-cinnamon dev-web health test format lint clean docker-up docker-down
 
 sync:
 	uv sync --all-packages
 	pnpm --dir apps/ceylongate install
 	pnpm --dir apps/cinnamon-concierge install
+	pnpm --dir web install
 
 db-up:
 	docker compose up -d postgres-gov postgres-b2b
@@ -29,6 +30,9 @@ dev-ceylongate:
 dev-cinnamon:
 	pnpm --dir apps/cinnamon-concierge dev
 
+dev-web:
+	pnpm --dir web dev
+
 health:
 	@curl -sf http://localhost:8000/health && echo ""
 	@curl -sf http://localhost:8001/health && echo ""
@@ -44,6 +48,7 @@ format:
 	uv run ruff format packages services tests
 	pnpm --dir apps/ceylongate format
 	pnpm --dir apps/cinnamon-concierge format
+	pnpm --dir web format
 
 lint:
 	uv run ruff check packages services tests

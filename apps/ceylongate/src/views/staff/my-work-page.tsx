@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard, type KeyValue } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { PageHeader, StepIndex, padIndex } from "@/components/typography";
+import { PageHeader, StepIndex } from "@/components/typography";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Item,
@@ -16,6 +16,7 @@ import {
 import { parkBlockRows } from "@/lib/park-status";
 import { useYalaBlocks } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
+import { padIndex } from "@/lib/format";
 
 const demoParkStatus: KeyValue[] = [
   { label: "Block 1", value: "Closed until 6 Dec · flooding", tone: "problem" },

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { GovernmentLine } from "@/components/brand";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
-import { Eyebrow, Note, StepIndex, padIndex } from "@/components/typography";
+import { Eyebrow, Note, StepIndex } from "@/components/typography";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isWso2Configured, sanitizeReturnTo } from "@/lib/auth";
 import { NativeSignIn } from "@/views/login/native-sign-in";
+import { padIndex } from "@/lib/format";
 
 type Audience = "citizen" | "staff" | "partner";
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { Loader2Icon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -77,10 +77,12 @@ export function NativeSignIn({
     }
   }
 
+  const applyInitialStep = useEffectEvent(apply);
+
   useEffect(() => {
     let cancelled = false;
     startNativeLogin()
-      .then((result) => !cancelled && apply(result))
+      .then((result) => !cancelled && applyInitialStep(result))
       .catch((err: unknown) => {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Could not reach the identity server.");

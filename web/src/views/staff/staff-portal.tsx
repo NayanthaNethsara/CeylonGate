@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { GovernmentLine } from "@/components/brand";
+import { ChoiceToggle } from "@/components/choice-toggle";
 import { Persona, Portal, type PortalNav } from "@/components/portal-layout";
-import { Segmented } from "@/components/segmented";
+import { buttonVariants } from "@/components/ui/button";
 
 type StaffRole = "warden" | "immigration" | "supervisor";
 
@@ -34,12 +35,10 @@ const languages = [
 
 export function StaffPortal({
   role,
-  sidebar,
   footer,
   children,
 }: {
   role: StaffRole;
-  sidebar?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -53,20 +52,18 @@ export function StaffPortal({
         items: member.tools,
         note: "You see the tools your role allows. Roles are set by your department admin.",
       }}
-      sidebar={sidebar}
       footer={footer}
       subtitle={<GovernmentLine prefix="Officer workspace" />}
       actions={
         <>
-          <Segmented
+          <ChoiceToggle
             label="Interface language"
-            size="sm"
-            options={languages}
+            choices={languages}
             value={language}
             onChange={setLanguage}
           />
           <Persona role={member.role} name={member.name} />
-          <Link to="/login" className="text-sm">
+          <Link to="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             Sign out
           </Link>
         </>

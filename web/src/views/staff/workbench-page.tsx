@@ -1,6 +1,26 @@
 import { useState } from "react";
-import { Eyebrow, Note, Row, Tag } from "@/components/typography";
+import { KeyValueList, SectionCard } from "@/components/section-card";
+import { Note, StepIndex, padIndex } from "@/components/typography";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -15,14 +35,14 @@ type EtaCase = {
   flag: string;
   due: string;
   urgent?: boolean;
-  heading: string;
+  traveller: string;
   summary: string;
   timeline: { time: string; event: string }[];
   brief: string;
   rule: { code: string; text: string };
   checked: string;
-  recommendation: { decision: string; reason: string };
-  record: { label: string; value: string; mono?: boolean }[];
+  recommendation: { decision: Decision; label: string; reason: string };
+  record: { label: string; value: string }[];
   suggestedNote: string;
 };
 
@@ -33,7 +53,7 @@ const cases: EtaCase[] = [
     travellers: "1 of 3 travellers",
     flag: "Name differs from record",
     due: "due in 2 h 10 min",
-    heading: "Traveller 3 needs a decision",
+    traveller: "Traveller 3",
     summary:
       "Partner: Cinnamon Life Concierge · 3 travellers · arriving 3 Dec, leaving 10 Dec · tourism",
     timeline: [
@@ -51,13 +71,14 @@ const cases: EtaCase[] = [
     checked:
       "Passport record · visit history (1 visit, compliant) · watchlist (clear) · accommodation (confirmed by partner)",
     recommendation: {
-      decision: "Approve",
+      decision: "approve",
+      label: "Approve",
       reason: "Only rule R2 is triggered, and the evidence explains it. No other rule applies.",
     },
     record: [
       { label: "On application", value: "Lena Müller" },
       { label: "On 2024 record", value: "Lena Mueller" },
-      { label: "Passport", value: "C01X••••71 · DEU", mono: true },
+      { label: "Passport", value: "C01X••••71 · DEU" },
       { label: "Passport valid until", value: "Aug 2031" },
       { label: "First night", value: "Cinnamon Life, Colombo" },
     ],
@@ -69,7 +90,7 @@ const cases: EtaCase[] = [
     travellers: "1 of 2",
     flag: "Passport validity under 6 months",
     due: "due in 5 h",
-    heading: "Traveller 2 needs a decision",
+    traveller: "Traveller 2",
     summary: "Partner: Hill Country Tours (demo) · 2 travellers · arriving 8 Dec · tourism",
     timeline: [
       { time: "13:47", event: "Submitted by partner agent" },
@@ -78,18 +99,16 @@ const cases: EtaCase[] = [
     ],
     brief:
       "The passport expires on 2 May 2027, five months after arrival. The stay is 9 days, so the passport is valid for the whole visit. There is no earlier visit on record.",
-    rule: {
-      code: "R1_PASSPORT_VALIDITY",
-      text: "Passport valid under 6 months after arrival.",
-    },
+    rule: { code: "R1_PASSPORT_VALIDITY", text: "Passport valid under 6 months after arrival." },
     checked: "Passport record · visit history (none) · watchlist (clear)",
     recommendation: {
-      decision: "Approve",
+      decision: "approve",
+      label: "Approve",
       reason: "The passport covers the whole stay. Rule R1 is precautionary here.",
     },
     record: [
       { label: "On application", value: "Tom Becker" },
-      { label: "Passport", value: "GB55••••02 · GBR", mono: true },
+      { label: "Passport", value: "GB55••••02 · GBR" },
       { label: "Passport valid until", value: "May 2027" },
       { label: "Stay", value: "8 Dec – 17 Dec" },
     ],
@@ -102,7 +121,7 @@ const cases: EtaCase[] = [
     flag: "Stay over 30 days",
     due: "due in 40 min",
     urgent: true,
-    heading: "Traveller 1 needs a decision",
+    traveller: "Traveller 1",
     summary:
       "Partner: Coastal Stays (demo) · 1 traveller · arriving 4 Dec, leaving 20 Jan · tourism",
     timeline: [
@@ -115,12 +134,13 @@ const cases: EtaCase[] = [
     rule: { code: "R6_STAY_LENGTH", text: "Stay over 30 days." },
     checked: "Passport record · visit history (2 visits, compliant) · watchlist (clear)",
     recommendation: {
-      decision: "Ask for more information",
+      decision: "request_info",
+      label: "Ask for more information",
       reason: "Ask whether the traveller will apply for an extension before day 30.",
     },
     record: [
       { label: "On application", value: "Marie Dubois" },
-      { label: "Passport", value: "18FR••••44 · FRA", mono: true },
+      { label: "Passport", value: "18FR••••44 · FRA" },
       { label: "Stay", value: "4 Dec – 20 Jan (47 days)" },
     ],
     suggestedNote: "",
@@ -133,218 +153,210 @@ const decisions: { value: Decision; label: string }[] = [
   { value: "request_info", label: "Ask for more information" },
 ];
 
-function CaseQueue({
-  selectedId,
-  decided,
-  onSelect,
-}: {
-  selectedId: string;
-  decided: string[];
-  onSelect: (id: string) => void;
-}) {
-  const waiting = cases.filter((item) => !decided.includes(item.id));
-  return (
-    <nav
-      aria-label="Case queue"
-      className="flex shrink-0 flex-col border-b px-4 py-6 sm:px-8 lg:w-[340px] lg:border-r lg:border-b-0 lg:pr-6"
-    >
-      <div className="flex items-baseline justify-between border-b pb-3">
-        <Eyebrow>Waiting for you</Eyebrow>
-        <span className="font-heading text-[22px] font-bold text-foreground">{waiting.length}</span>
-      </div>
-      {cases.map((item) => {
-        const selected = item.id === selectedId;
-        const done = decided.includes(item.id);
-        return (
-          <button
-            key={item.id}
-            type="button"
-            aria-current={selected}
-            onClick={() => onSelect(item.id)}
-            className={cn(
-              "flex flex-col gap-1 border-b py-3.5 text-left hover:bg-muted/60",
-              selected ? "border-l-2 border-l-primary pl-3" : "pl-3.5",
-              done && "opacity-60",
-            )}
-          >
-            <span
-              className={cn("font-mono text-[13px]", selected ? "text-foreground" : "text-body")}
-            >
-              {item.id} · ETA
-            </span>
-            <span className={cn("text-sm", selected ? "text-foreground" : "text-body")}>
-              {item.partner} · {item.travellers}
-            </span>
-            <span
-              className={cn(
-                "text-[13px]",
-                item.urgent && !done ? "text-destructive" : "text-muted-foreground",
-              )}
-            >
-              {done ? "Decision recorded" : `${item.flag} · ${item.due}`}
-            </span>
-          </button>
-        );
-      })}
-      <Note className="pt-3">
-        Today 41 applications were approved automatically by policy. Only flagged ones come here.
-      </Note>
-    </nav>
-  );
-}
-
 export function WorkbenchPage() {
   const [selectedId, setSelectedId] = useState(cases[0].id);
-  const [decision, setDecision] = useState<Decision>("approve");
+  const [decision, setDecision] = useState<Decision>(cases[0].recommendation.decision);
   const [note, setNote] = useState(cases[0].suggestedNote);
   const [decided, setDecided] = useState<string[]>([]);
   const current = cases.find((item) => item.id === selectedId) ?? cases[0];
   const isDecided = decided.includes(current.id);
+  const waiting = cases.filter((item) => !decided.includes(item.id)).length;
   const steps = [...current.timeline, { time: "now", event: "Your decision" }];
 
-  function selectCase(id: string) {
-    const next = cases.find((item) => item.id === id) ?? cases[0];
-    setSelectedId(id);
-    setNote(next.suggestedNote);
-    setDecision(next.recommendation.decision === "Approve" ? "approve" : "request_info");
+  function selectCase(item: EtaCase) {
+    setSelectedId(item.id);
+    setNote(item.suggestedNote);
+    setDecision(item.recommendation.decision);
   }
 
   return (
-    <StaffPortal
-      role="immigration"
-      sidebar={<CaseQueue selectedId={selectedId} decided={decided} onSelect={selectCase} />}
-    >
-      <div className="flex flex-wrap justify-between gap-3 border-b pb-5">
-        <div className="flex flex-col gap-1.5">
-          <Eyebrow>Electronic Travel Authorisation · received through A2A</Eyebrow>
-          <h1 className="font-heading text-[26px] font-semibold tracking-tight sm:text-[30px]">
-            {current.heading}
-          </h1>
-          <p className="text-base">{current.summary}</p>
-        </div>
-        <a href={`#trace-${current.id}`} className="self-start font-mono text-sm">
-          Open trace ↗
-        </a>
-      </div>
+    <StaffPortal role="immigration">
+      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+        <Card size="sm" className="self-start">
+          <CardHeader>
+            <CardTitle>Waiting for you</CardTitle>
+            <CardAction>
+              <Badge>{waiting}</Badge>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <ItemGroup className="gap-2" aria-label="Case queue">
+              {cases.map((item) => {
+                const done = decided.includes(item.id);
+                return (
+                  <Item
+                    key={item.id}
+                    variant={item.id === selectedId ? "outline" : "muted"}
+                    size="sm"
+                    render={
+                      <button
+                        type="button"
+                        aria-current={item.id === selectedId}
+                        onClick={() => selectCase(item)}
+                      />
+                    }
+                    className={cn(
+                      "text-left",
+                      item.id === selectedId && "border-primary",
+                      done && "opacity-60",
+                    )}
+                  >
+                    <ItemContent>
+                      <ItemTitle>{item.id} · ETA</ItemTitle>
+                      <ItemDescription>
+                        {item.partner} · {item.travellers}
+                      </ItemDescription>
+                      <ItemDescription className={cn(item.urgent && !done && "text-destructive")}>
+                        {done ? "Decision recorded" : `${item.flag} · ${item.due}`}
+                      </ItemDescription>
+                    </ItemContent>
+                  </Item>
+                );
+              })}
+            </ItemGroup>
+          </CardContent>
+          <CardFooter>
+            <Note>
+              Today 41 applications were approved automatically by policy. Only flagged ones come
+              here.
+            </Note>
+          </CardFooter>
+        </Card>
 
-      <ol className="grid grid-cols-2 gap-y-4 sm:grid-cols-3 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
-        {steps.map((step, index) => {
-          const last = index === steps.length - 1;
-          return (
-            <li key={step.event} className="border-l px-4 first:border-l-0 first:pl-0">
-              <span
-                className={cn(
-                  "mb-1.5 block font-mono text-xs",
-                  last ? "text-muted-foreground" : "text-primary",
-                )}
-              >
-                {String(index + 1).padStart(2, "0")} · {step.time}
-              </span>
-              <span className={cn("text-sm text-foreground", last && "font-semibold")}>
-                {step.event}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardDescription>
+                Electronic Travel Authorisation · received through A2A
+              </CardDescription>
+              <CardTitle className="text-xl">{current.traveller} needs a decision</CardTitle>
+              <CardDescription>{current.summary}</CardDescription>
+              <CardAction>
+                <a href={`#trace-${current.id}`}>Open trace ↗</a>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+                {steps.map((step, index) => {
+                  const last = index === steps.length - 1;
+                  return (
+                    <li key={step.event} className="flex flex-col gap-1 border-t pt-2">
+                      <StepIndex className={cn(last && "text-muted-foreground")}>
+                        {padIndex(index)} · {step.time}
+                      </StepIndex>
+                      <span className={cn("text-foreground", last && "font-semibold")}>
+                        {step.event}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </CardContent>
+          </Card>
 
-      <div className="flex flex-wrap gap-10">
-        <section aria-label="AI brief" className="flex min-w-0 flex-[3_1_420px] flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Tag>AI brief · advice only</Tag>
-            <Note>Government model · confidence high</Note>
+          <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+            <Card>
+              <CardHeader>
+                <CardTitle>AI brief</CardTitle>
+                <CardDescription>Government model · confidence high</CardDescription>
+                <CardAction>
+                  <Badge variant="secondary">Advice only</Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <p className="text-sm leading-relaxed text-foreground">{current.brief}</p>
+                <ItemGroup className="gap-2">
+                  <Item variant="outline" size="sm">
+                    <ItemContent>
+                      <ItemTitle className="text-destructive">{current.rule.code}</ItemTitle>
+                      <ItemDescription>{current.rule.text}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+                  <Item variant="outline" size="sm">
+                    <ItemContent>
+                      <ItemTitle className="text-primary">Checked</ItemTitle>
+                      <ItemDescription>{current.checked}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+                </ItemGroup>
+              </CardContent>
+              <CardFooter className="flex-col items-start gap-1 border-t">
+                <CardDescription>Recommendation</CardDescription>
+                <span className="text-lg font-semibold text-primary">
+                  {current.recommendation.label}
+                </span>
+                <span>{current.recommendation.reason}</span>
+              </CardFooter>
+            </Card>
+
+            <SectionCard
+              title={`${current.traveller} · record`}
+              description="Inside government only"
+              className="self-start"
+            >
+              <KeyValueList items={current.record} />
+              <Note className="pt-2">The partner receives only the outcome and ETA number.</Note>
+            </SectionCard>
           </div>
-          <p className="text-[17px] leading-relaxed text-foreground">{current.brief}</p>
-          <div className="flex flex-col border-t">
-            <div className="flex flex-wrap gap-x-4 gap-y-1 border-b py-3">
-              <span className="min-w-[180px] font-mono text-[13px] text-destructive">
-                {current.rule.code}
-              </span>
-              <span className="text-[15px]">{current.rule.text}</span>
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 border-b py-3">
-              <span className="min-w-[180px] font-mono text-[13px] text-primary">Checked</span>
-              <span className="flex-1 text-[15px]">{current.checked}</span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Eyebrow>Recommendation</Eyebrow>
-            <span className="font-heading text-[22px] font-semibold text-primary">
-              {current.recommendation.decision}
-            </span>
-            <span className="text-sm">{current.recommendation.reason}</span>
-          </div>
-        </section>
 
-        <section aria-label="Traveller record" className="flex min-w-0 flex-[2_1_280px] flex-col">
-          <Eyebrow className="border-b pb-2.5">
-            {current.heading.split(" needs")[0]} · inside government only
-          </Eyebrow>
-          {current.record.map((field) => (
-            <Row key={field.label}>
-              <span>{field.label}</span>
-              <span className={cn("text-foreground", field.mono && "font-mono")}>
-                {field.value}
-              </span>
-            </Row>
-          ))}
-          <Note className="pt-2">The partner receives only the outcome and ETA number.</Note>
-        </section>
-      </div>
-
-      <section aria-label="Decision" className="flex flex-col gap-3.5 border-t pt-5">
-        <Eyebrow>Your decision</Eyebrow>
-        <RadioGroup
-          aria-label="Decision"
-          value={decision}
-          onValueChange={(value) => setDecision(value as Decision)}
-          className="flex w-auto flex-wrap gap-0"
-          disabled={isDecided}
-        >
-          {decisions.map((option) => {
-            const checked = option.value === decision;
-            return (
-              <label
-                key={option.value}
-                className={cn(
-                  "flex min-h-12 cursor-pointer items-center gap-2 border px-5 text-[15px] not-first:-ml-px",
-                  checked
-                    ? "relative z-10 border-foreground bg-foreground text-background"
-                    : "border-border-strong text-foreground hover:bg-muted",
-                )}
-              >
-                <RadioGroupItem value={option.value} className="data-checked:border-background" />
-                {option.label}
-              </label>
-            );
-          })}
-        </RadioGroup>
-        <label htmlFor="note" className="text-[13px] text-muted-foreground">
-          Note for the record (required if you disagree with the recommendation)
-        </label>
-        <Textarea
-          id="note"
-          rows={2}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          disabled={isDecided}
-          className="max-w-[760px] text-[15px]"
-        />
-        <div className="flex flex-wrap items-center gap-4">
-          {isDecided ? (
-            <p role="status" className="text-[15px] font-semibold text-primary">
-              Decision recorded and signed. {current.partner} has been notified.
-            </p>
-          ) : (
-            <>
-              <Button onClick={() => setDecided([...decided, current.id])}>Record decision</Button>
-              <Note className="text-[13px]">
+          <Card>
+            <CardHeader>
+              <CardTitle>Your decision</CardTitle>
+              <CardDescription>
                 Signed with your officer ID. The partner is notified at once.
-              </Note>
-            </>
-          )}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FieldGroup>
+                <FieldSet>
+                  <FieldLegend variant="label" className="sr-only">
+                    Decision
+                  </FieldLegend>
+                  <RadioGroup
+                    value={decision}
+                    onValueChange={(value) => setDecision(value as Decision)}
+                    disabled={isDecided}
+                    className="flex flex-wrap gap-4"
+                  >
+                    {decisions.map((option) => (
+                      <Field key={option.value} orientation="horizontal" className="w-auto">
+                        <RadioGroupItem value={option.value} id={`decision-${option.value}`} />
+                        <FieldLabel htmlFor={`decision-${option.value}`} className="font-normal">
+                          {option.label}
+                        </FieldLabel>
+                      </Field>
+                    ))}
+                  </RadioGroup>
+                </FieldSet>
+                <Field>
+                  <FieldLabel htmlFor="note">Note for the record</FieldLabel>
+                  <Textarea
+                    id="note"
+                    rows={2}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    disabled={isDecided}
+                  />
+                  <FieldDescription>
+                    Required if you disagree with the recommendation.
+                  </FieldDescription>
+                </Field>
+              </FieldGroup>
+            </CardContent>
+            <CardFooter>
+              {isDecided ? (
+                <p role="status" className="font-semibold text-primary">
+                  Decision recorded and signed. {current.partner} has been notified.
+                </p>
+              ) : (
+                <Button size="lg" onClick={() => setDecided([...decided, current.id])}>
+                  Record decision
+                </Button>
+              )}
+            </CardFooter>
+          </Card>
         </div>
-      </section>
+      </div>
     </StaffPortal>
   );
 }

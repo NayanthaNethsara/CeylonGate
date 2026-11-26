@@ -1,7 +1,17 @@
 import { Link } from "react-router";
+import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { Note, PageIntro, Row, SectionHeading, StepIndex } from "@/components/typography";
+import { PageHeader, StepIndex, padIndex } from "@/components/typography";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 const tasks = [
@@ -26,15 +36,10 @@ const tasks = [
   },
 ];
 
-const team = [
-  { name: "S. Fernando", duty: "Ranger · Block 5 gate" },
-  { name: "M. Nawaz", duty: "Permit counter" },
-];
-
 export function MyWorkPage() {
   return (
     <StaffPortal role="warden" footer="Prototype. Ministry systems are sandboxed. Demo data.">
-      <PageIntro
+      <PageHeader
         eyebrow="Department of Wildlife Conservation · Yala office · Wed 2 Dec"
         title="Good morning. Three things need you today."
       />
@@ -48,58 +53,53 @@ export function MyWorkPage() {
         ]}
       />
 
-      <section aria-label="Tasks" className="flex flex-col">
-        <SectionHeading>Waiting for you · oldest first</SectionHeading>
-        {tasks.map((task, index) => (
-          <div
-            key={task.title}
-            className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b py-4"
-          >
-            <StepIndex className="min-w-6">{String(index + 1).padStart(2, "0")}</StepIndex>
-            <div className="flex min-w-[240px] flex-1 flex-col gap-0.5">
-              <span className="text-base text-foreground">{task.title}</span>
-              <span className="text-[13px] text-muted-foreground">{task.detail}</span>
-            </div>
-            <span className="text-[13px] text-muted-foreground">{task.due}</span>
-            <Link to={task.to} className={buttonVariants({ variant: "ink", size: "sm" })}>
-              Open
-            </Link>
-          </div>
-        ))}
-      </section>
-
-      <div className="grid gap-10 md:grid-cols-2 xl:grid-cols-3">
-        <section aria-label="Park status" className="flex flex-col">
-          <SectionHeading>Park status now</SectionHeading>
-          <Row>
-            <span className="text-foreground">Block 1</span>
-            <span className="font-semibold text-destructive">Closed until 6 Dec · flooding</span>
-          </Row>
-          <Row>
-            <span className="text-foreground">Blocks 2–5</span>
-            <span className="font-semibold text-primary">Open</span>
-          </Row>
-        </section>
-
-        <section aria-label="Team on duty" className="flex flex-col">
-          <SectionHeading>Team on duty</SectionHeading>
-          {team.map((member) => (
-            <Row key={member.name}>
-              <span className="text-foreground">{member.name}</span>
-              <span>{member.duty}</span>
-            </Row>
+      <SectionCard title="Waiting for you" description="Oldest first">
+        <ItemGroup>
+          {tasks.map((task, index) => (
+            <Item key={task.title} variant="outline">
+              <ItemMedia>
+                <StepIndex>{padIndex(index)}</StepIndex>
+              </ItemMedia>
+              <ItemContent className="min-w-55">
+                <ItemTitle>{task.title}</ItemTitle>
+                <ItemDescription>{task.detail}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground">{task.due}</span>
+                <Link to={task.to} className={buttonVariants({ variant: "outline" })}>
+                  Open
+                </Link>
+              </ItemActions>
+            </Item>
           ))}
-        </section>
+        </ItemGroup>
+      </SectionCard>
 
-        <section aria-label="Notices" className="flex flex-col">
-          <SectionHeading>Notices from admin</SectionHeading>
-          <div className="flex flex-col gap-0.5 border-b py-3">
-            <span className="text-foreground">
-              Citizen quota for Yala proposed to rise from 30% to 35%
-            </span>
-            <Note className="text-[13px]">Waiting for second approval · from 1 Jan</Note>
-          </div>
-        </section>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <SectionCard title="Park status now">
+          <KeyValueList
+            items={[
+              { label: "Block 1", value: "Closed until 6 Dec · flooding", tone: "problem" },
+              { label: "Blocks 2–5", value: "Open", tone: "primary" },
+            ]}
+          />
+        </SectionCard>
+        <SectionCard title="Team on duty">
+          <KeyValueList
+            items={[
+              { label: "S. Fernando", value: "Ranger · Block 5 gate" },
+              { label: "M. Nawaz", value: "Permit counter" },
+            ]}
+          />
+        </SectionCard>
+        <SectionCard title="Notices from admin">
+          <Item variant="muted" size="sm">
+            <ItemContent>
+              <ItemTitle>Citizen quota for Yala proposed to rise from 30% to 35%</ItemTitle>
+              <ItemDescription>Waiting for second approval · from 1 Jan</ItemDescription>
+            </ItemContent>
+          </Item>
+        </SectionCard>
       </div>
     </StaffPortal>
   );

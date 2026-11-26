@@ -135,12 +135,14 @@ function MobileNav({ nav }: { nav: PortalNav }) {
 
 export function Portal({
   nav,
+  sidebar,
   subtitle,
   actions,
   footer,
   children,
 }: {
   nav: PortalNav;
+  sidebar?: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
@@ -155,10 +157,12 @@ export function Portal({
         </GovHeader>
       }
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1">
-        <aside className="hidden w-[248px] shrink-0 border-r py-6 pl-8 lg:block">
-          <SideNavLinks nav={nav} />
-        </aside>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
+        {sidebar ?? (
+          <aside className="hidden w-[248px] shrink-0 border-r py-6 pl-8 lg:block">
+            <SideNavLinks nav={nav} />
+          </aside>
+        )}
         <main className="flex min-w-0 flex-1 flex-col gap-9 px-4 pt-8 pb-12 sm:px-6 lg:px-10">
           {children}
         </main>

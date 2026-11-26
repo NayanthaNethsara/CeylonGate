@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export function Eyebrow({ className, children }: { className?: string; children: ReactNode }) {
@@ -14,39 +14,15 @@ export function Eyebrow({ className, children }: { className?: string; children:
   );
 }
 
-const tagTones = {
-  primary: "border-primary text-primary",
-  problem: "border-destructive text-destructive",
-  neutral: "border-muted-foreground text-muted-foreground",
-};
-
-export function Tag({
-  tone = "primary",
-  className,
-  children,
-}: {
-  tone?: keyof typeof tagTones;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <span
-      className={cn(
-        "self-start border-l-2 py-0.5 pl-2 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap uppercase",
-        tagTones[tone],
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
 export function StepIndex({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("font-mono text-[13px] text-primary", className)}>{children}</span>;
+  return <span className={cn("text-xs text-primary tabular-nums", className)}>{children}</span>;
 }
 
-export function PageIntro({
+export function Note({ className, ...props }: ComponentProps<"p">) {
+  return <p className={cn("text-xs text-muted-foreground", className)} {...props} />;
+}
+
+export function PageHeader({
   eyebrow,
   title,
   description,
@@ -58,37 +34,17 @@ export function PageIntro({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
+    <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex max-w-3xl flex-col gap-2">
         <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="font-heading text-[26px] leading-tight font-semibold tracking-tight sm:text-[32px]">
-          {title}
-        </h1>
-        {description && <p className="text-[17px] font-medium">{description}</p>}
+        <h1 className="text-xl leading-tight font-semibold tracking-tight sm:text-2xl">{title}</h1>
+        {description && <p className="text-sm">{description}</p>}
       </div>
       {action}
     </div>
   );
 }
 
-export function SectionHeading({
-  className,
-  children,
-}: {
-  className?: string;
-  children: ReactNode;
-}) {
-  return <Eyebrow className={cn("block border-b pb-2.5", className)}>{children}</Eyebrow>;
-}
-
-export function Row({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <div className={cn("flex flex-wrap justify-between gap-x-3 gap-y-1 border-b py-3", className)}>
-      {children}
-    </div>
-  );
-}
-
-export function Note({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("text-xs text-muted-foreground", className)}>{children}</span>;
+export function padIndex(index: number) {
+  return String(index + 1).padStart(2, "0");
 }

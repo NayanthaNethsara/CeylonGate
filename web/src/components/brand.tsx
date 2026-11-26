@@ -30,7 +30,7 @@ export function Brand({ name = "CeylonGate", to = "/" }: { name?: string; to?: s
   return (
     <Link to={to} className="flex items-center gap-2.5 text-foreground hover:text-foreground">
       <BrandMark />
-      <span className="font-heading text-[17px] font-semibold tracking-tight">{name}</span>
+      <span className="text-sm font-semibold tracking-tight">{name}</span>
     </Link>
   );
 }

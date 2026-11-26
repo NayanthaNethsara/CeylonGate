@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
+import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
-import { Segmented } from "@/components/segmented";
+import { buttonVariants } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
 const citizenNav = [
@@ -24,9 +26,8 @@ export function CitizenLayout({ footer, children }: { footer?: ReactNode; childr
       footer={footer}
       header={
         <GovHeader
-          className="py-3"
           subtitle={
-            <span lang="si" className="text-[13px] text-muted-foreground">
+            <span lang="si" className="text-xs text-muted-foreground">
               පුරවැසි සේවා සහායක
             </span>
           }
@@ -42,43 +43,38 @@ export function CitizenLayout({ footer, children }: { footer?: ReactNode; childr
                 to={item.to}
                 end
                 className={({ isActive }) =>
-                  cn(
-                    "flex min-h-11 shrink-0 items-center px-3.5",
-                    isActive
-                      ? "border-b-2 border-primary font-semibold text-foreground hover:text-foreground"
-                      : "text-body hover:text-foreground",
-                  )
+                  cn(buttonVariants({ variant: isActive ? "secondary" : "ghost" }), "shrink-0")
                 }
               >
                 {item.label}
               </NavLink>
             ))}
-            <a href="#help" className="flex min-h-11 shrink-0 items-center px-3.5 text-body">
+            <a href="#help" className={cn(buttonVariants({ variant: "ghost" }), "shrink-0")}>
               උදව්
             </a>
           </nav>
-          <Segmented label="Language" options={languages} value={language} onChange={setLanguage} />
-          <button
-            type="button"
+          <ChoiceToggle
+            label="Language"
+            choices={languages}
+            value={language}
+            onChange={setLanguage}
+          />
+          <Toggle
+            variant="outline"
+            size="sm"
             aria-label="Larger text"
-            aria-pressed={largeText}
-            onClick={() => setLargeText(!largeText)}
-            className={cn(
-              "min-h-10 min-w-11 border text-base",
-              largeText
-                ? "border-foreground bg-foreground text-background"
-                : "border-border-strong text-foreground hover:bg-muted",
-            )}
+            pressed={largeText}
+            onPressedChange={setLargeText}
           >
             A+
-          </button>
-          <span className="hidden text-sm text-foreground sm:inline">
+          </Toggle>
+          <span className="hidden text-xs text-foreground sm:inline">
             Nimal Perera · NIC ••••342V
           </span>
         </GovHeader>
       }
     >
-      <div lang="si" className={cn("flex flex-1 flex-col", largeText && "[zoom:1.15]")}>
+      <div lang="si" className={cn("flex flex-1 flex-col", largeText && "[zoom:1.2]")}>
         {children}
       </div>
     </PortalShell>

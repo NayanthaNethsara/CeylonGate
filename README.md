@@ -11,8 +11,8 @@ CeylonGate bridges siloed public services and private partner AI assistants behi
 | `services/gov-mcp-gateway` | `8000` | Sovereign Gov | FastMCP `/mcp/public` and `/mcp/internal`, JWT/scope auth, anti-scalping limiter, LKR metering, PDPA audit API |
 | `services/agents-gov` | `8001` | Sovereign Gov | Officer Publisher agent, Free Multilingual Citizen agent, and Sovereign Immigration A2A agent (`/a2a/immigration`) |
 | `services/agent-b2b` | `8002` | External B2B | Cinnamon Life Concierge ADK agent (`McpToolset` to `/mcp/public/` + `RemoteA2aAgent` to `agents-gov`) |
-| `apps/ceylongate` | `3000` | Sovereign Gov UI | Next.js portal with Officer Command, Citizen Assistant (mic + doc upload), and Oversight Dashboard |
-| `apps/cinnamon-concierge` | `3001` | External B2B UI | Next.js hotel concierge chat with native `<dialog>` scoped consent modal |
+| `apps/ceylongate` | `3000` | Sovereign Gov UI | Vite + shadcn app for citizens, officers, administration, partner portal and consent, with WSO2 app-native sign-in |
+| `apps/cinnamon-concierge` | `3001` | External B2B UI | Vite + shadcn hotel concierge chat with a scoped consent dialog and WSO2-hosted sign-in |
 | `postgres-gov` / `postgres-b2b` | `5432` / `5433` | Isolated DBs | Separate PostgreSQL 16 databases for sovereign ministry/audit state and B2B agent sessions |
 
 ## Quickstart (Local Development)

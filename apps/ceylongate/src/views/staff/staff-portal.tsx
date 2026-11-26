@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
 import { GovernmentLine } from "@/components/brand";
 import { ChoiceToggle } from "@/components/choice-toggle";
+import { SignOutButton } from "@/components/sign-out-button";
 import { Persona, Portal, type PortalNav } from "@/components/portal-layout";
-import { buttonVariants } from "@/components/ui/button";
 
 type StaffRole = "warden" | "immigration" | "supervisor";
 
@@ -63,9 +62,7 @@ export function StaffPortal({
             onChange={setLanguage}
           />
           <Persona role={member.role} name={member.name} />
-          <Link to="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Sign out
-          </Link>
+          <SignOutButton />
         </>
       }
     >

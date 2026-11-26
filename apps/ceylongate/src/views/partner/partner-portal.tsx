@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { SignOutButton } from "@/components/sign-out-button";
 import { Portal } from "@/components/portal-layout";
-import { buttonVariants } from "@/components/ui/button";
 
 const partnerNav = {
   label: "Your account",
@@ -33,9 +32,7 @@ export function PartnerPortal({
       actions={
         <>
           {actions}
-          <Link to="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Sign out
-          </Link>
+          <SignOutButton />
         </>
       }
     >

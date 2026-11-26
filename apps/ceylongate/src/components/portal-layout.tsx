@@ -19,6 +19,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useStoredAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 export type NavItem = { label: string; to: string };
@@ -93,6 +94,7 @@ export function GovHeader({
 }
 
 export function Persona({ role, name }: { role?: string; name: string }) {
+  const auth = useStoredAuth();
   return (
     <>
       {role && (
@@ -100,7 +102,7 @@ export function Persona({ role, name }: { role?: string; name: string }) {
           {role}
         </Badge>
       )}
-      <span className="text-xs text-foreground">{name}</span>
+      <span className="text-xs text-foreground">{auth?.displayName ?? name}</span>
     </>
   );
 }

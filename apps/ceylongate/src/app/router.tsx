@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { RequireAuth } from "@/components/require-auth";
 
 export const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/login" replace /> },
@@ -7,63 +8,86 @@ export const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import("@/views/login/login-page")).LoginPage }),
   },
   {
-    path: "/citizen",
+    path: "/api/auth/callback",
     lazy: async () => ({
-      Component: (await import("@/views/citizen/assistant-page")).AssistantPage,
+      Component: (await import("@/views/auth/callback-page")).AuthCallbackPage,
     }),
-  },
-  {
-    path: "/citizen/bookings",
-    lazy: async () => ({ Component: (await import("@/views/citizen/bookings-page")).BookingsPage }),
-  },
-  {
-    path: "/staff",
-    lazy: async () => ({ Component: (await import("@/views/staff/my-work-page")).MyWorkPage }),
-  },
-  {
-    path: "/staff/command",
-    lazy: async () => ({
-      Component: (await import("@/views/staff/command-box-page")).CommandBoxPage,
-    }),
-  },
-  {
-    path: "/staff/workbench",
-    lazy: async () => ({ Component: (await import("@/views/staff/workbench-page")).WorkbenchPage }),
-  },
-  {
-    path: "/staff/capacity",
-    lazy: async () => ({ Component: (await import("@/views/staff/capacity-page")).CapacityPage }),
-  },
-  { path: "/admin", element: <Navigate to="/admin/partners" replace /> },
-  {
-    path: "/admin/partners",
-    lazy: async () => ({ Component: (await import("@/views/admin/partners-page")).PartnersPage }),
-  },
-  {
-    path: "/admin/staff",
-    lazy: async () => ({ Component: (await import("@/views/admin/staff-page")).StaffPage }),
-  },
-  {
-    path: "/admin/policies",
-    lazy: async () => ({ Component: (await import("@/views/admin/policies-page")).PoliciesPage }),
-  },
-  {
-    path: "/admin/oversight",
-    lazy: async () => ({ Component: (await import("@/views/admin/oversight-page")).OversightPage }),
-  },
-  {
-    path: "/partner",
-    lazy: async () => ({
-      Component: (await import("@/views/partner/overview-page")).PartnerOverviewPage,
-    }),
-  },
-  {
-    path: "/partner/keys",
-    lazy: async () => ({ Component: (await import("@/views/partner/keys-page")).KeysPage }),
   },
   {
     path: "/consent/:requestId",
     lazy: async () => ({ Component: (await import("@/views/consent/consent-page")).ConsentPage }),
+  },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        path: "/citizen",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/assistant-page")).AssistantPage,
+        }),
+      },
+      {
+        path: "/citizen/bookings",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/bookings-page")).BookingsPage,
+        }),
+      },
+      {
+        path: "/staff",
+        lazy: async () => ({ Component: (await import("@/views/staff/my-work-page")).MyWorkPage }),
+      },
+      {
+        path: "/staff/command",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/command-box-page")).CommandBoxPage,
+        }),
+      },
+      {
+        path: "/staff/workbench",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/workbench-page")).WorkbenchPage,
+        }),
+      },
+      {
+        path: "/staff/capacity",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/capacity-page")).CapacityPage,
+        }),
+      },
+      { path: "/admin", element: <Navigate to="/admin/partners" replace /> },
+      {
+        path: "/admin/partners",
+        lazy: async () => ({
+          Component: (await import("@/views/admin/partners-page")).PartnersPage,
+        }),
+      },
+      {
+        path: "/admin/staff",
+        lazy: async () => ({ Component: (await import("@/views/admin/staff-page")).StaffPage }),
+      },
+      {
+        path: "/admin/policies",
+        lazy: async () => ({
+          Component: (await import("@/views/admin/policies-page")).PoliciesPage,
+        }),
+      },
+      {
+        path: "/admin/oversight",
+        lazy: async () => ({
+          Component: (await import("@/views/admin/oversight-page")).OversightPage,
+        }),
+      },
+      {
+        path: "/partner",
+        lazy: async () => ({
+          Component: (await import("@/views/partner/overview-page")).PartnerOverviewPage,
+        }),
+      },
+      {
+        path: "/partner/keys",
+        lazy: async () => ({ Component: (await import("@/views/partner/keys-page")).KeysPage }),
+      },
+    ],
   },
   { path: "*", element: <Navigate to="/login" replace /> },
 ]);

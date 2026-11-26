@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { GovernmentLine } from "@/components/brand";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
@@ -16,6 +16,8 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isWso2Configured, sanitizeReturnTo } from "@/lib/auth";
+import { NativeSignIn } from "@/views/login/native-sign-in";
 
 type Audience = "citizen" | "staff" | "partner";
 
@@ -105,11 +107,14 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [audienceValue, setAudienceValue] = useState<Audience>("staff");
   const [language, setLanguage] = useState("en");
+  const [searchParams] = useSearchParams();
   const audience = audiences.find((item) => item.value === audienceValue) ?? audiences[1];
+  const destination = sanitizeReturnTo(searchParams.get("returnTo"), audience.destination);
+  const identityServer = isWso2Configured();
 
-  function signIn(event: FormEvent) {
+  function signInDemo(event: FormEvent) {
     event.preventDefault();
-    navigate(audience.destination);
+    navigate(destination);
   }
 
   return (
@@ -182,31 +187,38 @@ export function LoginPage() {
               </TabsList>
             </Tabs>
 
-            <form onSubmit={signIn}>
-              <FieldGroup>
-                {audience.fields.map((field) => (
-                  <Field key={`${audience.value}-${field.id}`}>
-                    <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
-                    <Input
-                      id={field.id}
-                      type={field.type ?? "text"}
-                      inputMode={field.numeric ? "numeric" : undefined}
-                      defaultValue={field.defaultValue}
-                      className={field.numeric ? "tracking-widest" : undefined}
-                    />
+            {identityServer ? (
+              <NativeSignIn destination={destination} onSignedIn={() => navigate(destination)} />
+            ) : (
+              <form onSubmit={signInDemo}>
+                <FieldGroup>
+                  {audience.fields.map((field) => (
+                    <Field key={`${audience.value}-${field.id}`}>
+                      <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
+                      <Input
+                        id={field.id}
+                        type={field.type ?? "text"}
+                        inputMode={field.numeric ? "numeric" : undefined}
+                        defaultValue={field.defaultValue}
+                        className={field.numeric ? "tracking-widest" : undefined}
+                      />
+                    </Field>
+                  ))}
+                  <Field>
+                    <Button type="submit" size="lg">
+                      Sign in
+                    </Button>
+                    <FieldDescription className="flex flex-wrap justify-between gap-2">
+                      <a href="#forgot">Forgot password</a>
+                      <span>{audience.hint}</span>
+                    </FieldDescription>
+                    <FieldDescription>
+                      Demo mode: the identity server is not configured, so any values sign you in.
+                    </FieldDescription>
                   </Field>
-                ))}
-                <Field>
-                  <Button type="submit" size="lg">
-                    Sign in
-                  </Button>
-                  <FieldDescription className="flex flex-wrap justify-between gap-2">
-                    <a href="#forgot">Forgot password</a>
-                    <span>{audience.hint}</span>
-                  </FieldDescription>
-                </Field>
-              </FieldGroup>
-            </form>
+                </FieldGroup>
+              </form>
+            )}
           </CardContent>
           <CardFooter className="flex-col items-start gap-2 border-t">
             <Eyebrow>Other ways in</Eyebrow>

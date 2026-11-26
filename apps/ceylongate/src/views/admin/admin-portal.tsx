@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import { GovernmentLine } from "@/components/brand";
+import { SignOutButton } from "@/components/sign-out-button";
 import { Persona, Portal } from "@/components/portal-layout";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 
 const adminNav = {
   label: "Administration",
@@ -42,9 +41,7 @@ export function AdminPortal({
             </Badge>
           )}
           <Persona role={role} name={name} />
-          <Link to="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Sign out
-          </Link>
+          <SignOutButton />
         </>
       }
     >

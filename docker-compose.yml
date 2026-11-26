@@ -134,12 +134,6 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      NEXT_PUBLIC_GOV_MCP_GATEWAY_URL: ${NEXT_PUBLIC_GOV_MCP_GATEWAY_URL:-http://localhost:8000}
-      NEXT_PUBLIC_AGENTS_GOV_URL: ${NEXT_PUBLIC_AGENTS_GOV_URL:-http://localhost:8001}
     networks:
       - gov-net
 

@@ -1,9 +1,17 @@
 import { useState } from "react";
-import { Field } from "@/components/field";
-import { Eyebrow, Note, PageIntro } from "@/components/typography";
+import { PageHeader } from "@/components/typography";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -22,11 +30,28 @@ import {
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
-const departments = [
+type Option = { value: string; label: string };
+
+const departments: Option[] = [
   { value: "all", label: "All departments" },
   { value: "wildlife", label: "Wildlife Conservation" },
   { value: "immigration", label: "Immigration and Emigration" },
   { value: "railways", label: "Sri Lanka Railways" },
+];
+
+const offices: Option[] = [
+  { value: "immigration-kandy", label: "Immigration · Kandy" },
+  { value: "immigration-battaramulla", label: "Immigration · Battaramulla" },
+  { value: "wildlife-yala", label: "Wildlife · Yala" },
+  { value: "railways-kandy", label: "Railways · Kandy" },
+];
+
+const roles: Option[] = [
+  { value: "immigration-officer", label: "Immigration officer" },
+  { value: "wildlife-warden", label: "Wildlife warden" },
+  { value: "railways-supervisor", label: "Railways supervisor" },
+  { value: "dept-admin", label: "Department admin" },
+  { value: "auditor", label: "Auditor" },
 ];
 
 const staffMembers = [
@@ -100,17 +125,26 @@ function SelectField({
   id,
   label,
   items,
+  value,
   defaultValue,
+  onChange,
 }: {
   id: string;
   label: string;
-  items: { value: string; label: string }[];
-  defaultValue: string;
+  items: Option[];
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select items={items} defaultValue={defaultValue}>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select
+        items={items}
+        value={value}
+        defaultValue={defaultValue}
+        onValueChange={(next) => next && onChange?.(next)}
+      >
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
@@ -122,7 +156,7 @@ function SelectField({
           ))}
         </SelectContent>
       </Select>
-    </div>
+    </Field>
   );
 }
 
@@ -139,169 +173,160 @@ export function StaffPage() {
 
   return (
     <AdminPortal>
-      <PageIntro
+      <PageHeader
         eyebrow="Staff accounts · 3 departments"
         title="Who can do what"
         description="Each officer gets one role. The role decides which tools they see and what they can approve."
         action={
-          <a href="#add" className={buttonVariants()}>
+          <a href="#add" className={buttonVariants({ size: "lg" })}>
             Add staff member
           </a>
         }
       />
 
-      <section aria-label="Staff" className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-4">
-          <div className="flex w-full max-w-xs flex-col gap-1.5">
-            <Label htmlFor="staff-search">Search</Label>
-            <Input
-              id="staff-search"
-              type="search"
-              placeholder="Name or email"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <div className="flex w-full max-w-xs flex-col gap-1.5">
-            <Label htmlFor="staff-department">Department</Label>
-            <Select
+      <Card>
+        <CardHeader>
+          <CardTitle>Staff</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
+            <Field>
+              <FieldLabel htmlFor="staff-search">Search</FieldLabel>
+              <Input
+                id="staff-search"
+                type="search"
+                placeholder="Name or email"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </Field>
+            <SelectField
+              id="staff-department"
+              label="Department"
               items={departments}
               value={department}
-              onValueChange={(value) => setDepartment(value ?? "all")}
-            >
-              <SelectTrigger id="staff-department" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {departments.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={setDepartment}
+            />
           </div>
-        </div>
-        <Table className="min-w-[760px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Department · office</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Two-step sign-in</TableHead>
-              <TableHead>Last active</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visible.map((member) => (
-              <TableRow key={member.name}>
-                <TableCell className="text-foreground">{member.name}</TableCell>
-                <TableCell>{member.office}</TableCell>
-                <TableCell>{member.role}</TableCell>
-                <TableCell className={member.mfa ? "text-primary" : "text-destructive"}>
-                  {member.mfa ? "On" : "Not set up"}
-                </TableCell>
-                <TableCell>{member.lastActive}</TableCell>
-                <TableCell>
-                  <a href="#add">{member.mfa ? "Active · edit" : "Pending · resend"}</a>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
-
-      <div className="flex flex-wrap gap-10">
-        <section
-          aria-label="Roles and permissions"
-          className="flex min-w-0 flex-[3_1_520px] flex-col gap-2.5"
-        >
-          <Eyebrow>Roles and what they allow</Eyebrow>
-          <Table className="min-w-[640px]">
+          <Table className="min-w-180">
             <TableHeader>
               <TableRow>
-                <TableHead>Permission</TableHead>
-                {roleColumns.map((role) => (
-                  <TableHead key={role}>{role}</TableHead>
-                ))}
+                <TableHead>Name</TableHead>
+                <TableHead>Department · office</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Two-step sign-in</TableHead>
+                <TableHead>Last active</TableHead>
+                <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {permissions.map((permission) => (
-                <TableRow key={permission.name}>
-                  <TableCell className="text-foreground">{permission.name}</TableCell>
-                  {permission.grants.map((grant, index) => (
-                    <TableCell
-                      key={roleColumns[index]}
-                      className={cn(
-                        grant && !scopedGrants.includes(grant) && "font-semibold text-primary",
-                        !grant && "text-muted-foreground",
-                      )}
-                    >
-                      {grant ?? "—"}
-                    </TableCell>
-                  ))}
+              {visible.map((member) => (
+                <TableRow key={member.name}>
+                  <TableCell className="text-foreground">{member.name}</TableCell>
+                  <TableCell>{member.office}</TableCell>
+                  <TableCell>{member.role}</TableCell>
+                  <TableCell className={member.mfa ? "text-primary" : "text-destructive"}>
+                    {member.mfa ? "On" : "Not set up"}
+                  </TableCell>
+                  <TableCell>{member.lastActive}</TableCell>
+                  <TableCell>
+                    <a href="#add">{member.mfa ? "Active · edit" : "Pending · resend"}</a>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <Note>
-            No one can approve their own policy change. Auditors can read everything but change
-            nothing.
-          </Note>
-        </section>
+        </CardContent>
+      </Card>
 
-        <section
-          id="add"
-          aria-label="Add staff member"
-          className="flex min-w-0 flex-[2_1_300px] flex-col gap-4"
-        >
-          <Eyebrow>Add staff member</Eyebrow>
-          <Field id="new-name" label="Full name" defaultValue="P. Kumar" />
-          <Field
-            id="new-email"
-            label="Official email"
-            type="email"
-            defaultValue="p.kumar@immigration.gov.lk"
-          />
-          <SelectField
-            id="new-office"
-            label="Department and office"
-            defaultValue="immigration-kandy"
-            items={[
-              { value: "immigration-kandy", label: "Immigration · Kandy" },
-              { value: "immigration-battaramulla", label: "Immigration · Battaramulla" },
-              { value: "wildlife-yala", label: "Wildlife · Yala" },
-              { value: "railways-kandy", label: "Railways · Kandy" },
-            ]}
-          />
-          <SelectField
-            id="new-role"
-            label="Role"
-            defaultValue="immigration-officer"
-            items={[
-              { value: "immigration-officer", label: "Immigration officer" },
-              { value: "wildlife-warden", label: "Wildlife warden" },
-              { value: "railways-supervisor", label: "Railways supervisor" },
-              { value: "dept-admin", label: "Department admin" },
-              { value: "auditor", label: "Auditor" },
-            ]}
-          />
-          {invited ? (
-            <p role="status" className="text-[15px] font-semibold text-primary">
-              Invitation sent. The account stays pending until two-step sign-in is set up.
-            </p>
-          ) : (
-            <Button className="self-start" onClick={() => setInvited(true)}>
-              Send invitation
-            </Button>
-          )}
-          <Note>
-            The account is created in the government identity server. Two-step sign-in is required
-            before first use.
-          </Note>
-        </section>
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Roles and what they allow</CardTitle>
+            <CardDescription>
+              No one can approve their own policy change. Auditors can read everything but change
+              nothing.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table className="min-w-160">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Permission</TableHead>
+                  {roleColumns.map((role) => (
+                    <TableHead key={role}>{role}</TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {permissions.map((permission) => (
+                  <TableRow key={permission.name}>
+                    <TableCell className="text-foreground">{permission.name}</TableCell>
+                    {permission.grants.map((grant, index) => (
+                      <TableCell
+                        key={roleColumns[index]}
+                        className={cn(
+                          grant && !scopedGrants.includes(grant) && "font-semibold text-primary",
+                          !grant && "text-muted-foreground",
+                        )}
+                      >
+                        {grant ?? "—"}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+
+        <Card id="add" className="self-start">
+          <CardHeader>
+            <CardTitle>Add staff member</CardTitle>
+            <CardDescription>
+              Created in the government identity server. Two-step sign-in is required before first
+              use.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="new-name">Full name</FieldLabel>
+                <Input id="new-name" defaultValue="P. Kumar" />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="new-email">Official email</FieldLabel>
+                <Input id="new-email" type="email" defaultValue="p.kumar@immigration.gov.lk" />
+                <FieldDescription>Must be a gov.lk address.</FieldDescription>
+              </Field>
+              <SelectField
+                id="new-office"
+                label="Department and office"
+                items={offices}
+                defaultValue="immigration-kandy"
+              />
+              <SelectField
+                id="new-role"
+                label="Role"
+                items={roles}
+                defaultValue="immigration-officer"
+              />
+            </FieldGroup>
+          </CardContent>
+          <CardFooter>
+            {invited ? (
+              <Alert>
+                <AlertDescription>
+                  Invitation sent. The account stays pending until two-step sign-in is set up.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <Button size="lg" onClick={() => setInvited(true)}>
+                Send invitation
+              </Button>
+            )}
+          </CardFooter>
+        </Card>
       </div>
     </AdminPortal>
   );

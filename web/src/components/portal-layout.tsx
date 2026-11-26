@@ -1,10 +1,24 @@
-import { useState, type ReactNode } from "react";
-import { NavLink } from "react-router";
-import { MenuIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { NavLink, useLocation } from "react-router";
 import { Brand, IdentityStrip } from "@/components/brand";
-import { Eyebrow, Tag } from "@/components/typography";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 export type NavItem = { label: string; to: string };
@@ -16,6 +30,14 @@ export type PortalNav = {
 };
 
 export const SANDBOX_NOTICE = "Prototype. Ministry systems are sandboxed.";
+
+function SiteFooter({ children }: { children: ReactNode }) {
+  return (
+    <footer className="flex flex-wrap justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-6">
+      {children}
+    </footer>
+  );
+}
 
 export function PortalShell({
   header,
@@ -31,40 +53,38 @@ export function PortalShell({
       <IdentityStrip />
       {header}
       {children}
-      <footer className="flex flex-wrap justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-8">
-        {footer}
-      </footer>
+      <SiteFooter>{footer}</SiteFooter>
     </div>
   );
 }
 
 export function GovHeader({
   subtitle,
-  leading,
   children,
   className,
 }: {
   subtitle?: ReactNode;
-  leading?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
   return (
     <header
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3.5 sm:px-8",
+        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 sm:px-6",
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        {leading}
         <Brand />
         {subtitle && (
-          <span className="hidden border-l border-border-strong pl-2.5 md:inline">{subtitle}</span>
+          <>
+            <Separator orientation="vertical" className="hidden h-4 md:block" />
+            <span className="hidden md:inline">{subtitle}</span>
+          </>
         )}
       </div>
       {children && (
-        <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-2">
+        <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
           {children}
         </div>
       )}
@@ -75,98 +95,88 @@ export function GovHeader({
 export function Persona({ role, name }: { role?: string; name: string }) {
   return (
     <>
-      {role && <Tag className="hidden sm:inline">{role}</Tag>}
-      <span className="text-sm text-foreground">{name}</span>
+      {role && (
+        <Badge variant="secondary" className="hidden sm:inline-flex">
+          {role}
+        </Badge>
+      )}
+      <span className="text-xs text-foreground">{name}</span>
     </>
   );
 }
 
-function SideNavLinks({ nav, onNavigate }: { nav: PortalNav; onNavigate?: () => void }) {
-  return (
-    <nav aria-label={nav.label} className="flex flex-col gap-0.5">
-      <Eyebrow className="pb-2.5">{nav.label}</Eyebrow>
-      {nav.items.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              "flex min-h-11 items-center",
-              isActive
-                ? "border-l-2 border-primary pl-3 font-semibold text-foreground hover:text-foreground"
-                : "pl-3.5 text-body hover:text-foreground",
-            )
-          }
-        >
-          {item.label}
-        </NavLink>
-      ))}
-      {nav.note && (
-        <span className="pt-4 pr-3.5 text-xs leading-normal text-muted-foreground">{nav.note}</span>
-      )}
-    </nav>
-  );
-}
+function PortalSidebar({ nav }: { nav: PortalNav }) {
+  const { pathname } = useLocation();
+  const { setOpenMobile } = useSidebar();
 
-function MobileNav({ nav }: { nav: PortalNav }) {
-  const [open, setOpen] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger
-        render={
-          <Button variant="outline" size="icon" aria-label="Open menu" className="lg:hidden" />
-        }
-      >
-        <MenuIcon />
-      </SheetTrigger>
-      <SheetContent side="left" className="gap-6 p-6">
-        <SheetHeader className="p-0">
-          <SheetTitle>
-            <Brand />
-          </SheetTitle>
-        </SheetHeader>
-        <SideNavLinks nav={nav} onNavigate={() => setOpen(false)} />
-      </SheetContent>
-    </Sheet>
+    <Sidebar>
+      <IdentityStrip />
+      <SidebarHeader className="px-4 py-3">
+        <Brand />
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{nav.label}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {nav.items.map((item) => (
+                <SidebarMenuItem key={item.to}>
+                  <SidebarMenuButton
+                    isActive={pathname === item.to}
+                    render={<NavLink to={item.to} end onClick={() => setOpenMobile(false)} />}
+                  >
+                    <span>{item.label}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      {nav.note && (
+        <SidebarFooter>
+          <p className="px-2 text-xs leading-normal text-muted-foreground">{nav.note}</p>
+        </SidebarFooter>
+      )}
+    </Sidebar>
   );
 }
 
 export function Portal({
   nav,
-  sidebar,
   subtitle,
   actions,
-  footer,
+  footer = SANDBOX_NOTICE,
   children,
 }: {
   nav: PortalNav;
-  sidebar?: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <PortalShell
-      footer={footer}
-      header={
-        <GovHeader subtitle={subtitle} leading={<MobileNav nav={nav} />}>
-          {actions}
-        </GovHeader>
-      }
-    >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
-        {sidebar ?? (
-          <aside className="hidden w-[248px] shrink-0 border-r py-6 pl-8 lg:block">
-            <SideNavLinks nav={nav} />
-          </aside>
-        )}
-        <main className="flex min-w-0 flex-1 flex-col gap-9 px-4 pt-8 pb-12 sm:px-6 lg:px-10">
+    <SidebarProvider>
+      <PortalSidebar nav={nav} />
+      <SidebarInset>
+        <IdentityStrip />
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
+          <SidebarTrigger />
+          <Separator orientation="vertical" className="h-4" />
+          <span className="md:hidden">
+            <Brand />
+          </span>
+          {subtitle && <span className="hidden min-w-0 md:inline">{subtitle}</span>}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+            {actions}
+          </div>
+        </header>
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
           {children}
-        </main>
-      </div>
-    </PortalShell>
+        </div>
+        <SiteFooter>{footer}</SiteFooter>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

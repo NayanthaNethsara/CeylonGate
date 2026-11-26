@@ -1,3 +1,4 @@
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 export type Stat = {
@@ -14,35 +15,27 @@ const valueTones = {
 
 export function StatRow({ stats }: { stats: Stat[] }) {
   return (
-    <dl
+    <div
       className={cn(
-        "grid grid-cols-2 gap-y-6",
+        "grid grid-cols-2 gap-3",
         stats.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
       )}
     >
-      {stats.map((stat, index) => (
-        <div
-          key={stat.label}
-          className={cn(
-            "flex flex-col-reverse justify-end gap-1 px-4 lg:px-6",
-            index % 2 === 1 && "border-l",
-            index > 0 && "lg:border-l",
-            index === 0 && "pl-0 lg:pl-0",
-            index > 0 && index % 2 === 0 && "pl-0 lg:pl-6",
-          )}
-        >
-          <dt className="text-sm">{stat.label}</dt>
-          <dd
-            className={cn(
-              "font-heading text-[32px] leading-none font-bold tracking-tight sm:text-[42px]",
-              stats.length === 5 && "lg:text-[34px]",
-              valueTones[stat.tone ?? "default"],
-            )}
-          >
-            {stat.value}
-          </dd>
-        </div>
+      {stats.map((stat) => (
+        <Card key={stat.label} size="sm">
+          <CardHeader>
+            <CardDescription>{stat.label}</CardDescription>
+            <CardTitle
+              className={cn(
+                "text-2xl font-bold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl",
+                valueTones[stat.tone ?? "default"],
+              )}
+            >
+              {stat.value}
+            </CardTitle>
+          </CardHeader>
+        </Card>
       ))}
-    </dl>
+    </div>
   );
 }

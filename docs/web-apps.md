@@ -14,12 +14,13 @@ CeylonGate splits the UI into two standalone Next.js applications (both supporti
 | Area | Choice |
 |---|---|
 | Stack | React 19, Vite, TypeScript, Tailwind CSS v4, React Router (lazy routes) |
-| Components | shadcn/ui on Base UI (`web/src/components/ui`), restyled to the design tokens: radius 0, no shadows, 44 px targets |
-| Tokens | `web/src/index.css`: porcelain background, sage `primary`, amber `destructive` (problems only), maroon and gold `identity` strip |
-| Fonts | Self-hosted through Fontsource: Poppins, Inter, JetBrains Mono, Noto Sans Sinhala, Noto Sans Tamil |
+| Components | Stock shadcn/ui `base-lyra` style on Base UI (`web/src/components/ui`). Keep these files as the CLI generates them; pages compose Sidebar, Card, Item, Field, Tabs, ToggleGroup, Table, Alert, Badge and Chart (Recharts) |
+| Tokens | `web/src/index.css`: radius 0, porcelain background, sage `primary`, amber `destructive` (problems only), maroon and gold `identity` strip, `chart-*` and `sidebar-*` colours |
+| Fonts | Lyra's JetBrains Mono for body and headings, with Noto Sans Sinhala and Noto Sans Tamil as fallbacks, all self-hosted through Fontsource |
 
 ```bash
 make dev-web   # http://localhost:5173
+pnpm --dir web dlx shadcn@latest add <component>   # add more components
 ```
 
 | Route | Screen |

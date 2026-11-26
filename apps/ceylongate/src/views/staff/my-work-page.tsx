@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { KeyValueList, SectionCard } from "@/components/section-card";
+import { DataSourceBadge } from "@/components/data-source-badge";
+import { KeyValueList, SectionCard, type KeyValue } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { PageHeader, StepIndex, padIndex } from "@/components/typography";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,7 +13,14 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { parkBlockRows } from "@/lib/park-status";
+import { useYalaBlocks } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
+
+const demoParkStatus: KeyValue[] = [
+  { label: "Block 1", value: "Closed until 6 Dec · flooding", tone: "problem" },
+  { label: "Blocks 2–5", value: "Open", tone: "primary" },
+];
 
 const tasks = [
   {
@@ -37,6 +45,8 @@ const tasks = [
 ];
 
 export function MyWorkPage() {
+  const blocks = useYalaBlocks();
+
   return (
     <StaffPortal role="warden" footer="Prototype. Ministry systems are sandboxed. Demo data.">
       <PageHeader
@@ -76,13 +86,11 @@ export function MyWorkPage() {
       </SectionCard>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <SectionCard title="Park status now">
-          <KeyValueList
-            items={[
-              { label: "Block 1", value: "Closed until 6 Dec · flooding", tone: "problem" },
-              { label: "Blocks 2–5", value: "Open", tone: "primary" },
-            ]}
-          />
+        <SectionCard
+          title="Park status now"
+          action={<DataSourceBadge live={Boolean(blocks.data)} />}
+        >
+          <KeyValueList items={blocks.data ? parkBlockRows(blocks.data) : demoParkStatus} />
         </SectionCard>
         <SectionCard title="Team on duty">
           <KeyValueList

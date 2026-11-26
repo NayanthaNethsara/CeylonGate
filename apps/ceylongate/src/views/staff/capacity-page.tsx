@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from "recharts";
+import { DataSourceBadge } from "@/components/data-source-badge";
 import { SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
@@ -20,6 +21,15 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useTrains } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 const SUGGESTION_THRESHOLD = 85;
@@ -37,6 +47,7 @@ type Outcome = "pending" | "approved" | "declined";
 
 export function CapacityPage() {
   const [outcome, setOutcome] = useState<Outcome>("pending");
+  const trains = useTrains();
 
   return (
     <StaffPortal role="supervisor">
@@ -87,6 +98,51 @@ export function CapacityPage() {
             </Bar>
           </BarChart>
         </ChartContainer>
+      </SectionCard>
+
+      <SectionCard
+        title="Live seat availability"
+        description="From Sri Lanka Railways through the gateway"
+        action={<DataSourceBadge live={Boolean(trains.data)} />}
+      >
+        {trains.data ? (
+          <Table className="min-w-150">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Train</TableHead>
+                <TableHead>Route</TableHead>
+                <TableHead>Departs</TableHead>
+                <TableHead>Arrives</TableHead>
+                <TableHead className="text-right">Seats free</TableHead>
+                <TableHead className="text-right">Fare</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {trains.data.map((train) => (
+                <TableRow key={train.train_code}>
+                  <TableCell className="text-foreground">
+                    {train.train_code} · {train.train_name}
+                  </TableCell>
+                  <TableCell>
+                    {train.origin} → {train.destination}
+                  </TableCell>
+                  <TableCell>{train.departure_time}</TableCell>
+                  <TableCell>{train.arrival_time}</TableCell>
+                  <TableCell className="text-right">{train.available_seats}</TableCell>
+                  <TableCell className="text-right">
+                    LKR {train.fare_lkr.toLocaleString()}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <Note>
+            {trains.isPending
+              ? "Loading live seats…"
+              : "The gateway is not reachable. Start it with make dev-gateway to see live seats."}
+          </Note>
+        )}
       </SectionCard>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">

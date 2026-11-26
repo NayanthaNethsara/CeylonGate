@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Loader2Icon } from "lucide-react";
 import { ChoiceToggle } from "@/components/choice-toggle";
+import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,6 +19,8 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
+import { parkBlockRows } from "@/lib/park-status";
+import { useAccessToken, usePublishOfficerUpdate, useYalaBlocks } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 type Stage = "draft" | "interpreted" | "published";
@@ -40,13 +44,21 @@ export function CommandBoxPage() {
   );
   const [history, setHistory] = useState(initialHistory);
   const blockOneClosed = stage === "published";
+  const token = useAccessToken();
+  const blocks = useYalaBlocks();
+  const publishUpdate = usePublishOfficerUpdate();
+
+  function recordPublished(summary: string) {
+    setStage("published");
+    setHistory([{ text: summary, by: "You · just now" }, ...history]);
+  }
 
   function publish() {
-    setStage("published");
-    setHistory([
-      { text: "Block 1 closed 4–6 Dec · flooding", by: "K. Perera · just now" },
-      ...history,
-    ]);
+    if (!token) {
+      recordPublished("Block 1 closed 4–6 Dec · flooding");
+      return;
+    }
+    publishUpdate.mutate(text, { onSuccess: () => recordPublished(text) });
   }
 
   return (
@@ -150,18 +162,34 @@ export function CommandBoxPage() {
               </CardContent>
               <CardFooter className="gap-2">
                 {stage === "interpreted" ? (
-                  <>
-                    <Button size="lg" onClick={publish}>
-                      Confirm and publish
-                    </Button>
-                    <Button size="lg" variant="outline" onClick={() => setStage("draft")}>
-                      Cancel
-                    </Button>
-                  </>
+                  <div className="flex flex-col gap-3">
+                    {publishUpdate.error && (
+                      <Alert variant="destructive">
+                        <AlertTitle>Not published</AlertTitle>
+                        <AlertDescription>{publishUpdate.error.message}</AlertDescription>
+                      </Alert>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="lg" onClick={publish} disabled={publishUpdate.isPending}>
+                        {publishUpdate.isPending && (
+                          <Loader2Icon className="animate-spin" aria-hidden="true" />
+                        )}
+                        Confirm and publish
+                      </Button>
+                      <Button size="lg" variant="outline" onClick={() => setStage("draft")}>
+                        Cancel
+                      </Button>
+                      {!token && <Note>Demo mode: sign in to publish to the live gateway.</Note>}
+                    </div>
+                  </div>
                 ) : (
-                  <p role="status" className="font-semibold text-primary">
-                    Published. Block 1 is closed for every partner and the citizen assistant.
-                  </p>
+                  <Alert role="status">
+                    <AlertTitle className="text-primary">Published</AlertTitle>
+                    <AlertDescription>
+                      {publishUpdate.data?.reply ??
+                        "Block 1 is closed for every partner and the citizen assistant."}
+                    </AlertDescription>
+                  </Alert>
                 )}
               </CardFooter>
             </Card>
@@ -172,16 +200,21 @@ export function CommandBoxPage() {
           <SectionCard
             title="Live park status · Yala"
             description="Read by every partner and the citizen assistant"
+            action={<DataSourceBadge live={Boolean(blocks.data)} />}
           >
             <KeyValueList
-              items={[1, 2, 3, 4, 5].map((block) => {
-                const closed = block === 1 && blockOneClosed;
-                return {
-                  label: `Block ${block}`,
-                  value: closed ? "Closed 4–6 Dec" : "Open",
-                  tone: closed ? "problem" : "primary",
-                };
-              })}
+              items={
+                blocks.data
+                  ? parkBlockRows(blocks.data)
+                  : [1, 2, 3, 4, 5].map((block) => {
+                      const closed = block === 1 && blockOneClosed;
+                      return {
+                        label: `Block ${block}`,
+                        value: closed ? "Closed 4–6 Dec" : "Open",
+                        tone: closed ? ("problem" as const) : ("primary" as const),
+                      };
+                    })
+              }
             />
           </SectionCard>
 

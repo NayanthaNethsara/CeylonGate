@@ -54,7 +54,7 @@ cp .env.example .env
 Set the production URLs, secrets, and WSO2 values in `.env`:
 
 ```env
-# Public browser-reachable URLs (baked into Next.js images during build)
+# Public browser-reachable URLs (baked into the web app images during build)
 NEXT_PUBLIC_GOV_MCP_GATEWAY_URL=https://gw.example.com
 NEXT_PUBLIC_AGENTS_GOV_URL=https://gov-agents.example.com
 NEXT_PUBLIC_AGENT_B2B_URL=https://b2b-agent.example.com

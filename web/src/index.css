@@ -1,9 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource/poppins/600.css";
-@import "@fontsource/poppins/700.css";
-@import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/noto-sans-sinhala";
 @import "@fontsource-variable/noto-sans-tamil";
@@ -11,11 +8,11 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans:
-    "Inter Variable", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable", system-ui,
-    sans-serif;
-  --font-heading: "Poppins", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable", sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-mono:
+    "JetBrains Mono Variable", "Noto Sans Sinhala Variable", "Noto Sans Tamil Variable",
+    ui-monospace, monospace;
+  --font-sans: var(--font-mono);
+  --font-heading: var(--font-mono);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -26,7 +23,6 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-primary-hover: var(--primary-hover);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -35,21 +31,31 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-identity: var(--identity);
   --color-identity-accent: var(--identity-accent);
-  --color-chart-partner: var(--chart-partner);
-  --color-chart-citizen: var(--chart-citizen);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: var(--radius);
-  --radius-md: var(--radius);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
-  --radius-3xl: var(--radius);
-  --radius-4xl: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
@@ -64,7 +70,6 @@
   --popover-foreground: #141f19;
   --primary: #2a6b4f;
   --primary-foreground: #fbfcfb;
-  --primary-hover: #1f5139;
   --secondary: #eef3f0;
   --secondary-foreground: #141f19;
   --muted: #eef3f0;
@@ -72,14 +77,26 @@
   --accent: #eef3f0;
   --accent-foreground: #141f19;
   --destructive: #a35824;
-  --border: rgb(20 31 25 / 0.08);
-  --border-strong: rgb(20 31 25 / 0.16);
-  --input: #3d5248;
+  --border: rgb(20 31 25 / 0.12);
+  --input: rgb(20 31 25 / 0.24);
   --ring: #2a6b4f;
   --identity: #7b1a2e;
   --identity-accent: #c8931e;
-  --chart-partner: #3d5248;
-  --chart-citizen: #8fb7a3;
+
+  --chart-1: #3d5248;
+  --chart-2: #8fb7a3;
+  --chart-3: #2a6b4f;
+  --chart-4: #c8931e;
+  --chart-5: #a35824;
+
+  --sidebar: #f5f8f6;
+  --sidebar-foreground: #3d5248;
+  --sidebar-primary: #2a6b4f;
+  --sidebar-primary-foreground: #fbfcfb;
+  --sidebar-accent: #e6eee9;
+  --sidebar-accent-foreground: #141f19;
+  --sidebar-border: rgb(20 31 25 / 0.12);
+  --sidebar-ring: #2a6b4f;
 
   color-scheme: light;
   accent-color: var(--primary);
@@ -90,7 +107,7 @@
     @apply border-border outline-ring/50;
   }
   html {
-    @apply font-sans antialiased;
+    @apply font-mono antialiased;
   }
   body {
     @apply bg-background text-body;
@@ -98,10 +115,10 @@
   h1,
   h2,
   h3 {
-    @apply text-foreground;
+    @apply font-heading text-foreground;
   }
-  a {
-    @apply text-primary hover:text-primary-hover;
+  a:not([class]) {
+    @apply text-primary underline-offset-4 hover:underline;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {

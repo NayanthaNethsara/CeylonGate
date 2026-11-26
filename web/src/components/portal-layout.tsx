@@ -64,7 +64,9 @@ export function GovHeader({
         )}
       </div>
       {children && (
-        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>
+        <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-2">
+          {children}
+        </div>
       )}
     </header>
   );

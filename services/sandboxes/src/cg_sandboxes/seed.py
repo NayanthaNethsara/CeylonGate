@@ -1,0 +1,168 @@
+from datetime import date, time, timedelta
+
+from cg_common.config import get_settings
+from cg_common.quota import citizen_quota
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_sandboxes.models import (
+    Base,
+    Block,
+    Citizen,
+    Park,
+    Run,
+    Slot,
+    Train,
+    Traveller,
+    VisitHistory,
+    WatchlistEntry,
+)
+
+SEED_DAYS = 21
+CLASS_CAPACITY = {"first": 60, "second": 120, "observation": 40}
+SLOT_CAPACITY = 20
+BACKGROUND_LOAD = 0.8
+
+TRAINS = [
+    ("1005", "Podi Menike", "Kandy", "Ella", time(8, 45), time(15, 10)),
+    ("1015", "Udarata Menike", "Kandy", "Ella", time(11, 10), time(17, 35)),
+    ("1045", "Ella Odyssey", "Kandy", "Ella", time(6, 10), time(12, 20)),
+    ("1047", "Denuwara Menike", "Kandy", "Ella", time(13, 30), time(19, 55)),
+    ("1001", "Intercity Express", "Colombo Fort", "Kandy", time(7, 0), time(9, 30)),
+]
+
+TRAVELLERS = [
+    ("C01X338815", "DEU", "Anna Müller", date(1984, 4, 2), date(2032, 1, 14)),
+    ("C01X561203", "DEU", "Jonas Müller", date(2016, 9, 21), date(2029, 6, 30)),
+    ("C01X449271", "DEU", "Lena Müller", date(1986, 7, 9), date(2031, 8, 3)),
+    ("GB55710902", "GBR", "Tom Becker", date(1979, 2, 17), date(2027, 5, 2)),
+    ("18FR226544", "FRA", "Marie Dubois", date(1990, 11, 5), date(2033, 3, 22)),
+    ("N88213409", "NLD", "Sven de Vries", date(1988, 1, 30), date(2031, 10, 1)),
+    ("YA4419023", "AUS", "Grace Liu", date(1993, 5, 14), date(2030, 12, 9)),
+    ("K72290341", "JPN", "Haruto Sato", date(1975, 8, 8), date(2034, 2, 18)),
+    ("P5520187", "IND", "Priya Nair", date(1995, 3, 3), date(2033, 7, 27)),
+    ("E99183006", "ESP", "Lucia Romero", date(1982, 12, 12), date(2032, 5, 5)),
+    ("X4410922", "USA", "Daniel Brooks", date(1970, 6, 25), date(2031, 1, 19)),
+    ("W00000001", "XXX", "Watchlist Test Record", date(1980, 1, 1), date(2031, 1, 1)),
+]
+
+CITIZENS = [
+    ("903450342V", "Nimal Perera", "+94771234342", "si"),
+    ("198845601234", "Kavitha Rajan", "+94779876543", "ta"),
+]
+
+
+def _runs_for(start: date, ratio: float) -> list[Run]:
+    runs: list[Run] = []
+    for offset in range(SEED_DAYS):
+        day = start + timedelta(days=offset)
+        for train_no, *_ in TRAINS:
+            for travel_class, capacity in CLASS_CAPACITY.items():
+                quota = citizen_quota(capacity, ratio)
+                booked_citizen = quota // 2 if day.month == 12 else 0
+                booked_partner = (
+                    max(0, int(capacity * BACKGROUND_LOAD) - booked_citizen)
+                    if day.month == 12
+                    else int(capacity * 0.3)
+                )
+                runs.append(
+                    Run(
+                        run_id=f"{train_no}-{day.isoformat()}-{travel_class}",
+                        train_no=train_no,
+                        date=day,
+                        travel_class=travel_class,
+                        capacity=capacity,
+                        citizen_quota=quota,
+                        booked_partner=min(booked_partner, capacity - quota),
+                        booked_citizen=booked_citizen,
+                        carriages=1,
+                    )
+                )
+    return runs
+
+
+def _slots_for(start: date, ratio: float) -> list[Slot]:
+    slots: list[Slot] = []
+    for offset in range(SEED_DAYS):
+        day = start + timedelta(days=offset)
+        for block in range(1, 6):
+            for session in ("morning", "afternoon"):
+                slots.append(
+                    Slot(
+                        slot_id=f"yala-b{block}-{day.isoformat()}-{session}",
+                        block_id=f"yala-b{block}",
+                        date=day,
+                        session=session,
+                        capacity=SLOT_CAPACITY,
+                        citizen_quota=citizen_quota(SLOT_CAPACITY, ratio),
+                        booked_partner=4,
+                        booked_citizen=1,
+                    )
+                )
+    return slots
+
+
+async def reset_and_seed(session: AsyncSession, today: date | None = None) -> None:
+    start = today or date.today()
+    ratio = get_settings().citizen_quota_ratio
+    for table in reversed(Base.metadata.sorted_tables):
+        await session.execute(table.delete())
+
+    session.add_all(
+        Train(
+            train_no=train_no,
+            name=name,
+            origin=origin,
+            destination=destination,
+            depart_time=depart,
+            arrive_time=arrive,
+            classes=list(CLASS_CAPACITY),
+        )
+        for train_no, name, origin, destination, depart, arrive in TRAINS
+    )
+    session.add_all(_runs_for(start, ratio))
+    session.add(Park(park_id="yala", name="Yala National Park"))
+    session.add_all(
+        Block(block_id=f"yala-b{number}", park_id="yala", name=f"Block {number}", status="open")
+        for number in range(1, 6)
+    )
+    session.add_all(_slots_for(start, ratio))
+    session.add_all(
+        Traveller(passport_no=no, nationality=nat, full_name=name, dob=dob, passport_expiry=exp)
+        for no, nat, name, dob, exp in TRAVELLERS
+    )
+    session.add_all(
+        [
+            VisitHistory(
+                passport_no="C01X449271",
+                name_on_record="Lena Mueller",
+                entry_date=date(2024, 3, 11),
+                exit_date=date(2024, 3, 25),
+                compliant=True,
+            ),
+            VisitHistory(
+                passport_no="18FR226544",
+                name_on_record="Marie Dubois",
+                entry_date=date(2022, 1, 4),
+                exit_date=date(2022, 1, 20),
+                compliant=True,
+            ),
+            VisitHistory(
+                passport_no="18FR226544",
+                name_on_record="Marie Dubois",
+                entry_date=date(2023, 12, 1),
+                exit_date=date(2023, 12, 19),
+                compliant=True,
+            ),
+        ]
+    )
+    session.add(WatchlistEntry(passport_no="W00000001", reason="Test record only"))
+    session.add_all(
+        Citizen(nic_no=nic, name=name, phone=phone, preferred_language=lang)
+        for nic, name, phone, lang in CITIZENS
+    )
+    await session.commit()
+
+
+async def is_seeded(session: AsyncSession) -> bool:
+    return (await session.scalar(select(Park.park_id).limit(1))) is not None

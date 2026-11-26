@@ -29,10 +29,9 @@ export class ApiError extends Error {
   }
 }
 
-const AGENT_B2B_URL = (process.env.NEXT_PUBLIC_AGENT_B2B_URL ?? "http://localhost:8002").replace(
-  /\/+$/,
-  "",
-);
+const AGENT_B2B_URL = (
+  import.meta.env.NEXT_PUBLIC_AGENT_B2B_URL ?? "http://localhost:8002"
+).replace(/\/+$/, "");
 
 function parseJsonBody(text: string): unknown {
   if (!text) {

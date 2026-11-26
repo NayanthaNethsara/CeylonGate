@@ -1,16 +1,33 @@
 import { useState } from "react";
+import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
-import { Eyebrow, StepIndex } from "@/components/typography";
+import { PageHeader, StepIndex, padIndex } from "@/components/typography";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 
 type Answer = "pending" | "allowed" | "declined";
 
 const languages = [
   { value: "en", label: "English" },
   { value: "de", label: "Deutsch" },
-  { value: "si", label: "සිංහල" },
-  { value: "ta", label: "தமிழ்" },
+  { value: "si", label: "සිංහල", lang: "si" },
+  { value: "ta", label: "தமிழ்", lang: "ta" },
 ];
 
 const requestedItems = [
@@ -60,28 +77,13 @@ export function ConsentPage() {
             </span>
           }
         >
-          <span className="text-sm text-foreground">Signed in as Anna Müller</span>
-          <nav aria-label="Language" className="flex flex-wrap items-center text-sm">
-            {languages.map((item, index) => (
-              <span key={item.value} className="flex items-center">
-                {index > 0 && <span className="px-1.5 text-muted-foreground">·</span>}
-                <button
-                  type="button"
-                  lang={item.value}
-                  aria-pressed={language === item.value}
-                  onClick={() => setLanguage(item.value)}
-                  className={cn(
-                    "min-h-10",
-                    language === item.value
-                      ? "font-semibold text-foreground"
-                      : "text-primary hover:text-primary-hover",
-                  )}
-                >
-                  {item.label}
-                </button>
-              </span>
-            ))}
-          </nav>
+          <span className="text-xs text-foreground">Signed in as Anna Müller</span>
+          <ChoiceToggle
+            label="Language"
+            choices={languages}
+            value={language}
+            onChange={setLanguage}
+          />
         </GovHeader>
       }
       footer={
@@ -91,65 +93,68 @@ export function ConsentPage() {
         </>
       }
     >
-      <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-8 px-4 py-12 sm:px-10">
-        <div className="flex flex-col gap-2 border-b pb-5">
-          <Eyebrow>
-            Request from Cinnamon Life Concierge · approved partner since 2 Dec 2026
-          </Eyebrow>
-          <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight sm:text-[34px]">
-            Cinnamon Life asks to do three things for you
-          </h1>
-          <p className="text-[17px] font-medium">
-            Only these, only for this trip, for the next 30 minutes.
-          </p>
-        </div>
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
+        <PageHeader
+          eyebrow="Request from Cinnamon Life Concierge · approved partner since 2 Dec 2026"
+          title="Cinnamon Life asks to do three things for you"
+          description="Only these, only for this trip, for the next 30 minutes."
+        />
 
-        <div className="flex flex-wrap gap-12">
-          <ol className="flex min-w-0 flex-[3_1_460px] flex-col border-t">
-            {requestedItems.map((item, index) => (
-              <li key={item.title} className="flex gap-4.5 border-b py-4.5">
-                <StepIndex className="pt-0.5">{String(index + 1).padStart(2, "0")}</StepIndex>
-                <div className="flex flex-col gap-1">
-                  <span className="text-lg font-semibold text-foreground">{item.title}</span>
-                  <span className="text-[15px]">{item.detail}</span>
-                  <span className="text-[13px] text-muted-foreground">{item.owner}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
+        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+          <Card>
+            <CardHeader>
+              <CardTitle>What you are allowing</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ItemGroup>
+                {requestedItems.map((item, index) => (
+                  <Item key={item.title} variant="outline">
+                    <ItemMedia>
+                      <StepIndex>{padIndex(index)}</StepIndex>
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle className="text-sm">{item.title}</ItemTitle>
+                      <ItemDescription className="text-foreground">{item.detail}</ItemDescription>
+                      <ItemDescription>{item.owner}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+                ))}
+              </ItemGroup>
+            </CardContent>
+            <CardFooter className="gap-2">
+              {answer === "pending" ? (
+                <>
+                  <Button size="lg" onClick={() => setAnswer("allowed")}>
+                    Allow these three
+                  </Button>
+                  <Button size="lg" variant="outline" onClick={() => setAnswer("declined")}>
+                    Decline
+                  </Button>
+                </>
+              ) : (
+                <Alert>
+                  <AlertTitle>{answer === "allowed" ? "Allowed" : "Declined"}</AlertTitle>
+                  <AlertDescription>
+                    {answer === "allowed"
+                      ? "Cinnamon Life can do these three things until 14:31. You can withdraw any time."
+                      : "Nothing was shared with Cinnamon Life."}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </CardFooter>
+          </Card>
 
-          <aside className="flex min-w-0 flex-[2_1_320px] flex-col gap-5.5">
+          <div className="flex flex-col gap-4">
             {disclosures.map((item) => (
-              <div key={item.heading} className="flex flex-col gap-1.5">
-                <Eyebrow>{item.heading}</Eyebrow>
-                <p className="text-[15px] leading-relaxed">{item.text}</p>
-              </div>
+              <Card key={item.heading} size="sm">
+                <CardHeader>
+                  <CardTitle>{item.heading}</CardTitle>
+                  <CardDescription>{item.text}</CardDescription>
+                </CardHeader>
+              </Card>
             ))}
-          </aside>
-        </div>
-
-        {answer === "pending" ? (
-          <div className="flex flex-wrap gap-3 pt-2">
-            <Button size="lg" onClick={() => setAnswer("allowed")}>
-              Allow these three
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => setAnswer("declined")}>
-              Decline
-            </Button>
           </div>
-        ) : (
-          <p
-            role="status"
-            className={cn(
-              "pt-2 text-base font-semibold",
-              answer === "allowed" ? "text-primary" : "text-foreground",
-            )}
-          >
-            {answer === "allowed"
-              ? "Allowed. Cinnamon Life can do these three things until 14:31. You can withdraw any time."
-              : "Declined. Nothing was shared with Cinnamon Life."}
-          </p>
-        )}
+        </div>
       </main>
     </PortalShell>
   );

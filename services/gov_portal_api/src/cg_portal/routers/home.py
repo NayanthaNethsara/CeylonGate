@@ -30,6 +30,12 @@ class Summary(BaseModel):
     notices: list[str]
 
 
+def _due_key(item: TaskItem) -> datetime:
+    if item.due_at is None:
+        return datetime.max.replace(tzinfo=UTC)
+    return item.due_at if item.due_at.tzinfo else item.due_at.replace(tzinfo=UTC)
+
+
 async def _closures() -> list[dict[str, Any]]:
     blocks = await gateway("GET", "/internal/wildlife/parks/yala/status")
     return [block for block in blocks if block["status"] == "closed" or block["closed_to"]]
@@ -164,7 +170,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/admin/policies",
                 )
             )
-    return sorted(items, key=lambda item: item.due_at or datetime.max.replace(tzinfo=UTC))
+    return sorted(items, key=_due_key)
 
 
 @router.get("/tasks", response_model=list[TaskItem])

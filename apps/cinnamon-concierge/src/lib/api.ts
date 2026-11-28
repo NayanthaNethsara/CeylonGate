@@ -66,9 +66,7 @@ export class ApiError extends Error {
 }
 
 export const HOTEL_AGENT_URL = (
-  import.meta.env.NEXT_PUBLIC_HOTEL_AGENT_URL ??
-  import.meta.env.NEXT_PUBLIC_AGENT_B2B_URL ??
-  "http://localhost:8100"
+  import.meta.env.NEXT_PUBLIC_HOTEL_AGENT_URL ?? "http://localhost:8100"
 ).replace(/\/+$/, "");
 
 export const CEYLONGATE_WEB_URL = (

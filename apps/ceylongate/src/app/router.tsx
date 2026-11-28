@@ -54,7 +54,7 @@ export const router = createBrowserRouter([
           Component: (await import("@/views/staff/capacity-page")).CapacityPage,
         }),
       },
-      { path: "/admin", element: null },
+      { path: "/admin", element: <Navigate to="/admin/partners" replace /> },
       {
         path: "/admin/partners",
         lazy: async () => ({

@@ -1,4 +1,3 @@
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { Persona } from "@/components/portal-layout";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
@@ -6,7 +5,6 @@ import { Note, PageHeader } from "@/components/typography";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -61,7 +59,6 @@ export function PartnerOverviewPage() {
 
   return (
     <PartnerPortal
-      footer="Prototype. Ministry systems are sandboxed."
       actions={
         <Persona
           role={me ? `${me.status} · ${me.role}` : "Partner"}
@@ -77,7 +74,6 @@ export function PartnerOverviewPage() {
             : "Partner overview"
         }
         description="Everything your agent did through CeylonGate, what it cost, and what is still with the government."
-        action={<DataSourceBadge live={Boolean(me)} />}
       />
 
       <StatRow
@@ -99,9 +95,6 @@ export function PartnerOverviewPage() {
           <CardDescription>
             Part of every train and park is kept for citizens and cannot be booked by partners.
           </CardDescription>
-          <CardAction>
-            <DataSourceBadge live={Boolean(services.data)} />
-          </CardAction>
         </CardHeader>
         <CardContent>
           {(services.data?.length ?? 0) > 0 ? (
@@ -145,7 +138,7 @@ export function PartnerOverviewPage() {
         </CardContent>
       </Card>
 
-      <SectionCard title="Delegated tasks" action={<DataSourceBadge live={Boolean(tasks.data)} />}>
+      <SectionCard title="Delegated tasks">
         {(tasks.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {tasks.data?.map((task) => (

@@ -1,5 +1,4 @@
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from "recharts";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
@@ -75,17 +74,14 @@ export function CapacityPage() {
         }
         description="Demand comes from partner and citizen bookings combined. Names are never shown here."
         action={
-          <div className="flex items-center gap-2">
-            <DataSourceBadge live={Boolean(load.data)} />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={scan.isPending}
-              onClick={() => scan.mutate()}
-            >
-              {scan.isPending ? "Scanning…" : "Scan demand"}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={scan.isPending}
+            onClick={() => scan.mutate()}
+          >
+            {scan.isPending ? "Scanning…" : "Scan demand"}
+          </Button>
         }
       />
 
@@ -108,7 +104,6 @@ export function CapacityPage() {
       <SectionCard
         title="Seats taken per day"
         description={`1005 Podi Menike · 2nd class · dashed line = ${thresholdPct}% suggestion threshold`}
-        action={<DataSourceBadge live={Boolean(load.data)} />}
       >
         {chartData.length > 0 ? (
           <ChartContainer config={chartConfig} className="aspect-auto h-60 w-full">
@@ -136,7 +131,6 @@ export function CapacityPage() {
       <SectionCard
         title="Live seat availability"
         description="From Sri Lanka Railways through the gateway"
-        action={<DataSourceBadge live={Boolean(load.data)} />}
       >
         {points.length > 0 ? (
           <Table className="min-w-150">

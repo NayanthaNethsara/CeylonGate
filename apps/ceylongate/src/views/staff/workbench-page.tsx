@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -97,7 +96,18 @@ export function WorkbenchPage() {
     });
   }
 
+  function decideTraveller(token: string, travellerDecision: "approve" | "reject") {
+    if (!detail) return;
+    decideCase.mutate({
+      id: detail.summary.id,
+      decision: travellerDecision,
+      note: note.trim() || undefined,
+      travellers: [token],
+    });
+  }
+
   const mutationError = decideCase.error ?? requestInfo.error;
+  const canDecideTravellers = isWaiting && !isGroupPermit;
 
   return (
     <StaffPortal>
@@ -180,14 +190,11 @@ export function WorkbenchPage() {
           <div className="flex min-w-0 flex-col gap-4">
             <Card>
               <CardHeader>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CardDescription>
-                    {isGroupPermit
-                      ? "Group safari permit · received through A2A"
-                      : "Electronic Travel Authorisation · received through A2A"}
-                  </CardDescription>
-                  <DataSourceBadge live />
-                </div>
+                <CardDescription>
+                  {isGroupPermit
+                    ? "Group safari permit · received through A2A"
+                    : "Electronic Travel Authorisation · received through A2A"}
+                </CardDescription>
                 <CardTitle className="text-xl">
                   {detail.summary.id} · {detail.summary.partner_name}
                 </CardTitle>
@@ -318,8 +325,36 @@ export function WorkbenchPage() {
                             })),
                           ]}
                         />
+                        {canDecideTravellers && traveller.decision === null && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={decideCase.isPending}
+                              onClick={() => decideTraveller(traveller.token, "approve")}
+                            >
+                              Approve {traveller.label}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={decideCase.isPending}
+                              onClick={() => decideTraveller(traveller.token, "reject")}
+                            >
+                              Reject {traveller.label}
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     ))}
+                    {canDecideTravellers && (
+                      <Note>
+                        Deciding one traveller uses the note under Your decision. The whole-case
+                        decision applies to everyone still undecided.
+                      </Note>
+                    )}
                   </div>
                 )}
                 <Note className="pt-2">
@@ -439,7 +474,7 @@ export function WorkbenchPage() {
                     </AlertTitle>
                     <AlertDescription>
                       {detail.decision
-                        ? `Decision: ${detail.decision}${detail.decision_note ? ` · ${detail.decision_note}` : ""}${detail.override ? " · Override recorded" : ""}`
+                        ? `Decision: ${detail.decision === "mixed" ? "mixed, decided per traveller" : detail.decision}${detail.decision_note ? ` · ${detail.decision_note}` : ""}${detail.override ? " · Override recorded" : ""}`
                         : "Waiting on partner or already resolved."}
                     </AlertDescription>
                   </Alert>

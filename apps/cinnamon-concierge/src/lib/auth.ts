@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { HOTEL_AGENT_URL } from "@/lib/api";
 
 export interface StoredAuth {
   accessToken: string;
@@ -16,15 +17,7 @@ const RETURN_TO_KEY = "cinnamon_auth_return_to";
 const AUTH_EVENT = "cinnamon-auth-change";
 const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 
-export const REQUESTED_PUBLIC_SCOPES = [
-  "railways:read",
-  "railways:book",
-  "wildlife:read",
-  "wildlife:book",
-  "immigration:eta.submit",
-] as const;
-
-const WSO2_SCOPES = ["openid", "profile", "email", ...REQUESTED_PUBLIC_SCOPES].join(" ");
+const WSO2_SCOPES = "openid profile email";
 
 function getWso2Config() {
   const baseUrl = (import.meta.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");
@@ -57,7 +50,7 @@ async function createCodeChallenge(verifier: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest));
 }
 
-export function decodeJwtPayload(token: string): Record<string, unknown> {
+function decodeJwtPayload(token: string): Record<string, unknown> {
   try {
     const parts = token.split(".");
     if (parts.length < 2) {
@@ -102,7 +95,7 @@ function resolveDisplayName(
   );
 }
 
-export function sanitizeReturnTo(raw: string | null | undefined, fallback: string): string {
+function sanitizeReturnTo(raw: string | null | undefined, fallback: string): string {
   if (!raw) {
     return fallback;
   }
@@ -116,7 +109,7 @@ export function consumeReturnTo(fallback: string): string {
   return sanitizeReturnTo(raw, fallback);
 }
 
-export function buildAuthFromToken(accessToken: string, idToken?: string): StoredAuth {
+function buildAuthFromToken(accessToken: string, idToken?: string): StoredAuth {
   const payload = decodeJwtPayload(accessToken);
   const idPayload = idToken ? decodeJwtPayload(idToken) : {};
   const rawScope = typeof payload.scope === "string" ? payload.scope : "";
@@ -175,7 +168,7 @@ export function useStoredAuth(): StoredAuth | null {
   return parseRawAuth(raw);
 }
 
-export function saveStoredAuth(auth: StoredAuth): void {
+function saveStoredAuth(auth: StoredAuth): void {
   window.sessionStorage.setItem(AUTH_KEY, JSON.stringify(auth));
   window.dispatchEvent(new Event(AUTH_EVENT));
 }
@@ -271,12 +264,7 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
 }
 
 export async function signInDemoGuest(): Promise<StoredAuth> {
-  const hotelUrl = (
-    import.meta.env.NEXT_PUBLIC_HOTEL_AGENT_URL ??
-    import.meta.env.NEXT_PUBLIC_AGENT_B2B_URL ??
-    "http://localhost:8100"
-  ).replace(/\/+$/, "");
-  const response = await fetch(`${hotelUrl}/api/concierge/demo-login`, {
+  const response = await fetch(`${HOTEL_AGENT_URL}/api/concierge/demo-login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: "anna@example.de", name: "Anna Müller" }),

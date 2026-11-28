@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
@@ -20,12 +19,22 @@ import { parkBlockRows } from "@/lib/park-status";
 import {
   useApproveRefunds,
   useHomeSummary,
+  useMarkTaskDone,
   useMe,
   useParkStatus,
   useRefunds,
   useTasks,
 } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
+
+const ROLE_LABELS: Record<string, string> = {
+  warden: "Wildlife warden",
+  immigration_officer: "Immigration officer",
+  railways_supervisor: "Railways supervisor",
+  dept_admin: "Department admin",
+  platform_admin: "Platform admin",
+  auditor: "Auditor",
+};
 
 export function MyWorkPage() {
   const [todayLabel] = useState(() => formatColomboDate(new Date().toISOString()));
@@ -39,8 +48,10 @@ export function MyWorkPage() {
   const blocks = useParkStatus(isWildlife);
   const refunds = useRefunds(isWarden);
   const approveRefunds = useApproveRefunds();
+  const markDone = useMarkTaskDone();
 
   const openTasks = tasks.data ?? [];
+  const team = summary.data?.team ?? [];
   const pendingRefunds = refunds.data ?? [];
   const taskCount = summary.data?.open_tasks ?? openTasks.length;
 
@@ -73,11 +84,12 @@ export function MyWorkPage() {
         ]}
       />
 
-      <SectionCard
-        title="Waiting for you"
-        description="Oldest due first"
-        action={<DataSourceBadge live={Boolean(tasks.data)} />}
-      >
+      <SectionCard title="Waiting for you" description="Oldest due first">
+        {markDone.error && (
+          <Alert variant="destructive" className="mb-3">
+            <AlertDescription>{markDone.error.message}</AlertDescription>
+          </Alert>
+        )}
         {openTasks.length > 0 ? (
           <ItemGroup>
             {openTasks.map((task, index) => (
@@ -94,6 +106,14 @@ export function MyWorkPage() {
                   <Link to={task.link} className={buttonVariants({ variant: "outline" })}>
                     Open
                   </Link>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={markDone.isPending}
+                    onClick={() => markDone.mutate({ id: task.id })}
+                  >
+                    {markDone.isPending && markDone.variables?.id === task.id ? "Marking…" : "Done"}
+                  </Button>
                 </ItemActions>
               </Item>
             ))}
@@ -157,10 +177,7 @@ export function MyWorkPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {isWildlife && (
-          <SectionCard
-            title="Park status now"
-            action={<DataSourceBadge live={Boolean(blocks.data)} />}
-          >
+          <SectionCard title="Park status now">
             {blocks.data ? (
               <KeyValueList items={parkBlockRows(blocks.data)} />
             ) : (
@@ -168,6 +185,28 @@ export function MyWorkPage() {
             )}
           </SectionCard>
         )}
+        <SectionCard title="Team on duty" description={staff?.department}>
+          {team.length > 0 ? (
+            <ItemGroup className="gap-2">
+              {team.map((member) => (
+                <Item key={`${member.name}-${member.office}`} variant="muted" size="sm">
+                  <ItemContent>
+                    <ItemTitle>{member.name}</ItemTitle>
+                    <ItemDescription>
+                      {ROLE_LABELS[member.role] ?? member.role} · {member.office}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          ) : (
+            <Note>
+              {summary.isPending
+                ? "Loading your team…"
+                : "No colleagues active in your department."}
+            </Note>
+          )}
+        </SectionCard>
         <SectionCard title="Notices from admin">
           {(summary.data?.notices.length ?? 0) > 0 ? (
             <ItemGroup className="gap-2">

@@ -9,7 +9,7 @@ export function IdentityStrip() {
   );
 }
 
-export function BrandMark() {
+function BrandMark() {
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" className="shrink-0">
       <rect

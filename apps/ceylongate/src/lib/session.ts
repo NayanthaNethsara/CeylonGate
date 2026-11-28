@@ -7,7 +7,7 @@ export type SessionIdentity =
   | { kind: "partner"; partner: PartnerMe; home: "/partner" }
   | { kind: "unassigned" };
 
-export function staffHomePath(tools: string[]): string {
+function staffHomePath(tools: string[]): string {
   if (tools.includes("partners")) return "/admin/partners";
   if (tools.includes("oversight")) return "/admin/oversight";
   if (tools.includes("staff")) return "/admin/staff";

@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { Note, PageHeader } from "@/components/typography";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -168,9 +166,6 @@ export function StaffPage() {
       <Card>
         <CardHeader>
           <CardTitle>Staff</CardTitle>
-          <CardAction>
-            <DataSourceBadge live={Boolean(staffList.data)} />
-          </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {updateStaff.error && (

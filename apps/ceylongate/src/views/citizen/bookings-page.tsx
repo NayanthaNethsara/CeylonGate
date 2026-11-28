@@ -1,4 +1,4 @@
-import { DataSourceBadge } from "@/components/data-source-badge";
+import { QRCodeSVG } from "qrcode.react";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -17,30 +17,15 @@ import {
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 function BookingQr({ value }: { value: string }) {
-  const bits = Array.from({ length: 25 }, (_, index) => {
-    const code = value.charCodeAt(index % value.length);
-    return ((code >> (index % 5)) & 1) === 1 || index === 0 || index === 4 || index === 20;
-  });
   return (
-    <svg
+    <QRCodeSVG
+      value={value}
       role="img"
       aria-label={`QR code for ${value}`}
-      viewBox="0 0 50 50"
+      bgColor="transparent"
+      fgColor="currentColor"
       className="size-24 shrink-0 border border-foreground bg-background p-1.5 text-foreground"
-    >
-      {bits.map((filled, index) =>
-        filled ? (
-          <rect
-            key={index}
-            x={(index % 5) * 10}
-            y={Math.floor(index / 5) * 10}
-            width="9"
-            height="9"
-            fill="currentColor"
-          />
-        ) : null,
-      )}
-    </svg>
+    />
   );
 }
 
@@ -64,10 +49,7 @@ export function BookingsPage() {
     <CitizenLayout>
       <main className="mx-auto grid w-full max-w-7xl flex-1 content-start gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_380px]">
         <section className="flex min-w-0 flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <Eyebrow>මගේ වෙන්කිරීම් · Bookings & Permits</Eyebrow>
-            <DataSourceBadge live={Boolean(bookings.data)} />
-          </div>
+          <Eyebrow>මගේ වෙන්කිරීම් · Bookings & Permits</Eyebrow>
 
           {cancelBooking.error && (
             <Alert variant="destructive" lang="en">
@@ -133,7 +115,9 @@ export function BookingsPage() {
                 <Note lang="en">
                   {bookings.isPending
                     ? "Loading your bookings…"
-                    : "No bookings yet. Ask the assistant to find trains or safari slots."}
+                    : bookings.isError
+                      ? `Could not load your bookings: ${bookings.error.message}`
+                      : "No bookings yet. Ask the assistant to find trains or safari slots."}
                 </Note>
               </CardContent>
             </Card>
@@ -141,10 +125,7 @@ export function BookingsPage() {
         </section>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <SectionCard
-            title="යාවත්කාලීන · Park updates"
-            action={<DataSourceBadge live={Boolean(parkStatus.data)} />}
-          >
+          <SectionCard title="යාවත්කාලීන · Park updates">
             {closures.length > 0 ? (
               <div lang="en" className="flex flex-col gap-2">
                 {closures.map((block) => (
@@ -161,10 +142,7 @@ export function BookingsPage() {
             )}
           </SectionCard>
 
-          <SectionCard
-            title="ඔබේ දත්ත · Who used your data"
-            action={<DataSourceBadge live={Boolean(dataLog.data)} />}
-          >
+          <SectionCard title="ඔබේ දත්ත · Who used your data">
             <div lang="en">
               {(dataLog.data?.length ?? 0) > 0 ? (
                 <KeyValueList
@@ -183,10 +161,7 @@ export function BookingsPage() {
             </div>
           </SectionCard>
 
-          <SectionCard
-            title="Partner consents"
-            action={<DataSourceBadge live={Boolean(consents.data)} />}
-          >
+          <SectionCard title="Partner consents">
             <div id="consents" lang="en" className="flex flex-col gap-3">
               {withdrawConsent.error && (
                 <Alert variant="destructive">

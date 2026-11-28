@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { CopyIcon, KeyRoundIcon } from "lucide-react";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { Persona } from "@/components/portal-layout";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, PageHeader } from "@/components/typography";
@@ -17,7 +16,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -68,6 +74,15 @@ const expiryOptions = [
   { value: "180", label: "180 days" },
 ];
 
+function originOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 export function KeysPage() {
   const [environment, setEnvironment] = useState<Environment>("production");
   const [createdSecret, setCreatedSecret] = useState<{ clientId: string; secret: string } | null>(
@@ -95,6 +110,7 @@ export function KeysPage() {
   const activeScopes = selectedScopes ?? grantedScopes;
   const visibleKeys = (credentials.data ?? []).filter((item) => item.environment === environment);
   const webhookUrlValue = webhookUrlDraft ?? webhook.data?.webhook_url ?? "";
+  const webhookOrigin = originOf(webhook.data?.agent_card_url);
 
   function handleCreateKey(event: FormEvent) {
     event.preventDefault();
@@ -160,7 +176,6 @@ export function KeysPage() {
 
   return (
     <PartnerPortal
-      footer="Prototype. Ministry systems are sandboxed."
       actions={
         <>
           <ChoiceToggle
@@ -185,12 +200,9 @@ export function KeysPage() {
         title="API keys and agents"
         description="Each agent gets its own identity. Keys can only use the access the government granted you."
         action={
-          <div className="flex items-center gap-2">
-            <DataSourceBadge live={Boolean(credentials.data)} />
-            <a href="#create" className={buttonVariants({ size: "lg" })}>
-              Create agent key
-            </a>
-          </div>
+          <a href="#create" className={buttonVariants({ size: "lg" })}>
+            Create agent key
+          </a>
         }
       />
 
@@ -225,6 +237,11 @@ export function KeysPage() {
             Keys get short-lived tokens from the government identity server. Booking still needs
             each guest's consent.
           </CardDescription>
+          <Note>
+            {environment === "sandbox"
+              ? "Calls with sandbox keys must send the header X-CG-Environment: sandbox, or they are refused with WRONG_ENVIRONMENT."
+              : "Calls with production keys omit X-CG-Environment or send production."}
+          </Note>
         </CardHeader>
         <CardContent>
           {credentialAction.error && (
@@ -398,6 +415,7 @@ export function KeysPage() {
             <form onSubmit={handleSaveWebhook} className="flex flex-col gap-3">
               {updateWebhook.error && (
                 <Alert variant="destructive">
+                  <AlertTitle>Webhook not saved</AlertTitle>
                   <AlertDescription>{updateWebhook.error.message}</AlertDescription>
                 </Alert>
               )}
@@ -425,6 +443,11 @@ export function KeysPage() {
                     Save
                   </Button>
                 </div>
+                <FieldDescription>
+                  {webhookOrigin
+                    ? `Must be on ${webhookOrigin}, the host registered for your agent.`
+                    : "Register an agent card before setting a webhook."}
+                </FieldDescription>
               </Field>
             </form>
             <KeyValueList
@@ -460,7 +483,7 @@ export function KeysPage() {
         </Card>
       </div>
 
-      <SectionCard title="Key activity" action={<DataSourceBadge live={Boolean(activity.data)} />}>
+      <SectionCard title="Key activity">
         {(activity.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {activity.data?.map((entry, index) => (

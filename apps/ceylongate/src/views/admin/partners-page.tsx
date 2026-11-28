@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, PageHeader } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -7,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -260,7 +258,6 @@ export function PartnersPage() {
             : "Partner organisations and access"
         }
         description="You decide which services a partner may use and how often. You can switch any partner off at once."
-        action={<DataSourceBadge live={Boolean(partners.data)} />}
       />
 
       {pendingApps.length > 1 && (
@@ -302,9 +299,6 @@ export function PartnersPage() {
           <CardDescription>
             Switching access off blocks the partner's next call and ends its open consents.
           </CardDescription>
-          <CardAction>
-            <DataSourceBadge live={Boolean(partners.data)} />
-          </CardAction>
         </CardHeader>
         <CardContent>
           {partnerAccess.error && (

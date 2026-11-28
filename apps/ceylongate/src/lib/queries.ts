@@ -13,6 +13,7 @@ import {
   type CaseSummary,
   type ChainReport,
   type CitizenReply,
+  type ConfirmedBooking,
   type ConsentLogRow,
   type ConsentView,
   type Credential,
@@ -101,6 +102,18 @@ function useAction<TInput, TResult = unknown>(
 
 export const useMe = () => useApi<Me>(["me"], "/me");
 export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks");
+export function useMarkTaskDone() {
+  const token = useAccessToken();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) =>
+      portal<TaskItem[]>(`/tasks/${encodeURIComponent(id)}/done`, { token, method: "POST" }),
+    onSuccess: (tasks) => {
+      client.setQueryData(["portal", "tasks", token], tasks);
+      return client.invalidateQueries({ queryKey: ["portal", "summary"] });
+    },
+  });
+}
 export const useHomeSummary = () => useApi<HomeSummary>(["summary"], "/home/summary");
 export const useParkStatus = (enabled = true) =>
   useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null);
@@ -139,7 +152,10 @@ export const useWorkbenchStats = () =>
     "/workbench/stats",
   );
 export const useDecideCase = () =>
-  useAction<{ id: string; decision: string; note?: string; start_time?: string }, CaseDetail>(
+  useAction<
+    { id: string; decision: string; note?: string; start_time?: string; travellers?: string[] },
+    CaseDetail
+  >(
     ({ id, ...body }) => ({ path: `/workbench/cases/${id}/decision`, body }),
     ["cases", "case", "tasks", "summary"],
   );
@@ -243,6 +259,20 @@ export const useCitizenTurn = () =>
     (body) => ({ path: "/citizen/turn", body }),
     ["citizen-bookings"],
   );
+export const useConfirmPending = () =>
+  useAction<{ sessionId: string; bookingId: string }, ConfirmedBooking>(
+    ({ sessionId, bookingId }) => ({
+      path: `/citizen/sessions/${sessionId}/pending/${bookingId}/confirm`,
+    }),
+    ["citizen-bookings", "data-log"],
+  );
+export const useCancelPending = () =>
+  useAction<{ sessionId: string; bookingId: string }>(
+    ({ sessionId, bookingId }) => ({
+      path: `/citizen/sessions/${sessionId}/pending/${bookingId}/cancel`,
+    }),
+    [],
+  );
 export const useCitizenParkStatus = () =>
   useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status");
 export const useCitizenBookings = () =>
@@ -329,6 +359,7 @@ export const useAnswerConsent = () =>
   );
 
 const EVENT_INVALIDATIONS: Record<string, string[]> = {
+  "task.done": ["tasks", "summary"],
   "state.changed": ["park", "command-history", "tasks", "summary", "load"],
   "case.updated": [
     "cases",
@@ -379,9 +410,6 @@ export function usePortalEvents(enabled: boolean): void {
         return [eventName, handler];
       },
     );
-    source.onerror = () => {
-      // Transient SSE errors fall back to 15s polling automatically.
-    };
     return () => {
       for (const [eventName, handler] of listeners) {
         source.removeEventListener(eventName, handler);

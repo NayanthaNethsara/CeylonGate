@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Loader2Icon } from "lucide-react";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { completeRedirectLogin, consumeReturnTo } from "@/lib/auth";
+import { clearStoredAuth, completeRedirectLogin, consumeReturnTo } from "@/lib/auth";
+import { resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [exchangeError, setExchangeError] = useState<string | null>(null);
 
@@ -24,10 +27,19 @@ export function AuthCallbackPage() {
     }
     let cancelled = false;
     completeRedirectLogin(code, state)
-      .then(() => {
-        if (!cancelled) {
-          navigate(consumeReturnTo("/staff"), { replace: true });
+      .then(async (auth) => {
+        const identity = await resolveSessionIdentity(auth.accessToken);
+        if (cancelled) return;
+        if (identity.kind === "unassigned") {
+          clearStoredAuth();
+          setExchangeError(
+            "This account does not have a Citizen, Government Staff, or Partner role in CeylonGate.",
+          );
+          return;
         }
+        queryClient.clear();
+        queryClient.setQueryData(["session-identity", auth.accessToken], identity);
+        navigate(resolvePostLoginPath(identity, consumeReturnTo("")), { replace: true });
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -37,7 +49,7 @@ export function AuthCallbackPage() {
     return () => {
       cancelled = true;
     };
-  }, [code, navigate, state, validationError]);
+  }, [code, navigate, queryClient, state, validationError]);
 
   const error = validationError ?? exchangeError;
 

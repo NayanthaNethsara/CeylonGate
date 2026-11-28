@@ -1,76 +1,392 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  fetchAuditLogs,
-  fetchGovernanceMetrics,
-  fetchIssuedRecords,
-  fetchTrains,
-  fetchYalaBlocks,
-  publishOfficerUpdate,
-  sendCitizenAssist,
+  gatewayApi,
+  portal,
+  PORTAL_URL,
+  type Application,
+  type AuditorMetrics,
+  type AuditRow,
+  type BillingLine,
+  type Booking,
+  type CaseDetail,
+  type CaseSummary,
+  type ChainReport,
+  type CitizenReply,
+  type ConsentLogRow,
+  type ConsentView,
+  type Credential,
+  type DataLogEntry,
+  type HomeSummary,
+  type LoadPoint,
+  type Me,
+  type ParkBlock,
+  type ParsedChange,
+  type PartnerApplicationIn,
+  type PartnerApplicationOut,
+  type PartnerMe,
+  type PartnerRow,
+  type PartnerServiceEntry,
+  type PartnerTask,
+  type PartnerUsage,
+  type Policies,
+  type PolicyChange,
+  type RoleTable,
+  type ServiceEntry,
+  type StaffRow,
+  type StateChangeRecord,
+  type Suggestion,
+  type TaskItem,
+  type Webhook,
+  type WebhookDelivery,
 } from "@/lib/api";
 import { useStoredAuth } from "@/lib/auth";
+import { resolveSessionIdentity } from "@/lib/session";
 
-const LIVE_REFRESH_MS = 15_000;
+const REFRESH_MS = 15_000;
+type Target = "portal" | "gateway";
 
 export function useAccessToken(): string | null {
   return useStoredAuth()?.accessToken ?? null;
 }
 
-export function useYalaBlocks() {
-  return useQuery({
-    queryKey: ["parks", "yala"],
-    queryFn: fetchYalaBlocks,
-    refetchInterval: LIVE_REFRESH_MS,
-  });
-}
-
-export function useTrains() {
-  return useQuery({ queryKey: ["trains"], queryFn: fetchTrains, refetchInterval: LIVE_REFRESH_MS });
-}
-
-export function useGovernanceMetrics() {
+export function useSessionIdentity() {
   const token = useAccessToken();
   return useQuery({
-    queryKey: ["metrics", token],
-    queryFn: () => fetchGovernanceMetrics(token!),
+    queryKey: ["session-identity", token],
+    queryFn: () => resolveSessionIdentity(token ?? ""),
     enabled: Boolean(token),
-    refetchInterval: LIVE_REFRESH_MS,
+    retry: false,
+    staleTime: 30_000,
   });
 }
 
-export function useAuditLogs(limit = 20) {
+function call<T>(
+  target: Target,
+  path: string,
+  token: string | null,
+  method?: string,
+  body?: unknown,
+) {
+  const options = { token, method, body };
+  return target === "portal" ? portal<T>(path, options) : gatewayApi<T>(path, options);
+}
+
+function useApi<T>(key: unknown[], path: string | null, target: Target = "portal") {
   const token = useAccessToken();
   return useQuery({
-    queryKey: ["audit", token, limit],
-    queryFn: () => fetchAuditLogs(token!, limit),
-    enabled: Boolean(token),
-    refetchInterval: LIVE_REFRESH_MS,
+    queryKey: [target, ...key, token],
+    queryFn: () => call<T>(target, path ?? "", token),
+    enabled: Boolean(token && path),
+    refetchInterval: REFRESH_MS,
   });
 }
 
-export function useIssuedRecords(limit = 10) {
+function useAction<TInput, TResult = unknown>(
+  build: (input: TInput) => { path: string; body?: unknown; method?: string },
+  refresh: string[],
+  target: Target = "portal",
+) {
   const token = useAccessToken();
-  return useQuery({
-    queryKey: ["records", token, limit],
-    queryFn: () => fetchIssuedRecords(token!, limit),
-    enabled: Boolean(token),
-    refetchInterval: LIVE_REFRESH_MS,
-  });
-}
-
-export function usePublishOfficerUpdate() {
-  const token = useAccessToken();
-  const queryClient = useQueryClient();
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (message: string) => publishOfficerUpdate(token!, message),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["parks"] }),
+    mutationFn: (input: TInput) => {
+      const { path, body, method } = build(input);
+      return call<TResult>(target, path, token, method ?? "POST", body);
+    },
+    onSuccess: () =>
+      Promise.all(refresh.map((key) => client.invalidateQueries({ queryKey: [target, key] }))),
   });
 }
 
-export function useCitizenAssist() {
-  const token = useAccessToken();
-  return useMutation({
-    mutationFn: (payload: { message: string; session_id?: string }) =>
-      sendCitizenAssist(token!, payload),
+export const useMe = () => useApi<Me>(["me"], "/me");
+export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks");
+export const useHomeSummary = () => useApi<HomeSummary>(["summary"], "/home/summary");
+export const useParkStatus = (enabled = true) =>
+  useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null);
+export const useCommandHistory = () =>
+  useApi<StateChangeRecord[]>(["command-history"], "/command-box/history");
+
+export const useInterpret = () =>
+  useAction<{ text: string; language: string }, StateChangeRecord>(
+    (body) => ({ path: "/command-box/interpret", body }),
+    [],
+  );
+export const useConfirmChange = () =>
+  useAction<{ id: string; changes?: ParsedChange[] }, StateChangeRecord>(
+    ({ id, changes }) => ({
+      path: `/command-box/${id}/confirm`,
+      body: changes ? { changes } : {},
+    }),
+    ["park", "command-history", "tasks", "summary"],
+  );
+export const useCancelChange = () =>
+  useAction<{ id: string }, StateChangeRecord>(
+    ({ id }) => ({ path: `/command-box/${id}/cancel` }),
+    [],
+  );
+
+export const useCases = (state: string | null = "awaiting_officer") =>
+  useApi<CaseSummary[]>(
+    ["cases", state],
+    `/workbench/cases${state ? `?state=${state}` : "?state="}`,
+  );
+export const useCase = (id: string | null) =>
+  useApi<CaseDetail>(["case", id], id ? `/workbench/cases/${id}` : null);
+export const useWorkbenchStats = () =>
+  useApi<{ auto_approved_today: number; awaiting_officer: number }>(
+    ["wb-stats"],
+    "/workbench/stats",
+  );
+export const useDecideCase = () =>
+  useAction<{ id: string; decision: string; note?: string; start_time?: string }, CaseDetail>(
+    ({ id, ...body }) => ({ path: `/workbench/cases/${id}/decision`, body }),
+    ["cases", "case", "tasks", "summary"],
+  );
+export const useRequestInfo = () =>
+  useAction<{ id: string; question: string }, CaseDetail>(
+    ({ id, question }) => ({ path: `/workbench/cases/${id}/request-info`, body: { question } }),
+    ["cases", "case", "tasks"],
+  );
+export const useRefunds = (enabled: boolean) =>
+  useApi<{ refund_id: string; permit_no: string; reason: string }[]>(
+    ["refunds"],
+    enabled ? "/workbench/refunds" : null,
+  );
+export const useApproveRefunds = () =>
+  useAction<{ refund_ids: string[] }>(
+    (body) => ({ path: "/workbench/refunds/approve", body }),
+    ["refunds", "tasks"],
+  );
+
+export const useSuggestions = () =>
+  useApi<Suggestion[]>(["suggestions"], "/supervisor/suggestions");
+export const useLoad = () =>
+  useApi<{ threshold: number; spare_carriages: number; points: LoadPoint[] }>(
+    ["load"],
+    "/supervisor/load",
+  );
+export const useDecideSuggestion = () =>
+  useAction<{ id: string; decision: "approve" | "decline" }>(
+    ({ id, decision }) => ({ path: `/supervisor/suggestions/${id}/${decision}` }),
+    ["suggestions", "load", "tasks"],
+  );
+export const useScan = () =>
+  useAction<void, string[]>(() => ({ path: "/supervisor/scan" }), ["suggestions", "tasks"]);
+
+export const useApplications = () => useApi<Application[]>(["applications"], "/admin/applications");
+export const useApproveApplication = () =>
+  useAction<{ id: string; scopes: string[]; rate_limit_per_min: number; agent_card_url?: string }>(
+    ({ id, ...body }) => ({ path: `/admin/applications/${id}/approve`, body }),
+    ["applications", "partners"],
+  );
+export const useRejectApplication = () =>
+  useAction<{ id: string; note: string }>(
+    ({ id, note }) => ({ path: `/admin/applications/${id}/reject`, body: { note } }),
+    ["applications"],
+  );
+export const usePartners = () => useApi<PartnerRow[]>(["partners"], "/admin/partners");
+export const usePartnerAccess = () =>
+  useAction<{ id: string; action: "revoke" | "reinstate" }>(
+    ({ id, action }) => ({ path: `/admin/partners/${id}/${action}` }),
+    ["partners"],
+  );
+
+export const useStaffList = (department: string, search: string) => {
+  const params = new URLSearchParams();
+  if (department !== "all") params.set("department", department);
+  if (search) params.set("search", search);
+  return useApi<StaffRow[]>(["staff", department, search], `/admin/staff?${params.toString()}`);
+};
+export const useRoles = () => useApi<RoleTable>(["roles"], "/admin/roles");
+export const useInviteStaff = () =>
+  useAction<{ name: string; email: string; office_id: string; role: string }, StaffRow>(
+    (body) => ({ path: "/admin/staff", body }),
+    ["staff"],
+  );
+export const useUpdateStaff = () =>
+  useAction<{ id: string; status?: string; role?: string; office_id?: string }, StaffRow>(
+    ({ id, ...body }) => ({ path: `/admin/staff/${id}`, body, method: "PATCH" }),
+    ["staff"],
+  );
+
+export const usePolicies = () => useApi<Policies>(["policies"], "/admin/policies");
+export const useProposeChange = () =>
+  useAction<
+    { key: string; new_value: number; effective_from: string; reason: string },
+    PolicyChange
+  >((body) => ({ path: "/admin/policies/changes", body }), ["policies"]);
+export const useDecideChange = () =>
+  useAction<{ id: string; decision: "approve" | "send-back" }>(
+    ({ id, decision }) => ({ path: `/admin/policies/changes/${id}/${decision}` }),
+    ["policies", "tasks"],
+  );
+export const useServices = () => useApi<ServiceEntry[]>(["services"], "/admin/services");
+export const useSwitchService = () =>
+  useAction<{ id: string; state: "enable" | "disable"; reason: string }>(
+    ({ id, state, reason }) => ({ path: `/admin/services/${id}/${state}`, body: { reason } }),
+    ["services"],
+  );
+
+export const useAuditorMetrics = (period: string) =>
+  useApi<AuditorMetrics>(["metrics", period], `/auditor/metrics?period=${period}`);
+export const useAudit = () => useApi<AuditRow[]>(["audit"], "/auditor/audit?limit=15");
+export const useRefusals = () => useApi<AuditRow[]>(["refusals"], "/auditor/refusals?limit=10");
+export const useVerify = () => useApi<ChainReport>(["verify"], "/auditor/verify");
+export const useConsentLog = () => useApi<ConsentLogRow[]>(["consents"], "/auditor/consents");
+export const useOverrides = () => useApi<CaseSummary[]>(["overrides"], "/auditor/overrides");
+export const useLiveTasks = () => useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks");
+export const useRecords = () => useApi<Booking[]>(["records"], "/auditor/records");
+
+export const useCitizenTurn = () =>
+  useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
+    (body) => ({ path: "/citizen/turn", body }),
+    ["citizen-bookings"],
+  );
+export const useCitizenParkStatus = () =>
+  useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status");
+export const useCitizenBookings = () =>
+  useApi<Booking[]>(["citizen-bookings"], "/citizen/bookings");
+export const useCancelBooking = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/bookings/${id}/cancel` }),
+    ["citizen-bookings", "data-log"],
+  );
+export const useDataLog = () => useApi<DataLogEntry[]>(["data-log"], "/citizen/data-log");
+export const useCitizenConsents = () =>
+  useApi<ConsentLogRow[]>(["citizen-consents"], "/citizen/consents");
+export const useWithdrawConsent = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/consents/${id}/withdraw` }),
+    ["citizen-consents", "data-log"],
+  );
+
+export const usePartnerMe = () => useApi<PartnerMe>(["partner-me"], "/partner/me", "gateway");
+export const usePartnerUsage = () => useApi<PartnerUsage>(["usage"], "/partner/usage", "gateway");
+export const usePartnerBilling = () =>
+  useApi<BillingLine[]>(["billing"], "/partner/billing", "gateway");
+export const usePartnerTasks = () =>
+  useApi<PartnerTask[]>(["partner-tasks"], "/partner/tasks", "gateway");
+export const usePartnerServices = () =>
+  useApi<PartnerServiceEntry[]>(["partner-services"], "/partner/services", "gateway");
+export const useCredentials = () =>
+  useApi<Credential[]>(["credentials"], "/partner/credentials", "gateway");
+export const useWebhook = () => useApi<Webhook>(["webhook"], "/partner/webhook", "gateway");
+export const useWebhookDeliveries = () =>
+  useApi<WebhookDelivery[]>(["webhook-deliveries"], "/partner/webhook/deliveries", "gateway");
+export const useUpdateWebhook = () =>
+  useAction<{ webhook_url: string; events: string[] }, Webhook>(
+    (body) => ({ path: "/partner/webhook", method: "PUT", body }),
+    ["webhook"],
+    "gateway",
+  );
+export const useKeyActivity = () =>
+  useApi<{ ts: string; action: string; resource: string }[]>(
+    ["activity"],
+    "/partner/activity",
+    "gateway",
+  );
+export const useCreateCredential = () =>
+  useAction<
+    {
+      name: string;
+      scopes: string[];
+      environment: string;
+      expires_in_days: number;
+      ip_allowlist: string[];
+    },
+    { credential: Credential; client_secret: string }
+  >((body) => ({ path: "/partner/credentials", body }), ["credentials", "activity"], "gateway");
+export const useCredentialAction = () =>
+  useAction<
+    { id: string; action: "rotate" | "revoke" },
+    { credential: Credential; client_secret?: string }
+  >(
+    ({ id, action }) => ({ path: `/partner/credentials/${id}/${action}` }),
+    ["credentials", "activity"],
+    "gateway",
+  );
+export const useTestWebhook = () =>
+  useAction<void, WebhookDelivery>(
+    () => ({ path: "/partner/webhook/test" }),
+    ["webhook-deliveries"],
+    "gateway",
+  );
+
+export const useApplyPartner = () =>
+  useMutation({
+    mutationFn: (body: PartnerApplicationIn) =>
+      gatewayApi<PartnerApplicationOut>("/partners/applications", { body }),
   });
+
+export const useConsentRequest = (id: string | undefined) =>
+  useApi<ConsentView>(["consent", id], id ? `/consents/requests/${id}` : null, "gateway");
+export const useAnswerConsent = () =>
+  useAction<{ id: string; answer: "approve" | "deny" }, ConsentView>(
+    ({ id, answer }) => ({ path: `/consents/requests/${id}/${answer}` }),
+    ["consent"],
+    "gateway",
+  );
+
+const EVENT_INVALIDATIONS: Record<string, string[]> = {
+  "state.changed": ["park", "command-history", "tasks", "summary", "load"],
+  "case.updated": [
+    "cases",
+    "case",
+    "tasks",
+    "summary",
+    "wb-stats",
+    "live-tasks",
+    "overrides",
+    "metrics",
+  ],
+  "suggestion.created": ["suggestions", "load", "tasks", "summary"],
+  "suggestion.decided": ["suggestions", "load", "tasks", "summary"],
+  "partner.applied": ["applications", "partners", "tasks"],
+  "partner.approved": ["applications", "partners", "tasks", "consents"],
+  "partner.revoked": ["applications", "partners", "tasks", "consents"],
+  "policy.proposed": ["policies", "tasks", "summary"],
+  "policy.approved": ["policies", "tasks", "summary"],
+  "policy.effective": ["policies", "tasks", "summary"],
+  "service.paused": ["services"],
+  "service.resumed": ["services"],
+  "staff.invited": ["staff"],
+  "booking.created": ["metrics", "audit", "records", "summary"],
+  "booking.cancelled": ["metrics", "audit", "records", "summary"],
+  "meter.recorded": ["metrics", "summary"],
+  "call.refused": ["metrics", "audit", "refusals", "summary"],
+  "consent.granted": ["metrics", "audit", "consents", "summary"],
+  "consent.denied": ["metrics", "audit", "consents", "summary"],
+  "audit.appended": ["metrics", "audit", "verify", "summary"],
+};
+
+export function usePortalEvents(enabled: boolean): void {
+  const token = useAccessToken();
+  const client = useQueryClient();
+
+  useEffect(() => {
+    if (!enabled || !token) return;
+    const url = `${PORTAL_URL}/events?access_token=${encodeURIComponent(token)}`;
+    const source = new EventSource(url);
+    const listeners: Array<[string, () => void]> = Object.entries(EVENT_INVALIDATIONS).map(
+      ([eventName, keys]) => {
+        const handler = () => {
+          for (const key of keys) {
+            void client.invalidateQueries({ queryKey: ["portal", key] });
+          }
+        };
+        source.addEventListener(eventName, handler);
+        return [eventName, handler];
+      },
+    );
+    source.onerror = () => {
+      // Transient SSE errors fall back to 15s polling automatically.
+    };
+    return () => {
+      for (const [eventName, handler] of listeners) {
+        source.removeEventListener(eventName, handler);
+      }
+      source.close();
+    };
+  }, [client, enabled, token]);
 }

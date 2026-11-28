@@ -4,11 +4,11 @@ import {
   AlertCircleIcon,
   ArrowUpIcon,
   CompassIcon,
+  ExternalLinkIcon,
   Loader2Icon,
   LogOutIcon,
   RotateCcwIcon,
   RouteIcon,
-  ShieldAlertIcon,
   ShieldCheckIcon,
   TrainFrontIcon,
   TreesIcon,
@@ -19,7 +19,7 @@ import { FormattedText } from "@/components/formatted-text";
 import { ProtocolTrace } from "@/components/protocol-trace";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -31,14 +31,18 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import {
   ApiError,
+  CEYLONGATE_WEB_URL,
+  executeConciergeTrip,
   fetchConciergeHealth,
+  fetchSessionStatus,
   sendConciergeMessage,
   type ProtocolTraceItem,
+  type TripStateResponse,
 } from "@/lib/api";
 import {
   clearStoredAuth,
   isWso2Configured,
-  REQUESTED_PUBLIC_SCOPES,
+  signInDemoGuest,
   startOAuthLogin,
   useStoredAuth,
 } from "@/lib/auth";
@@ -50,9 +54,10 @@ type ChatMessage = {
 };
 
 const DEMO_PROMPT =
-  "Plan my 5-day Ella and Yala trip, check visa GB9948210, check live Yala status, and book trains and safari permit.";
-const EXPIRED_ETA_PROMPT =
-  "Verify tourist visa ETA for passport DE4410922 and let me know if they are eligible to travel.";
+  "Plan a 5-day trip for Anna, Jonas and Lena Müller: Colombo stay, Kandy-Ella train, Yala safari, and ETAs for all three.";
+const YALA_PROMPT =
+  "Check live Yala National Park block openings and find an open safari slot for 3 guests.";
+const TRAIN_PROMPT = "Search Kandy to Ella first class train seats for 3 guests tomorrow morning.";
 
 const starterPrompts: {
   tag: string;
@@ -63,27 +68,33 @@ const starterPrompts: {
 }[] = [
   {
     tag: "Signature journey",
-    title: "5-day Ella and Yala trip",
-    description: "Check visa eligibility, find open Yala blocks, book rail and a safari permit.",
+    title: "5-day Ella, Yala & ETA trip",
+    description: "Hold rooms, avoid closed Yala blocks, request consent, and submit 3 ETAs.",
     prompt: DEMO_PROMPT,
     icon: RouteIcon,
   },
   {
     tag: "Wildlife safari",
     title: "Live Yala park status",
-    description: "See block closures and get routed to an open safari zone.",
-    prompt:
-      "Check live Yala National Park block openings and suggest the best open block right now.",
+    description: "Read block closures and route around closed zones automatically.",
+    prompt: YALA_PROMPT,
     icon: TreesIcon,
   },
   {
     tag: "Scenic rail",
     title: "Kandy to Ella trains",
-    description: "Search Sri Lanka Railways schedules and seats.",
-    prompt: "Search available train schedules from Kandy to Ella for tomorrow morning.",
+    description: "Search Sri Lanka Railways partner-allocated seats.",
+    prompt: TRAIN_PROMPT,
     icon: TrainFrontIcon,
   },
 ];
+
+const SOURCE_LABELS = {
+  hotel: "Hotel",
+  railways: "Railways",
+  wildlife: "Wildlife",
+  immigration: "Immigration",
+} as const;
 
 export function ConciergePage() {
   const auth = useStoredAuth();
@@ -91,23 +102,42 @@ export function ConciergePage() {
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [tripState, setTripState] = useState<TripStateResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const health = useQuery({ queryKey: ["health"], queryFn: fetchConciergeHealth, retry: false });
+
   const chat = useMutation({
     mutationFn: (message: string) =>
-      sendConciergeMessage(auth?.accessToken ?? null, message, sessionId, auth?.subject),
+      sendConciergeMessage(auth?.accessToken ?? null, message, sessionId),
   });
+
+  const execute = useMutation({
+    mutationFn: (activeSessionId: string) =>
+      executeConciergeTrip(auth?.accessToken ?? null, activeSessionId),
+  });
+
+  const hasActiveTask = Boolean(
+    tripState?.tasks.some(
+      (task) =>
+        task.state === "working" || task.state === "input-required" || task.state === "submitted",
+    ),
+  );
+
+  const liveStatus = useQuery({
+    queryKey: ["session-status", sessionId, auth?.accessToken],
+    queryFn: () => fetchSessionStatus(auth?.accessToken ?? null, sessionId ?? ""),
+    enabled: Boolean(auth?.accessToken && sessionId && (hasActiveTask || tripState?.consent)),
+    refetchInterval: hasActiveTask ? 4_000 : false,
+  });
+
+  const currentTrip = liveStatus.data ?? tripState;
+  const identityServerReady = isWso2Configured();
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, chat.isPending]);
-
-  const identityServerReady = isWso2Configured();
-  const missingScopes = auth
-    ? REQUESTED_PUBLIC_SCOPES.filter((scope) => !auth.scopes.includes(scope))
-    : [];
 
   async function continueToSignIn() {
     setConsentOpen(false);
@@ -119,9 +149,20 @@ export function ConciergePage() {
     }
   }
 
+  async function continueAsDemoGuest() {
+    setConsentOpen(false);
+    setError(null);
+    try {
+      await signInDemoGuest();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo sign-in failed.");
+    }
+  }
+
   function resetTrip() {
     setMessages([]);
     setSessionId(undefined);
+    setTripState(null);
     setError(null);
   }
 
@@ -139,11 +180,12 @@ export function ConciergePage() {
     chat.mutate(message, {
       onSuccess: (result) => {
         setSessionId(result.session_id);
+        setTripState(result);
         setMessages((previous) => [
           ...previous,
           {
             role: "concierge",
-            text: result.reply || "Request processed.",
+            text: result.reply || "Itinerary prepared.",
             toolTrace: result.tool_trace,
           },
         ]);
@@ -169,16 +211,43 @@ export function ConciergePage() {
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+        return;
+      }
       if (!chat.isPending) {
         submitPrompt(input);
       }
     }
   }
 
+  function completeBookings() {
+    if (!sessionId) return;
+    setError(null);
+    execute.mutate(sessionId, {
+      onSuccess: (result) => {
+        setTripState(result);
+        setMessages((previous) => [
+          ...previous,
+          {
+            role: "concierge",
+            text: result.reply,
+            toolTrace: result.tool_trace,
+          },
+        ]);
+      },
+      onError: (err) => setError(err.message),
+    });
+  }
+
+  const consentHref = currentTrip?.consent
+    ? currentTrip.consent.consent_url ||
+      `${CEYLONGATE_WEB_URL}/consent/${currentTrip.consent.request_id}`
+    : null;
+
   return (
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <span className="flex size-9 items-center justify-center bg-primary text-primary-foreground">
               <CompassIcon className="size-5" aria-hidden="true" />
@@ -190,7 +259,7 @@ export function ConciergePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {messages.length > 0 && (
-              <Button variant="outline" size="sm" onClick={resetTrip}>
+              <Button type="button" variant="outline" size="sm" onClick={resetTrip}>
                 <RotateCcwIcon aria-hidden="true" />
                 New trip
               </Button>
@@ -201,13 +270,13 @@ export function ConciergePage() {
                   <span aria-hidden="true" className="size-1.5 bg-success" />
                   <span className="max-w-36 truncate">{auth.displayName}</span>
                 </Badge>
-                <Button variant="ghost" size="sm" onClick={clearStoredAuth}>
+                <Button type="button" variant="ghost" size="sm" onClick={clearStoredAuth}>
                   <LogOutIcon aria-hidden="true" />
                   Sign out
                 </Button>
               </>
             ) : (
-              <Button size="sm" onClick={() => setConsentOpen(true)}>
+              <Button type="button" size="sm" onClick={() => setConsentOpen(true)}>
                 <ShieldCheckIcon aria-hidden="true" />
                 Sign in
               </Button>
@@ -216,189 +285,291 @@ export function ConciergePage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-5 sm:px-6">
-        {health.isError && (
-          <Alert variant="destructive">
-            <AlertCircleIcon aria-hidden="true" />
-            <AlertDescription>The concierge service is unavailable right now.</AlertDescription>
-          </Alert>
-        )}
-        {missingScopes.length > 0 && (
-          <Alert>
-            <ShieldAlertIcon aria-hidden="true" />
-            <AlertDescription>
-              More permissions are needed to book your full itinerary.
-            </AlertDescription>
-            <AlertAction>
-              <Button variant="outline" size="sm" onClick={() => setConsentOpen(true)}>
-                Reconnect
-              </Button>
-            </AlertAction>
-          </Alert>
-        )}
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-4 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_360px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {health.isError && (
+            <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden="true" />
+              <AlertDescription>
+                The hotel agent service is unavailable. Start it with make dev-hotel-agent.
+              </AlertDescription>
+            </Alert>
+          )}
 
-        <Card className="min-h-[34rem] flex-1">
-          <CardContent className="flex-1 overflow-y-auto">
-            {messages.length === 0 ? (
-              <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 py-8 text-center">
-                <span className="flex size-12 items-center justify-center bg-primary text-primary-foreground">
-                  <CompassIcon className="size-6" aria-hidden="true" />
-                </span>
-                <div className="flex flex-col gap-2">
-                  <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                    Where in Sri Lanka shall we take you?
-                  </h2>
-                  <p className="text-muted-foreground">
-                    Plan scenic rail journeys, check Yala safari openings and confirm travel details
-                    in one place.
-                  </p>
+          <Card className="min-h-[34rem] flex-1">
+            <CardContent className="flex-1 overflow-y-auto">
+              {messages.length === 0 ? (
+                <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 py-8 text-center">
+                  <span className="flex size-12 items-center justify-center bg-primary text-primary-foreground">
+                    <CompassIcon className="size-6" aria-hidden="true" />
+                  </span>
+                  <div className="flex flex-col gap-2">
+                    <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                      Where in Sri Lanka shall we take you?
+                    </h2>
+                    <p className="text-muted-foreground">
+                      Plan your hotel stay, scenic rail journeys, Yala safari permits, and ETA in
+                      one governed flow.
+                    </p>
+                  </div>
+                  <div className="grid w-full gap-3 text-left sm:grid-cols-3">
+                    {starterPrompts.map((starter) => {
+                      const Icon = starter.icon;
+                      return (
+                        <button
+                          key={starter.title}
+                          type="button"
+                          onClick={() => setInput(starter.prompt)}
+                          className="text-left"
+                        >
+                          <Card size="sm" className="h-full transition-colors hover:bg-muted">
+                            <CardHeader>
+                              <div className="flex items-center justify-between gap-2">
+                                <Badge variant="secondary">{starter.tag}</Badge>
+                                <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                              </div>
+                              <CardTitle>{starter.title}</CardTitle>
+                              <CardDescription>{starter.description}</CardDescription>
+                            </CardHeader>
+                          </Card>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid w-full gap-3 text-left sm:grid-cols-3">
-                  {starterPrompts.map((starter) => {
-                    const Icon = starter.icon;
-                    return (
-                      <button
-                        key={starter.title}
-                        type="button"
-                        onClick={() => setInput(starter.prompt)}
-                        className="text-left"
+              ) : (
+                <div className="mx-auto flex max-w-3xl flex-col gap-5">
+                  {messages.map((message, index) =>
+                    message.role === "guest" ? (
+                      <div
+                        key={index}
+                        className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground"
                       >
-                        <Card size="sm" className="h-full transition-colors hover:bg-muted">
-                          <CardHeader>
-                            <div className="flex items-center justify-between gap-2">
-                              <Badge variant="secondary">{starter.tag}</Badge>
-                              <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                            </div>
-                            <CardTitle>{starter.title}</CardTitle>
-                            <CardDescription>{starter.description}</CardDescription>
-                          </CardHeader>
-                        </Card>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="mx-auto flex max-w-3xl flex-col gap-5">
-                {messages.map((message, index) =>
-                  message.role === "guest" ? (
-                    <div
-                      key={index}
-                      className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground"
-                    >
-                      <p className="text-[10px] tracking-wide uppercase opacity-80">
-                        {auth?.displayName ?? "Guest"}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap">
-                        {message.text}
-                      </p>
-                    </div>
-                  ) : (
-                    <div key={index} className="mr-auto flex max-w-2xl items-start gap-3">
-                      <span className="flex size-8 shrink-0 items-center justify-center border bg-muted text-primary">
-                        <CompassIcon className="size-4" aria-hidden="true" />
-                      </span>
-                      <div className="border bg-muted/50 px-4 py-3">
-                        <p className="mb-1.5 text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Cinnamon Life Concierge
+                        <p className="text-[10px] tracking-wide uppercase opacity-80">
+                          {auth?.displayName ?? "Guest"}
                         </p>
-                        <FormattedText text={message.text} />
-                        <ProtocolTrace steps={message.toolTrace} />
+                        <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap">
+                          {message.text}
+                        </p>
                       </div>
-                    </div>
-                  ),
-                )}
-                {chat.isPending && (
-                  <p className="flex items-center gap-2 text-muted-foreground">
-                    <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-                    Planning your itinerary…
-                  </p>
-                )}
-                <div ref={endRef} />
-              </div>
-            )}
-          </CardContent>
+                    ) : (
+                      <div key={index} className="mr-auto flex max-w-2xl items-start gap-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center border bg-muted text-primary">
+                          <CompassIcon className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="border bg-muted/50 px-4 py-3">
+                          <p className="mb-1.5 text-[10px] tracking-wide text-muted-foreground uppercase">
+                            Cinnamon Life Concierge
+                          </p>
+                          <FormattedText text={message.text} />
+                          <ProtocolTrace steps={message.toolTrace} />
+                        </div>
+                      </div>
+                    ),
+                  )}
+                  {chat.isPending && (
+                    <p className="flex items-center gap-2 text-muted-foreground">
+                      <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                      Checking live park and rail availability…
+                    </p>
+                  )}
+                  <div ref={endRef} />
+                </div>
+              )}
+            </CardContent>
 
-          <CardFooter className="flex-col items-stretch gap-3 border-t">
-            {error && (
-              <Alert variant="destructive">
-                <AlertCircleIcon aria-hidden="true" />
-                <AlertDescription>{error}</AlertDescription>
-                {!auth && (
-                  <AlertAction>
-                    <Button variant="outline" size="sm" onClick={() => setConsentOpen(true)}>
-                      Sign in again
-                    </Button>
-                  </AlertAction>
-                )}
-              </Alert>
-            )}
-            <form onSubmit={submit} className="flex flex-col gap-2">
-              <Textarea
-                aria-label="Message the concierge"
-                rows={2}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Ask the concierge to plan or book your Sri Lanka trip (Enter to send)"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {auth ? (
-                    <Badge variant="outline" className="text-success">
-                      <ShieldCheckIcon aria-hidden="true" />
-                      Ready to book
-                    </Badge>
-                  ) : (
+            <CardFooter className="flex-col items-stretch gap-3 border-t">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertCircleIcon aria-hidden="true" />
+                  <AlertDescription>{error}</AlertDescription>
+                  {!auth && (
+                    <AlertAction>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setConsentOpen(true)}
+                      >
+                        Sign in again
+                      </Button>
+                    </AlertAction>
+                  )}
+                </Alert>
+              )}
+              <form onSubmit={submit} className="flex flex-col gap-2">
+                <Textarea
+                  id="concierge-input"
+                  name="message"
+                  aria-label="Message the concierge"
+                  rows={2}
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Ask the concierge to plan your Sri Lanka trip (Enter to send)"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {auth ? (
+                      <Badge variant="outline" className="text-success">
+                        <ShieldCheckIcon aria-hidden="true" />
+                        Signed in
+                      </Badge>
+                    ) : (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        type="button"
+                        onClick={() => setConsentOpen(true)}
+                      >
+                        Sign in to plan
+                      </Button>
+                    )}
                     <Button
-                      variant="link"
-                      size="sm"
+                      variant="outline"
+                      size="xs"
                       type="button"
-                      onClick={() => setConsentOpen(true)}
+                      onClick={() => setInput(DEMO_PROMPT)}
                     >
-                      Sign in to book
+                      5-day Ella, Yala & ETA
+                    </Button>
+                  </div>
+                  {auth ? (
+                    <Button
+                      type="submit"
+                      size="icon"
+                      aria-label="Send"
+                      disabled={chat.isPending || !input.trim()}
+                    >
+                      {chat.isPending ? (
+                        <Loader2Icon className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ArrowUpIcon aria-hidden="true" />
+                      )}
+                    </Button>
+                  ) : (
+                    <Button type="button" onClick={() => setConsentOpen(true)}>
+                      <ShieldCheckIcon aria-hidden="true" />
+                      Sign in to send
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    type="button"
-                    onClick={() => setInput(DEMO_PROMPT)}
-                  >
-                    5-day Ella and Yala
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    type="button"
-                    onClick={() => setInput(EXPIRED_ETA_PROMPT)}
-                  >
-                    Check visa eligibility
-                  </Button>
                 </div>
-                {auth ? (
-                  <Button
-                    type="submit"
-                    size="icon"
-                    aria-label="Send"
-                    disabled={chat.isPending || !input.trim()}
-                  >
-                    {chat.isPending ? (
-                      <Loader2Icon className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ArrowUpIcon aria-hidden="true" />
+              </form>
+            </CardFooter>
+          </Card>
+        </div>
+
+        <aside className="flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Proposed itinerary</CardTitle>
+              <CardDescription>Each item shows which service provides it</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {currentTrip && currentTrip.plan.length > 0 ? (
+                currentTrip.plan.map((item, index) => (
+                  <div key={`${item.source}-${index}`} className="border p-3">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <Badge variant={item.source === "hotel" ? "secondary" : "outline"}>
+                        {SOURCE_LABELS[item.source]}
+                      </Badge>
+                    </div>
+                    <p className="text-sm font-medium text-foreground">{item.title}</p>
+                    <p className="text-xs text-muted-foreground">{item.detail}</p>
+                    {item.adapted_note && (
+                      <p className="mt-1.5 text-xs text-destructive">{item.adapted_note}</p>
                     )}
-                  </Button>
-                ) : (
-                  <Button type="button" onClick={() => setConsentOpen(true)}>
-                    <ShieldCheckIcon aria-hidden="true" />
-                    Sign in to send
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Ask the concierge to build an itinerary to see live hotel, rail, wildlife, and ETA
+                  steps here.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {currentTrip?.consent && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Government consent</CardTitle>
+                <CardDescription>
+                  Status: {currentTrip.consent.status}
+                  {currentTrip.consent.consent_id ? ` · ${currentTrip.consent.consent_id}` : ""}
+                </CardDescription>
+              </CardHeader>
+              <CardFooter className="flex-col items-stretch gap-2">
+                {consentHref && currentTrip.consent.status === "pending" && (
+                  <a
+                    href={consentHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Review on CeylonGate
+                    <ExternalLinkIcon aria-hidden="true" />
+                  </a>
+                )}
+                {currentTrip.bookings.length === 0 && (
+                  <Button type="button" disabled={execute.isPending} onClick={completeBookings}>
+                    {execute.isPending ? "Booking…" : "Consent approved — complete bookings"}
                   </Button>
                 )}
-              </div>
-            </form>
-          </CardFooter>
-        </Card>
+              </CardFooter>
+            </Card>
+          )}
+
+          {currentTrip && (currentTrip.bookings.length > 0 || currentTrip.tasks.length > 0) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Confirmed bookings & ETA status</CardTitle>
+                <CardDescription>Live from CeylonGate gateway & Sovereign Agent</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {currentTrip.bookings.map((booking) => (
+                  <div key={booking.reference} className="border p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">{booking.reference}</span>
+                      <Badge variant="secondary">{SOURCE_LABELS[booking.source]}</Badge>
+                    </div>
+                    <p className="mt-1 text-muted-foreground">{booking.summary}</p>
+                  </div>
+                ))}
+                {currentTrip.tasks.map((task) => (
+                  <div key={task.task_id} className="border p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">{task.task_id}</span>
+                      <Badge variant={task.state === "completed" ? "secondary" : "outline"}>
+                        {task.state}
+                      </Badge>
+                    </div>
+                    {task.status_message && (
+                      <p className="mt-1 text-muted-foreground">{task.status_message}</p>
+                    )}
+                    {task.travellers.length > 0 && (
+                      <ul className="mt-2 flex flex-col gap-1 border-t pt-2">
+                        {task.travellers.map((traveller) => (
+                          <li
+                            key={traveller.traveller}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span>{traveller.traveller}</span>
+                            <span className="font-medium text-foreground">
+                              {traveller.status}
+                              {traveller.eta_no ? ` · ${traveller.eta_no}` : ""}
+                              {traveller.verified ? " (verified)" : ""}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </aside>
       </main>
 
       <footer className="border-t px-4 py-3 text-xs text-muted-foreground sm:px-6">
@@ -409,6 +580,7 @@ export function ConciergePage() {
         open={consentOpen}
         onOpenChange={setConsentOpen}
         onConfirm={() => void continueToSignIn()}
+        onDemoSignIn={() => void continueAsDemoGuest()}
         identityServerReady={identityServerReady}
       />
     </div>

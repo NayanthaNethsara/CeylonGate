@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from "recharts";
 import { DataSourceBadge } from "@/components/data-source-badge";
 import { SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,14 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 import {
   Table,
   TableBody,
@@ -29,174 +36,238 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useTrains } from "@/lib/queries";
+import { formatColomboDate } from "@/lib/format";
+import { useDecideSuggestion, useLoad, useScan, useSuggestions } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
-
-const SUGGESTION_THRESHOLD = 85;
-
-const loadByDay = [62, 58, 66, 79, 91, 83, 55, 52, 60, 64, 76, 88, 80, 57].map((load, index) => ({
-  day: `${index + 1} Dec`,
-  load,
-}));
 
 const chartConfig = {
   load: { label: "Seats taken (%)", color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
-type Outcome = "pending" | "approved" | "declined";
-
 export function CapacityPage() {
-  const [outcome, setOutcome] = useState<Outcome>("pending");
-  const trains = useTrains();
+  const load = useLoad();
+  const suggestions = useSuggestions();
+  const decideSuggestion = useDecideSuggestion();
+  const scan = useScan();
+
+  const points = load.data?.points ?? [];
+  const thresholdPct = Math.round((load.data?.threshold ?? 0.85) * 100);
+  const chartData = points.map((point) => ({
+    day: formatColomboDate(point.date),
+    load: Math.round(point.load_factor * 100),
+    run_id: point.run_id,
+  }));
+
+  const peakLoad = chartData.reduce((max, item) => Math.max(max, item.load), 0);
+  const aboveThreshold = chartData.filter((item) => item.load >= thresholdPct).length;
+  const openSuggestions = (suggestions.data ?? []).filter((item) => item.status === "open");
+  const primary = openSuggestions[0] ?? null;
+  const others = openSuggestions.slice(1);
 
   return (
-    <StaffPortal role="supervisor">
+    <StaffPortal>
       <PageHeader
         eyebrow="Sri Lanka Railways · Kandy → Ella · next 14 days"
-        title="Saturday 5 December is almost full"
+        title={
+          openSuggestions.length > 0
+            ? `${openSuggestions.length} capacity ${openSuggestions.length === 1 ? "suggestion" : "suggestions"} ready for review`
+            : "Demand across Kandy → Ella runs"
+        }
         description="Demand comes from partner and citizen bookings combined. Names are never shown here."
+        action={
+          <div className="flex items-center gap-2">
+            <DataSourceBadge live={Boolean(load.data)} />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={scan.isPending}
+              onClick={() => scan.mutate()}
+            >
+              {scan.isPending ? "Scanning…" : "Scan demand"}
+            </Button>
+          </div>
+        }
       />
 
       <StatRow
         stats={[
-          { value: "91%", label: "Seats taken on the 08:45, Sat 5 Dec", tone: "problem" },
-          { value: "48", label: "Partner requests refused for that run" },
-          { value: "22", label: "Citizen seats still free (protected)" },
-          { value: outcome === "approved" ? "1" : "2", label: "Spare carriages at Kandy depot" },
+          {
+            value: `${peakLoad}%`,
+            label: "Peak load in next 14 days",
+            tone: peakLoad >= thresholdPct ? "problem" : "default",
+          },
+          { value: String(aboveThreshold), label: `Runs at or above ${thresholdPct}%` },
+          { value: String(openSuggestions.length), label: "Open carriage suggestions" },
+          {
+            value: String(load.data?.spare_carriages ?? 0),
+            label: "Spare carriages at Kandy depot",
+          },
         ]}
       />
 
       <SectionCard
         title="Seats taken per day"
-        description="08:45 run · all classes · dashed line = 85% suggestion threshold · demo data"
+        description={`1005 Podi Menike · 2nd class · dashed line = ${thresholdPct}% suggestion threshold`}
+        action={<DataSourceBadge live={Boolean(load.data)} />}
       >
-        <ChartContainer config={chartConfig} className="aspect-auto h-60 w-full">
-          <BarChart data={loadByDay} margin={{ top: 8, right: 8, left: -16 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis
-              dataKey="day"
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(value: string) => value.split(" ")[0]}
-            />
-            <YAxis domain={[0, 100]} tickLine={false} axisLine={false} unit="%" />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <ReferenceLine
-              y={SUGGESTION_THRESHOLD}
-              stroke="var(--destructive)"
-              strokeDasharray="4 4"
-            />
-            <Bar dataKey="load" isAnimationActive={false}>
-              {loadByDay.map((entry) => (
-                <Cell
-                  key={entry.day}
-                  fill={
-                    entry.load >= SUGGESTION_THRESHOLD ? "var(--destructive)" : "var(--color-load)"
-                  }
-                />
-              ))}
-            </Bar>
-          </BarChart>
-        </ChartContainer>
+        {chartData.length > 0 ? (
+          <ChartContainer config={chartConfig} className="aspect-auto h-60 w-full">
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16 }}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="day" tickLine={false} axisLine={false} />
+              <YAxis domain={[0, 100]} tickLine={false} axisLine={false} unit="%" />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <ReferenceLine y={thresholdPct} stroke="var(--destructive)" strokeDasharray="4 4" />
+              <Bar dataKey="load" isAnimationActive={false}>
+                {chartData.map((entry) => (
+                  <Cell
+                    key={entry.run_id}
+                    fill={entry.load >= thresholdPct ? "var(--destructive)" : "var(--color-load)"}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ChartContainer>
+        ) : (
+          <Note>{load.isPending ? "Loading 14-day demand…" : "Load forecast unavailable."}</Note>
+        )}
       </SectionCard>
 
       <SectionCard
         title="Live seat availability"
         description="From Sri Lanka Railways through the gateway"
-        action={<DataSourceBadge live={Boolean(trains.data)} />}
+        action={<DataSourceBadge live={Boolean(load.data)} />}
       >
-        {trains.data ? (
+        {points.length > 0 ? (
           <Table className="min-w-150">
             <TableHeader>
               <TableRow>
-                <TableHead>Train</TableHead>
-                <TableHead>Route</TableHead>
-                <TableHead>Departs</TableHead>
-                <TableHead>Arrives</TableHead>
-                <TableHead className="text-right">Seats free</TableHead>
-                <TableHead className="text-right">Fare</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Run ID</TableHead>
+                <TableHead className="text-right">Load</TableHead>
+                <TableHead className="text-right">Partner seats free</TableHead>
+                <TableHead className="text-right">Citizen seats free</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {trains.data.map((train) => (
-                <TableRow key={train.train_code}>
-                  <TableCell className="text-foreground">
-                    {train.train_code} · {train.train_name}
-                  </TableCell>
-                  <TableCell>
-                    {train.origin} → {train.destination}
-                  </TableCell>
-                  <TableCell>{train.departure_time}</TableCell>
-                  <TableCell>{train.arrival_time}</TableCell>
-                  <TableCell className="text-right">{train.available_seats}</TableCell>
-                  <TableCell className="text-right">
-                    LKR {train.fare_lkr.toLocaleString()}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {points.map((point) => {
+                const loadPct = Math.round(point.load_factor * 100);
+                return (
+                  <TableRow key={point.run_id}>
+                    <TableCell className="text-foreground">
+                      {formatColomboDate(point.date)}
+                    </TableCell>
+                    <TableCell>{point.run_id}</TableCell>
+                    <TableCell
+                      className={
+                        loadPct >= thresholdPct
+                          ? "text-right font-semibold text-destructive"
+                          : "text-right"
+                      }
+                    >
+                      {loadPct}%
+                    </TableCell>
+                    <TableCell className="text-right">{point.available_partner}</TableCell>
+                    <TableCell className="text-right">{point.available_citizen}</TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         ) : (
-          <Note>
-            {trains.isPending
-              ? "Loading live seats…"
-              : "The gateway is not reachable. Start it with make dev-gateway to see live seats."}
-          </Note>
+          <Note>{load.isPending ? "Loading live seats…" : "No runs returned."}</Note>
         )}
       </SectionCard>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">
-              Add one 2nd class carriage to the 08:45 on Sat 5 Dec
+              {primary
+                ? `Add one ${primary.evidence.class} class carriage to ${primary.evidence.train} (${primary.evidence.date})`
+                : "No open carriage suggestions"}
             </CardTitle>
-            <CardAction>
-              <Badge>Needs your approval</Badge>
-            </CardAction>
+            {primary && (
+              <CardAction>
+                <Badge>Needs your approval</Badge>
+              </CardAction>
+            )}
           </CardHeader>
-          <CardContent>
-            <p className="text-sm leading-relaxed">
-              The run is 91% full four days early, and 48 partner requests were refused. One spare
-              carriage at Kandy depot adds 60 seats. By the citizen rule, 18 of them are kept for
-              citizens and 42 are open to partners.
-            </p>
-          </CardContent>
-          <CardFooter className="gap-2">
-            {outcome === "pending" ? (
+          <CardContent className="flex flex-col gap-3">
+            {decideSuggestion.error && (
+              <Alert variant="destructive">
+                <AlertDescription>{decideSuggestion.error.message}</AlertDescription>
+              </Alert>
+            )}
+            {primary ? (
               <>
-                <Button size="lg" onClick={() => setOutcome("approved")}>
-                  Approve carriage
-                </Button>
-                <Button size="lg" variant="outline" onClick={() => setOutcome("declined")}>
-                  Decline
-                </Button>
+                <p className="text-sm leading-relaxed">{primary.ai_text}</p>
+                <Note>
+                  {primary.evidence.depart_time.slice(0, 5)} · {primary.evidence.carriage_seats}{" "}
+                  seats added ({primary.evidence.seats_for_citizens} for citizens,{" "}
+                  {primary.evidence.seats_for_partners} for partners)
+                </Note>
               </>
             ) : (
-              <p
-                role="status"
-                className={outcome === "approved" ? "font-semibold text-primary" : "font-semibold"}
-              >
-                {outcome === "approved"
-                  ? "Approved. 60 seats added: 18 for citizens, 42 for partners."
-                  : "Declined. The suggestion is closed and recorded."}
-              </p>
+              <Note>
+                All runs are within capacity or suggestions have been decided. Use Scan demand to
+                check again.
+              </Note>
             )}
-          </CardFooter>
+          </CardContent>
+          {primary && (
+            <CardFooter className="gap-2">
+              <Button
+                type="button"
+                size="lg"
+                disabled={decideSuggestion.isPending}
+                onClick={() => decideSuggestion.mutate({ id: primary.id, decision: "approve" })}
+              >
+                Approve carriage
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                disabled={decideSuggestion.isPending}
+                onClick={() => decideSuggestion.mutate({ id: primary.id, decision: "decline" })}
+              >
+                Decline
+              </Button>
+            </CardFooter>
+          )}
         </Card>
 
-        <SectionCard title="Also open">
-          <Item variant="muted" size="sm">
-            <ItemContent>
-              <ItemTitle>Sat 12 Dec · 08:45 · 88% taken</ItemTitle>
-              <ItemDescription>
-                Suggest: add one carriage · 1 spare left after the one above
-              </ItemDescription>
-            </ItemContent>
-          </Item>
-          <Note className="pt-3">
-            Suggestions are made from booking numbers. The decision and your name are recorded.
-          </Note>
+        <SectionCard title="Other suggestions">
+          {others.length > 0 ? (
+            <ItemGroup className="gap-2">
+              {others.map((item) => (
+                <Item key={item.id} variant="muted" size="sm">
+                  <ItemContent>
+                    <ItemTitle>
+                      {item.evidence.date} · {Math.round(item.evidence.load_factor * 100)}% taken
+                    </ItemTitle>
+                    <ItemDescription>{item.target}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={decideSuggestion.isPending}
+                      onClick={() => decideSuggestion.mutate({ id: item.id, decision: "approve" })}
+                    >
+                      Approve
+                    </Button>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          ) : (
+            <Note>
+              Suggestions are made from booking numbers. The decision and your name are recorded.
+            </Note>
+          )}
         </SectionCard>
       </div>
     </StaffPortal>

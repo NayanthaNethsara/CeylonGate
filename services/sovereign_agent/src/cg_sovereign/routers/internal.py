@@ -30,6 +30,7 @@ class CaseSummary(BaseModel):
     flagged: int
     first_flag: str | None
     recommendation: str | None
+    override: bool | None
     sla_due_at: datetime | None
     created_at: datetime
 
@@ -47,6 +48,7 @@ def _summary(case: Case) -> CaseSummary:
         flagged=len(flagged),
         first_flag=case.flags[0]["rule_id"] if case.flags else None,
         recommendation=case.recommendation,
+        override=case.override,
         sla_due_at=case.sla_due_at,
         created_at=case.created_at,
     )

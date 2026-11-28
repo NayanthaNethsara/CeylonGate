@@ -1,0 +1,389 @@
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Literal
+
+from cg_common.errors import CGError
+from cg_common.ids import new_id, user_ref
+from cg_common.sealing import seal, unseal
+from cg_common.signing import sign_claims
+from cg_common.telemetry import current_trace_id
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_sovereign.briefs import eta_brief, group_brief
+from cg_sovereign.clients import sandbox
+from cg_sovereign.models import Case, PendingQuery
+from cg_sovereign.policy import (
+    TravellerFacts,
+    accommodation_missing,
+    evaluate_traveller,
+    thresholds,
+)
+from cg_sovereign.state import move
+
+OFFICER_SLA = timedelta(hours=4)
+ACCOMMODATION_FIELDS = ["property_name", "booking_ref", "check_in", "check_out", "guest_count"]
+
+
+class InboundTask:
+    def __init__(self, task_id: str, context_id: str, meta: dict[str, Any]) -> None:
+        self.task_id = task_id
+        self.context_id = context_id
+        self.partner_id = str(meta["partner_id"])
+        self.partner_name = str(meta.get("partner_name", ""))
+        self.consent_id = meta.get("consent_id")
+        self.travellers = list(meta.get("travellers", []))
+
+
+async def case_for_task(session: AsyncSession, task_id: str) -> Case | None:
+    return await session.scalar(select(Case).where(Case.a2a_task_id == task_id))
+
+
+async def load_case(session: AsyncSession, case_id: str) -> Case:
+    case = await session.get(Case, case_id)
+    if case is None:
+        raise CGError("NOT_FOUND", "Case not found")
+    return case
+
+
+def _doc(traveller: dict[str, Any]) -> str:
+    return str(unseal(traveller["doc_sealed"]))
+
+
+async def _facts(document_no: str) -> TravellerFacts:
+    record = await sandbox("GET", f"/immigration/travellers/{document_no}")
+    history = await sandbox("GET", f"/immigration/history/{document_no}")
+    watch = await sandbox("GET", f"/immigration/watchlist/{document_no}")
+    return TravellerFacts(
+        passport_expiry=date.fromisoformat(record["passport_expiry"]),
+        full_name=record["full_name"],
+        previous_names=[
+            (visit["name_on_record"], date.fromisoformat(visit["entry_date"])) for visit in history
+        ],
+        prior_overstay=any(not visit["compliant"] for visit in history),
+        watchlisted=bool(watch["listed"]),
+    )
+
+
+async def _approve(case: Case, traveller: dict[str, Any], decided_by: str) -> None:
+    arrival = date.fromisoformat(case.request["arrival_date"])
+    valid_until = arrival + timedelta(days=30)
+    document_no = _doc(traveller)
+    eta = await sandbox(
+        "POST",
+        "/immigration/etas",
+        json={
+            "passport_no": document_no,
+            "valid_from": arrival.isoformat(),
+            "valid_until": valid_until.isoformat(),
+            "case_id": case.id,
+        },
+    )
+    issued_at = datetime.now(UTC)
+    traveller.update(
+        decision="approved",
+        decided_by=decided_by,
+        eta_no=eta["eta_no"],
+        valid_from=arrival.isoformat(),
+        valid_until=valid_until.isoformat(),
+        outcome_jws=sign_claims(
+            {
+                "eta_no": eta["eta_no"],
+                "status": "approved",
+                "valid_from": arrival.isoformat(),
+                "valid_until": valid_until.isoformat(),
+                "traveller_ref": user_ref(document_no),
+                "case_id": case.id,
+                "issued_at": int(issued_at.timestamp()),
+            }
+        ),
+    )
+
+
+def _reject(case: Case, traveller: dict[str, Any], decided_by: str) -> None:
+    traveller.update(
+        decision="rejected",
+        decided_by=decided_by,
+        outcome_jws=sign_claims(
+            {
+                "eta_no": None,
+                "status": "rejected",
+                "traveller_ref": user_ref(_doc(traveller)),
+                "case_id": case.id,
+                "issued_at": int(datetime.now(UTC).timestamp()),
+            }
+        ),
+    )
+
+
+def _finish_if_decided(session: AsyncSession, case: Case, actor: str) -> bool:
+    if any(traveller.get("decision") is None for traveller in case.travellers):
+        return False
+    approved = any(traveller["decision"] == "approved" for traveller in case.travellers)
+    target = "completed" if approved else "rejected"
+    move(session, case, target, actor, "Every traveller decided")
+    return True
+
+
+async def _evaluate_eta(session: AsyncSession, case: Case) -> None:
+    limits = await thresholds(session)
+    arrival = date.fromisoformat(case.request["arrival_date"])
+    departure = date.fromisoformat(case.request["departure_date"])
+    travellers = [dict(traveller) for traveller in case.travellers]
+    for traveller in travellers:
+        if traveller.get("decision") is not None:
+            continue
+        flags = evaluate_traveller(await _facts(_doc(traveller)), arrival, departure, limits)
+        traveller["flags"] = [flag.as_dict() for flag in flags]
+        if not flags:
+            await _approve(case, traveller, "policy")
+    case.travellers = travellers
+    case.flags = [
+        {"traveller": traveller["label"], **flag}
+        for traveller in travellers
+        for flag in traveller["flags"]
+    ]
+    if _finish_if_decided(session, case, "policy"):
+        return
+    flagged = [
+        {"label": traveller["label"], "flags": traveller["flags"]}
+        for traveller in travellers
+        if traveller.get("decision") is None
+    ]
+    brief = await eta_brief(
+        flagged,
+        {
+            "arrival_date": case.request["arrival_date"],
+            "departure_date": case.request["departure_date"],
+            "purpose": case.request.get("purpose", "tourism"),
+            "travellers": len(travellers),
+            "accommodation_confirmed": not accommodation_missing(case.request),
+        },
+    )
+    case.brief = brief.model_dump()
+    case.recommendation = brief.recommendation
+    case.sla_due_at = datetime.now(UTC) + OFFICER_SLA
+    approved = sum(1 for traveller in travellers if traveller.get("decision") == "approved")
+    move(
+        session,
+        case,
+        "awaiting_officer",
+        "policy",
+        f"{approved} approved by policy, {len(flagged)} flagged for an officer",
+    )
+
+
+async def submit_eta(session: AsyncSession, inbound: InboundTask, data: dict[str, Any]) -> Case:
+    if not inbound.travellers:
+        raise CGError("VALIDATION_ERROR", "An ETA application needs at least one traveller")
+    case = Case(
+        id=new_id("case"),
+        a2a_task_id=inbound.task_id,
+        context_id=inbound.context_id,
+        partner_id=inbound.partner_id,
+        partner_name=inbound.partner_name,
+        consent_id=inbound.consent_id,
+        skill="eta_application",
+        state="",
+        request={
+            "arrival_date": str(data["arrival_date"]),
+            "departure_date": str(data["departure_date"]),
+            "purpose": str(data.get("purpose", "tourism")),
+            "accommodation": data.get("accommodation") or {},
+        },
+        travellers=[
+            {
+                "token": traveller["token"],
+                "label": f"Traveller {index}",
+                "doc_sealed": seal(traveller["document_no"]),
+                "flags": [],
+                "decision": None,
+            }
+            for index, traveller in enumerate(inbound.travellers, start=1)
+        ],
+        trace_id=current_trace_id(),
+    )
+    session.add(case)
+    move(session, case, "submitted", "partner_agent", "Submitted by partner agent")
+    move(session, case, "working", "policy", "Checks started")
+    if accommodation_missing(case.request):
+        session.add(
+            PendingQuery(
+                id=new_id("qry"),
+                case_id=case.id,
+                query_type="proof_of_accommodation",
+                fields={"fields": ACCOMMODATION_FIELDS},
+            )
+        )
+        move(session, case, "input_required", "policy", "Asked partner for accommodation")
+    else:
+        await _evaluate_eta(session, case)
+    await session.commit()
+    return case
+
+
+async def submit_group_permit(
+    session: AsyncSession, inbound: InboundTask, data: dict[str, Any]
+) -> Case:
+    created = await sandbox(
+        "POST",
+        "/wildlife/group-requests",
+        json={
+            "block_id": data["block"],
+            "date": data["date"],
+            "jeeps": int(data["jeeps"]),
+            "start_time": str(data.get("preferred_start", "06:00")),
+        },
+    )
+    slots = await sandbox(
+        "GET", "/wildlife/slots", params={"date": data["date"], "block": data["block"]}
+    )
+    request = {
+        "block": data["block"],
+        "date": data["date"],
+        "jeeps": int(data["jeeps"]),
+        "preferred_start": str(data.get("preferred_start", "06:00")),
+        "sandbox_request_id": created["request_id"],
+    }
+    brief = await group_brief(request, {"slots": slots})
+    case = Case(
+        id=new_id("case"),
+        a2a_task_id=inbound.task_id,
+        context_id=inbound.context_id,
+        partner_id=inbound.partner_id,
+        partner_name=inbound.partner_name,
+        consent_id=inbound.consent_id,
+        skill="group_permit_request",
+        state="",
+        request=request,
+        brief=brief.model_dump(),
+        recommendation=brief.recommendation,
+        sla_due_at=datetime.now(UTC) + OFFICER_SLA,
+        trace_id=current_trace_id(),
+    )
+    session.add(case)
+    move(session, case, "submitted", "partner_agent", "Submitted by partner agent")
+    move(session, case, "working", "policy", "Checks started")
+    move(session, case, "awaiting_officer", "policy", "Group permits always go to the warden")
+    await session.commit()
+    return case
+
+
+async def answer_input(session: AsyncSession, case: Case, data: dict[str, Any]) -> Case:
+    if case.state != "input_required":
+        raise CGError("CONFLICT", "This task is not waiting for input")
+    if case.skill == "group_permit_request":
+        accepted = bool(data.get("accept"))
+        await sandbox(
+            "PATCH",
+            f"/wildlife/group-requests/{case.request['sandbox_request_id']}",
+            json={"status": "accepted" if accepted else "rejected"},
+        )
+        move(session, case, "working", "partner_agent", "Partner answered the counter-offer")
+        if accepted:
+            await _issue_group_permits(case)
+            move(session, case, "completed", "partner_agent", "Partner accepted the new start time")
+        else:
+            move(session, case, "rejected", "partner_agent", "Partner declined the counter-offer")
+        await session.commit()
+        return case
+
+    query = await session.scalar(
+        select(PendingQuery).where(
+            PendingQuery.case_id == case.id, PendingQuery.answered_at.is_(None)
+        )
+    )
+    move(session, case, "working", "partner_agent", "Partner agent answered")
+    if query is not None and query.query_type == "proof_of_accommodation":
+        query.answer = data
+        query.answered_at = datetime.now(UTC)
+        case.request = {**case.request, "accommodation": data}
+        await _evaluate_eta(session, case)
+    else:
+        case.request = {**case.request, "officer_answer": data}
+        move(session, case, "awaiting_officer", "partner_agent", "Answer returned to the officer")
+    await session.commit()
+    return case
+
+
+async def officer_decide(
+    session: AsyncSession,
+    case: Case,
+    decision: Literal["approve", "reject"],
+    officer_id: str,
+    note: str | None,
+) -> Case:
+    if case.skill != "eta_application" or case.state != "awaiting_officer":
+        raise CGError("CONFLICT", "This case is not waiting for an ETA decision")
+    if case.recommendation and decision != case.recommendation and not note:
+        raise CGError("VALIDATION_ERROR", "A note is required when you disagree with the advice")
+    travellers = [dict(traveller) for traveller in case.travellers]
+    for traveller in travellers:
+        if traveller.get("decision") is None:
+            if decision == "approve":
+                await _approve(case, traveller, officer_id)
+            else:
+                _reject(case, traveller, officer_id)
+    case.travellers = travellers
+    case.decision = decision
+    case.decided_by = officer_id
+    case.decision_note = note
+    case.override = case.recommendation is not None and decision != case.recommendation
+    _finish_if_decided(session, case, officer_id)
+    await session.commit()
+    return case
+
+
+async def officer_request_info(
+    session: AsyncSession, case: Case, question: str, officer_id: str
+) -> Case:
+    if case.state != "awaiting_officer":
+        raise CGError("CONFLICT", "This case is not waiting for an officer")
+    case.officer_question = question
+    session.add(
+        PendingQuery(
+            id=new_id("qry"),
+            case_id=case.id,
+            query_type="officer_question",
+            fields={"question": question},
+        )
+    )
+    move(session, case, "input_required", officer_id, "Officer asked for more information")
+    await session.commit()
+    return case
+
+
+async def _issue_group_permits(case: Case) -> None:
+    result = await sandbox("GET", f"/wildlife/group-requests/{case.request['sandbox_request_id']}")
+    case.request = {**case.request, "permit_nos": result["permit_nos"]}
+
+
+async def warden_decide(
+    session: AsyncSession,
+    case: Case,
+    decision: Literal["approve", "counter_offer", "reject"],
+    start_time: str | None,
+    officer_id: str,
+    note: str | None,
+) -> Case:
+    if case.skill != "group_permit_request" or case.state != "awaiting_officer":
+        raise CGError("CONFLICT", "This case is not waiting for a warden decision")
+    request_id = case.request["sandbox_request_id"]
+    status = {"approve": "approved", "counter_offer": "counter_offered", "reject": "rejected"}
+    body: dict[str, Any] = {"status": status[decision]}
+    if start_time:
+        body["decided_start_time"] = start_time
+    await sandbox("PATCH", f"/wildlife/group-requests/{request_id}", json=body)
+    case.decision = decision
+    case.decided_by = officer_id
+    case.decision_note = note
+    case.override = case.recommendation is not None and decision != case.recommendation
+    case.request = {**case.request, "offered_start": start_time}
+    if decision == "approve":
+        await _issue_group_permits(case)
+        move(session, case, "completed", officer_id, "Warden approved the group permit")
+    elif decision == "counter_offer":
+        move(session, case, "input_required", officer_id, f"Warden offered {start_time}")
+    else:
+        move(session, case, "rejected", officer_id, "Warden rejected the request")
+    await session.commit()
+    return case

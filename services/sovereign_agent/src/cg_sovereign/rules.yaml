@@ -1,0 +1,20 @@
+R1_PASSPORT_VALIDITY:
+  description: Passport valid under 6 months after arrival
+  severity: medium
+  months_after_arrival: 6
+R2_NAME_MISMATCH:
+  description: Name differs from an earlier visit with the same passport number
+  severity: medium
+R3_PRIOR_OVERSTAY:
+  description: Any earlier overstay
+  severity: high
+R4_WATCHLIST:
+  description: On the watchlist
+  severity: high
+R5_ACCOMMODATION:
+  description: No accommodation information for the first night
+  action: ask_partner
+R6_STAY_LENGTH:
+  description: Stay longer than the limit
+  severity: medium
+  max_days: 30

@@ -1,0 +1,210 @@
+from typing import Any
+
+from cg_common.errors import CGError
+from cg_common.ids import new_id
+from cg_common.telemetry import current_trace_id
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_gateway.models import Booking
+from cg_gateway.pipeline import CallContext
+from cg_gateway.sandbox import sandbox_call
+
+
+def _available_key(ctx: CallContext) -> str:
+    return "available_citizen" if ctx.channel == "citizen" else "available_partner"
+
+
+async def search_trains(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    params = {
+        key: value
+        for key in ("origin", "destination", "date", "class")
+        if (value := ctx.params.get(key))
+    }
+    runs = await sandbox_call("GET", "/railways/trains", params=params)
+    pax = int(ctx.params.get("pax") or 1)
+    key = _available_key(ctx)
+    return {
+        "runs": [
+            {
+                "run_id": run["run_id"],
+                "train_no": run["train_no"],
+                "name": run["name"],
+                "origin": run["origin"],
+                "destination": run["destination"],
+                "date": run["date"],
+                "depart_time": run["depart_time"],
+                "arrive_time": run["arrive_time"],
+                "class": run["travel_class"],
+                "available_for_you": run[key],
+                "enough_for_party": run[key] >= pax,
+            }
+            for run in runs
+        ]
+    }
+
+
+async def _owned_booking(
+    session: AsyncSession, ctx: CallContext, booking: Booking | None
+) -> Booking:
+    owner_ok = booking is not None and (
+        booking.partner_id == ctx.partner_id
+        if ctx.channel == "partner"
+        else ctx.principal is not None and booking.user_ref == ctx.principal.user_ref
+    )
+    if booking is None or not owner_ok:
+        raise CGError("NOT_FOUND", "Booking not found")
+    return booking
+
+
+def _booking_owner(ctx: CallContext) -> str:
+    if ctx.principal and ctx.principal.user_ref:
+        return ctx.principal.user_ref
+    return ctx.traveller_refs[0]
+
+
+async def book_seats(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    result = await sandbox_call(
+        "POST",
+        "/railways/bookings",
+        json={
+            "run_id": ctx.params["run_id"],
+            "travellers": ctx.traveller_ids,
+            "channel": ctx.channel,
+        },
+    )
+    booking = Booking(
+        id=new_id("bkg"),
+        service="railways",
+        sandbox_ref=result["pnr"],
+        target=ctx.params["run_id"],
+        service_date=ctx.params["service_date"],
+        partner_id=ctx.partner_id,
+        channel=ctx.channel,
+        user_ref=_booking_owner(ctx),
+        traveller_refs=ctx.traveller_refs,
+        units=result["seats"],
+        consent_id=ctx.consent.id if ctx.consent else None,
+        trace_id=current_trace_id(),
+    )
+    session.add(booking)
+    await session.commit()
+    return {
+        "ref": booking.id,
+        "booking_id": booking.id,
+        "pnr": result["pnr"],
+        "run_id": result["run_id"],
+        "seats": result["seats"],
+        "status": "booked",
+    }
+
+
+async def cancel_booking(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await _owned_booking(
+        session, ctx, await session.get(Booking, str(ctx.params["booking_id"]))
+    )
+    return await _cancel(session, booking)
+
+
+async def _cancel(session: AsyncSession, booking: Booking) -> dict[str, Any]:
+    path = (
+        f"/railways/bookings/{booking.sandbox_ref}"
+        if booking.service == "railways"
+        else f"/wildlife/permits/{booking.sandbox_ref}"
+    )
+    await sandbox_call("DELETE", path)
+    booking.status = "cancelled"
+    await session.commit()
+    return {"ref": booking.id, "booking_id": booking.id, "status": "cancelled"}
+
+
+async def get_park_status(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    park = ctx.params.get("park") or "yala"
+    params = {"date": ctx.params["date"]} if ctx.params.get("date") else None
+    blocks = await sandbox_call("GET", f"/wildlife/parks/{park}/status", params=params)
+    return {"park": park, "blocks": blocks}
+
+
+async def search_slots(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    params = {key: value for key in ("park", "date", "block") if (value := ctx.params.get(key))}
+    slots = await sandbox_call("GET", "/wildlife/slots", params=params)
+    key = _available_key(ctx)
+    return {
+        "slots": [
+            {
+                "slot_id": slot["slot_id"],
+                "block_id": slot["block_id"],
+                "block_name": slot["block_name"],
+                "block_status": slot["block_status"],
+                "date": slot["date"],
+                "session": slot["session"],
+                "available_for_you": slot[key] if slot["block_status"] == "open" else 0,
+            }
+            for slot in slots
+        ]
+    }
+
+
+async def book_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    pax = int(ctx.params.get("pax") or len(ctx.traveller_ids))
+    result = await sandbox_call(
+        "POST",
+        "/wildlife/permits",
+        json={
+            "slot_id": ctx.params["slot_id"],
+            "pax": pax,
+            "travellers": ctx.traveller_ids,
+            "channel": ctx.channel,
+        },
+    )
+    booking = Booking(
+        id=new_id("bkg"),
+        service="wildlife",
+        sandbox_ref=result["permit_no"],
+        target=ctx.params["slot_id"],
+        service_date=ctx.params["service_date"],
+        partner_id=ctx.partner_id,
+        channel=ctx.channel,
+        user_ref=_booking_owner(ctx),
+        traveller_refs=ctx.traveller_refs,
+        units=pax,
+        consent_id=ctx.consent.id if ctx.consent else None,
+        trace_id=current_trace_id(),
+    )
+    session.add(booking)
+    await session.commit()
+    return {
+        "ref": booking.id,
+        "booking_id": booking.id,
+        "permit_no": result["permit_no"],
+        "slot_id": result["slot_id"],
+        "pax": pax,
+        "status": "issued",
+    }
+
+
+async def cancel_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await session.scalar(
+        select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
+    )
+    return await _cancel(session, await _owned_booking(session, ctx, booking))
+
+
+TOOL_EXECUTORS = {
+    "railways.search_trains": search_trains,
+    "railways.book_seats": book_seats,
+    "railways.cancel_booking": cancel_booking,
+    "wildlife.get_park_status": get_park_status,
+    "wildlife.search_slots": search_slots,
+    "wildlife.book_permit": book_permit,
+    "wildlife.cancel_permit": cancel_permit,
+}
+
+
+def resource_for(action: str, params: dict[str, Any]) -> str:
+    for key in ("run_id", "slot_id", "booking_id", "permit_no", "park"):
+        if params.get(key):
+            return str(params[key])
+    if params.get("origin"):
+        return f"{params.get('origin')}->{params.get('destination', '')}"
+    return action

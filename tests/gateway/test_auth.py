@@ -1,4 +1,6 @@
+import pytest
 from cg_common.auth import issue_local_token
+from cg_common.config import get_settings
 
 from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM
 from tests.system import Gateway, guest_token
@@ -163,3 +165,105 @@ async def test_token_exchange_needs_a_guest_token_from_a_known_app(gateway: Gate
         },
     )
     assert exchanged.status_code == 401
+
+
+async def test_revoked_key_and_wrong_audience_cannot_follow_up_a2a(gateway: Gateway) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import A2ARoute, PartnerCredential
+    from sqlalchemy import func
+
+    agent = await gateway.partner_token(*HILL)
+    async with get_database().session() as session:
+        session.add(
+            A2ARoute(
+                task_id="tsk_hill_follow_1",
+                partner_id="ptr_hillcountry",
+                skill="eta_application",
+                status="submitted",
+            )
+        )
+        await session.commit()
+
+    wrong_aud = issue_local_token(
+        "cl_hillcountry_agent",
+        ["immigration:eta.submit"],
+        cg_partner_id="ptr_hillcountry",
+        client_id="cl_hillcountry_agent",
+        aud="https://other.example",
+    )
+    bad_aud_resp = (
+        await gateway.client.post(
+            "/a2a/sovereign",
+            headers=_bearer(wrong_aud),
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "GetTask",
+                "params": {"id": "tsk_hill_follow_1"},
+            },
+        )
+    ).json()
+    assert bad_aud_resp["error"]["data"]["code"] == "UNAUTHENTICATED"
+
+    async with get_database().session() as session:
+        key = await session.get(PartnerCredential, "key_hillcountry")
+        assert key is not None
+        key.revoked_at = func.now()
+        await session.commit()
+
+    revoked_resp = (
+        await gateway.client.post(
+            "/a2a/sovereign",
+            headers=_bearer(agent),
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "GetTask",
+                "params": {"id": "tsk_hill_follow_1"},
+            },
+        )
+    ).json()
+    assert revoked_resp["error"]["data"]["code"] == "KEY_REVOKED"
+
+
+async def test_wso2_mode_blocks_local_credential_create_and_rotate_but_allows_revoke(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import PartnerUser
+
+    async with get_database().session() as session:
+        session.add(
+            PartnerUser(
+                id="pu_hill_dev",
+                partner_id="ptr_hillcountry",
+                email="dev@hillcountry.demo",
+                name="Dev",
+                role="developer",
+            )
+        )
+        await session.commit()
+
+    dev_headers = _bearer(guest_token("hill.dev", "dev@hillcountry.demo"))
+    wso2_settings = get_settings().model_copy(update={"auth_provider": "wso2"})
+    monkeypatch.setattr("cg_gateway.routers.partner_portal.get_settings", lambda: wso2_settings)
+
+    created = await gateway.client.post(
+        "/partner/credentials",
+        headers=dev_headers,
+        json={"name": "New Agent", "scopes": ["railways:read"], "environment": "production"},
+    )
+    assert created.status_code == 403
+
+    rotated = await gateway.client.post(
+        "/partner/credentials/key_hillcountry/rotate",
+        headers=dev_headers,
+    )
+    assert rotated.status_code == 403
+
+    revoked = await gateway.client.post(
+        "/partner/credentials/key_hillcountry/revoke",
+        headers=dev_headers,
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked_at"] is not None

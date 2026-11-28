@@ -238,11 +238,13 @@ def _require_role(user: PartnerUser, roles: set[str], action: str) -> None:
         raise CGError("FORBIDDEN", f"Your partner portal role cannot {action}")
 
 
-def _require_key_manager(user: PartnerUser) -> None:
+def _require_key_manager(user: PartnerUser, *, allow_wso2: bool = False) -> None:
     _require_role(user, KEY_MANAGERS, "manage agent keys")
-    if get_settings().auth_provider != "local":
+    if not allow_wso2 and get_settings().auth_provider != "local":
         raise CGError(
-            "UPSTREAM_ERROR", "Agent keys are managed through the identity server admin API"
+            "FORBIDDEN",
+            "Agent credentials are managed in the identity server when AUTH_PROVIDER=wso2; "
+            "you can still revoke keys here.",
         )
 
 
@@ -337,7 +339,7 @@ async def revoke_credential(
     key_id: str, principal: CurrentPrincipal, session: Session
 ) -> CredentialOut:
     user, partner = await _portal_user(session, principal)
-    _require_key_manager(user)
+    _require_key_manager(user, allow_wso2=True)
     key = await _own_key(session, partner, key_id)
     key.revoked_at = datetime.now(UTC)
     await session.commit()

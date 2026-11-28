@@ -294,6 +294,7 @@ function authorizeParams(state: string, challenge: string, clientId: string) {
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
+    prompt: "login",
   });
 }
 

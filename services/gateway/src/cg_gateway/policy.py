@@ -1,0 +1,37 @@
+from pathlib import Path
+from typing import Any
+
+import yaml
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_gateway.models import PolicyValue
+
+FEES = yaml.safe_load((Path(__file__).parent / "fees.yaml").read_text())
+
+DEFAULTS: dict[str, Any] = {
+    "citizen_quota.ratio": 0.3,
+    "quota.release_hours": 48,
+    "consent.lifetime_minutes": 30,
+    "partner.default_rate_limit": 60,
+    "limits.seats_per_traveller_per_run": 1,
+    "limits.train_bookings_per_traveller_per_day": 2,
+    "limits.permits_per_traveller_per_day": 2,
+    **{f"fee.{action}": fee for action, fee in FEES["partner"].items()},
+}
+
+
+async def policy_value(session: AsyncSession, key: str) -> Any:
+    row = await session.get(PolicyValue, key)
+    if row is not None and "v" in row.value:
+        return row.value["v"]
+    return DEFAULTS[key]
+
+
+async def set_policy_value(session: AsyncSession, key: str, value: Any) -> None:
+    if key not in DEFAULTS:
+        raise KeyError(key)
+    row = await session.get(PolicyValue, key)
+    if row is None:
+        session.add(PolicyValue(key=key, value={"v": value}))
+    else:
+        row.value = {"v": value}

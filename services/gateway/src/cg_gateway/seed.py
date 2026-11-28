@@ -1,0 +1,176 @@
+from datetime import UTC, datetime, timedelta
+
+from cg_common.config import get_settings
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_gateway.crypto import secret_hash
+from cg_gateway.models import (
+    Base,
+    Partner,
+    PartnerApplication,
+    PartnerCredential,
+    PartnerUser,
+    ServiceEntry,
+)
+
+ALL_SCOPES = [
+    "railways:read",
+    "railways:book",
+    "wildlife:read",
+    "wildlife:book",
+    "immigration:eta.submit",
+    "wildlife:group.request",
+]
+
+DEV_SECRETS = {
+    "cl_cinnamon_concierge_01": "cinnamon-dev-secret",
+    "cl_hillcountry_agent": "hillcountry-dev-secret",
+    "cl_coastal_agent": "coastal-dev-secret",
+    "cl_test_agent": "test-dev-secret",
+}
+
+PARTNERS = [
+    ("ptr_cinnamon", "Cinnamon Life", "pending", ALL_SCOPES, "cl_cinnamon_concierge_01"),
+    ("ptr_hillcountry", "Hill Country Tours (demo)", "active", ALL_SCOPES, "cl_hillcountry_agent"),
+    (
+        "ptr_coastal",
+        "Coastal Stays (demo)",
+        "active",
+        ["railways:read", "railways:book", "immigration:eta.submit"],
+        "cl_coastal_agent",
+    ),
+    ("ptr_test", "Test Partner", "active", ["railways:read", "railways:book"], "cl_test_agent"),
+]
+
+SERVICES = [
+    (
+        "railways",
+        "Train search and booking",
+        "railways",
+        "mcp",
+        ["railways:read", "railways:book"],
+        "Capacity changes",
+        "1 / 50",
+    ),
+    (
+        "wildlife",
+        "Yala status and permits",
+        "wildlife",
+        "mcp",
+        ["wildlife:read", "wildlife:book"],
+        "Closures, group permits, refunds",
+        "1 / 50",
+    ),
+    (
+        "wildlife_group",
+        "Group permit requests",
+        "wildlife",
+        "a2a",
+        ["wildlife:group.request"],
+        "Always (warden)",
+        "200 on completion",
+    ),
+    (
+        "immigration_eta",
+        "ETA application",
+        "immigration",
+        "a2a",
+        ["immigration:eta.submit"],
+        "Any rule flags a traveller",
+        "50 on completion",
+    ),
+]
+
+
+async def reset_and_seed(session: AsyncSession) -> None:
+    for table in reversed(Base.metadata.sorted_tables):
+        await session.execute(table.delete())
+    now = datetime.now(UTC)
+    local_auth = get_settings().auth_provider == "local"
+    for partner_id, name, status, scopes, client_id in PARTNERS:
+        session.add(
+            Partner(
+                id=partner_id,
+                name=name,
+                status=status,
+                wso2_client_id=client_id,
+                scopes=scopes if status == "active" else [],
+                rate_limit_per_min=60,
+                agent_card_url=(
+                    "http://localhost:8100/.well-known/agent-card.json"
+                    if partner_id == "ptr_cinnamon"
+                    else None
+                ),
+                webhook_url=(
+                    "http://localhost:8100/webhooks/ceylongate"
+                    if partner_id == "ptr_cinnamon"
+                    else None
+                ),
+                webhook_events=["task.updated", "service.closure", "booking.changed"],
+                approved_by="seed" if status == "active" else None,
+                approved_at=now if status == "active" else None,
+            )
+        )
+        session.add(
+            PartnerCredential(
+                id=f"key_{partner_id[4:]}",
+                partner_id=partner_id,
+                name="Concierge agent" if partner_id == "ptr_cinnamon" else "Booking agent",
+                environment="production",
+                client_id=client_id,
+                secret_hash=secret_hash(DEV_SECRETS[client_id]) if local_auth else None,
+                scopes=scopes,
+                expires_at=now + timedelta(days=90),
+                created_by="seed",
+            )
+        )
+    session.add(
+        PartnerApplication(
+            id="app_cinnamon",
+            partner_name="Cinnamon Life",
+            requested_scopes=ALL_SCOPES,
+            contact="s.demel@cinnamon.demo",
+            purpose=(
+                "Colombo hotel building travel packages for its own guests: rail, Yala safari "
+                "permits and ETA applications. Bookings are made for guests only, not resold."
+            ),
+            agent_card_url="http://localhost:8100/.well-known/agent-card.json",
+            partner_id="ptr_cinnamon",
+        )
+    )
+    session.add_all(
+        [
+            PartnerUser(
+                id="pu_cinnamon_owner",
+                partner_id="ptr_cinnamon",
+                email="s.demel@cinnamon.demo",
+                name="S. de Mel",
+                role="owner",
+            ),
+            PartnerUser(
+                id="pu_hillcountry_owner",
+                partner_id="ptr_hillcountry",
+                email="ops@hillcountry.demo",
+                name="Hill Country Ops",
+                role="owner",
+            ),
+        ]
+    )
+    session.add_all(
+        ServiceEntry(
+            service_id=service_id,
+            name=name,
+            owner_department=owner,
+            exposure=exposure,
+            scopes=scopes,
+            human_decision_rule=rule,
+            fee_note=fee,
+        )
+        for service_id, name, owner, exposure, scopes, rule, fee in SERVICES
+    )
+    await session.commit()
+
+
+async def is_seeded(session: AsyncSession) -> bool:
+    return (await session.scalar(select(Partner.id).limit(1))) is not None

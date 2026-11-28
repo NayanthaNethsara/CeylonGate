@@ -55,9 +55,12 @@ class Train(Base):
     name: Mapped[str] = mapped_column(String(80))
     origin: Mapped[str] = mapped_column(String(60), index=True)
     destination: Mapped[str] = mapped_column(String(60), index=True)
+    stops: Mapped[list[str]] = mapped_column(JSON, default=list)
     depart_time: Mapped[time] = mapped_column(Time)
     arrive_time: Mapped[time] = mapped_column(Time)
     classes: Mapped[list[str]] = mapped_column(JSON)
+    fares_lkr: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class Run(Base):
@@ -72,6 +75,8 @@ class Run(Base):
     booked_citizen: Mapped[int] = mapped_column(Integer, default=0)
     carriages: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(12), default="running")
+    delay_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    platform: Mapped[str | None] = mapped_column(String(16), default=None)
     cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)
 
 
@@ -80,9 +85,13 @@ class RailBooking(Base):
     pnr: Mapped[str] = mapped_column(String(24), primary_key=True)
     run_id: Mapped[str] = mapped_column(String(48), index=True)
     seats: Mapped[int] = mapped_column(Integer)
+    coach: Mapped[str] = mapped_column(String(8), default="B1")
+    seat_numbers: Mapped[list[str]] = mapped_column(JSON, default=list)
+    fare_lkr: Mapped[int] = mapped_column(Integer, default=0)
     traveller_ids: Mapped[list[str]] = mapped_column(JSON)
     channel: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="booked")
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

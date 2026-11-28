@@ -15,7 +15,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { formatColomboDate, formatRelativeDue, padIndex } from "@/lib/format";
-import { parkBlockRows } from "@/lib/park-status";
+import { parkBlockRows, trainStatusRows } from "@/lib/park-status";
 import {
   useApproveRefunds,
   useHomeSummary,
@@ -24,6 +24,7 @@ import {
   useParkStatus,
   useRefunds,
   useTasks,
+  useTrainStatus,
 } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
@@ -41,11 +42,13 @@ export function MyWorkPage() {
   const me = useMe().data;
   const staff = me?.staff;
   const isWildlife = staff?.department_id === "wildlife";
+  const isRailways = staff?.department_id === "railways";
   const isWarden = staff?.role === "warden";
 
   const summary = useHomeSummary();
   const tasks = useTasks();
   const blocks = useParkStatus(isWildlife);
+  const trains = useTrainStatus(isRailways);
   const refunds = useRefunds(isWarden);
   const approveRefunds = useApproveRefunds();
   const markDone = useMarkTaskDone();
@@ -182,6 +185,17 @@ export function MyWorkPage() {
               <KeyValueList items={parkBlockRows(blocks.data)} />
             ) : (
               <Note>{blocks.isPending ? "Loading park status…" : "Park status unavailable."}</Note>
+            )}
+          </SectionCard>
+        )}
+        {isRailways && (
+          <SectionCard title="Train status now">
+            {trains.data ? (
+              <KeyValueList items={trainStatusRows(trains.data)} />
+            ) : (
+              <Note>
+                {trains.isPending ? "Loading train status…" : "Train status unavailable."}
+              </Note>
             )}
           </SectionCard>
         )}

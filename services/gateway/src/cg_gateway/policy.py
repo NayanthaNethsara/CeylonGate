@@ -43,12 +43,9 @@ QUOTA_KEYS = ("citizen_quota.railways", "citizen_quota.wildlife", "quota.release
 
 
 async def push_quota(session: AsyncSession) -> None:
-    await sandbox_call(
-        "PUT",
-        "/admin/quota",
-        json={
-            "railways_ratio": await policy_value(session, "citizen_quota.railways"),
-            "wildlife_ratio": await policy_value(session, "citizen_quota.wildlife"),
-            "release_hours": await policy_value(session, "quota.release_hours"),
-        },
-    )
+    payload = {
+        "railways_ratio": await policy_value(session, "citizen_quota.railways"),
+        "wildlife_ratio": await policy_value(session, "citizen_quota.wildlife"),
+        "release_hours": await policy_value(session, "quota.release_hours"),
+    }
+    await sandbox_call("PUT", "/admin/quota", json=payload)

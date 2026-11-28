@@ -20,15 +20,61 @@ from cg_sandboxes.models import (
 
 SEED_DAYS = 21
 CLASS_CAPACITY = {"first": 60, "second": 120, "observation": 40}
+DEFAULT_FARES_LKR = {"first": 3000, "second": 1500, "observation": 4000}
 SLOT_CAPACITY = 20
 BACKGROUND_LOAD = 0.8
 
 TRAINS = [
-    ("1005", "Podi Menike", "Kandy", "Ella", time(8, 45), time(15, 10)),
-    ("1015", "Udarata Menike", "Kandy", "Ella", time(11, 10), time(17, 35)),
-    ("1045", "Ella Odyssey", "Kandy", "Ella", time(6, 10), time(12, 20)),
-    ("1047", "Denuwara Menike", "Kandy", "Ella", time(13, 30), time(19, 55)),
-    ("1001", "Intercity Express", "Colombo Fort", "Kandy", time(7, 0), time(9, 30)),
+    (
+        "1005",
+        "Podi Menike",
+        "Kandy",
+        "Ella",
+        ["Kandy", "Peradeniya", "Hatton", "Nanu Oya", "Haputale", "Ella"],
+        time(8, 45),
+        time(15, 10),
+        {"first": 3000, "second": 1500, "observation": 4000},
+    ),
+    (
+        "1015",
+        "Udarata Menike",
+        "Kandy",
+        "Ella",
+        ["Kandy", "Peradeniya", "Hatton", "Nanu Oya", "Haputale", "Ella"],
+        time(11, 10),
+        time(17, 35),
+        {"first": 3000, "second": 1500, "observation": 4000},
+    ),
+    (
+        "1045",
+        "Ella Odyssey",
+        "Kandy",
+        "Ella",
+        ["Kandy", "Nanu Oya", "Haputale", "Ella"],
+        time(6, 10),
+        time(12, 20),
+        {"first": 4000, "second": 2500, "observation": 5000},
+    ),
+    (
+        "1047",
+        "Denuwara Menike",
+        "Kandy",
+        "Ella",
+        ["Kandy", "Peradeniya", "Nanu Oya", "Ella"],
+        time(13, 30),
+        time(19, 55),
+        {"first": 3000, "second": 1500, "observation": 4000},
+    ),
+    (
+        "1001",
+        "Intercity Express",
+        "Colombo Fort",
+        "Kandy",
+        ["Colombo Fort", "Polgahawela", "Peradeniya", "Kandy"],
+        time(7, 0),
+        time(9, 30),
+        {"first": 2200, "second": 1200, "observation": 2800},
+    ),
 ]
 
 TRAVELLERS = [
@@ -114,11 +160,14 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
             name=name,
             origin=origin,
             destination=destination,
+            stops=stops,
             depart_time=depart,
             arrive_time=arrive,
             classes=list(CLASS_CAPACITY),
+            fares_lkr=fares,
+            active=True,
         )
-        for train_no, name, origin, destination, depart, arrive in TRAINS
+        for train_no, name, origin, destination, stops, depart, arrive, fares in TRAINS
     )
     session.add_all(_runs_for(start, policy.railways_ratio))
     session.add(Park(park_id="yala", name="Yala National Park"))

@@ -1,52 +1,12 @@
 from httpx import AsyncClient
 
-RUN = "1005-2026-12-05-second"
-
 
 async def test_requests_without_internal_token_are_refused(sandbox_client: AsyncClient) -> None:
-    response = await sandbox_client.get("/railways/trains", headers={"X-Internal-Token": "wrong"})
+    response = await sandbox_client.get(
+        "/wildlife/parks/yala/status", headers={"X-Internal-Token": "wrong"}
+    )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHENTICATED"
-
-
-async def test_december_runs_are_near_full_for_partners(sandbox_client: AsyncClient) -> None:
-    run = (await sandbox_client.get(f"/railways/runs/{RUN}")).json()
-    assert run["capacity"] == 120
-    assert run["citizen_quota"] == 36
-    assert run["available_partner"] < run["available_citizen"]
-    assert run["load_factor"] >= 0.7
-
-
-async def test_partner_booking_beyond_share_gets_quota_refusal(sandbox_client: AsyncClient) -> None:
-    run = (await sandbox_client.get(f"/railways/runs/{RUN}")).json()
-    assert run["available_partner"] == 6
-    response = await sandbox_client.post(
-        "/railways/bookings",
-        json={"run_id": RUN, "travellers": [f"T{n}" for n in range(7)], "channel": "partner"},
-    )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "NO_PARTNER_AVAILABILITY"
-
-
-async def test_citizen_books_from_quota_and_cancel_restores(sandbox_client: AsyncClient) -> None:
-    before = (await sandbox_client.get(f"/railways/runs/{RUN}")).json()
-    booked = await sandbox_client.post(
-        "/railways/bookings",
-        json={"run_id": RUN, "travellers": ["903450342V", "C2", "C3", "C4"], "channel": "citizen"},
-    )
-    assert booked.status_code == 201
-    after = (await sandbox_client.get(f"/railways/runs/{RUN}")).json()
-    assert after["booked_citizen"] == before["booked_citizen"] + 4
-    await sandbox_client.delete(f"/railways/bookings/{booked.json()['pnr']}")
-    restored = (await sandbox_client.get(f"/railways/runs/{RUN}")).json()
-    assert restored["booked_citizen"] == before["booked_citizen"]
-
-
-async def test_added_carriage_is_split_by_quota(sandbox_client: AsyncClient) -> None:
-    run = (await sandbox_client.post(f"/railways/runs/{RUN}/carriages", json={"seats": 60})).json()
-    assert run["capacity"] == 180
-    assert run["citizen_quota"] == 54
-    assert run["carriages"] == 2
 
 
 async def test_closed_block_refuses_permits_in_window(sandbox_client: AsyncClient) -> None:

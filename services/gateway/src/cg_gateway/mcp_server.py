@@ -99,6 +99,22 @@ async def cancel_booking(
     return await _run("railways.cancel_booking", {"booking_id": booking_id})
 
 
+@mcp.tool(name="railways.get_train_schedule")
+async def get_train_schedule(
+    train_no: Annotated[str, Field(description="4-digit train number such as 1005")],
+) -> dict[str, Any]:
+    """Get a train's full route stops, fares in LKR, and upcoming 7-day departure runs."""
+    return await _run("railways.get_train_schedule", {"train_no": train_no})
+
+
+@mcp.tool(name="railways.get_booking")
+async def get_booking(
+    booking_id: Annotated[str, Field(description="booking_id returned by railways.book_seats")],
+) -> dict[str, Any]:
+    """Inspect ticket coach, seat numbers, fare, check-in state, and live train status."""
+    return await _run("railways.get_booking", {"booking_id": booking_id})
+
+
 @mcp.tool(name="wildlife.get_park_status")
 async def get_park_status(
     park: Annotated[str, Field(description="Park ID, for example yala")] = "yala",

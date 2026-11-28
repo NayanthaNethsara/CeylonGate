@@ -1,13 +1,17 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_sandboxes.db import get_database
 from cg_sandboxes.models import Base
+from cg_sandboxes.railways_mcp import RequireInternalToken
+from cg_sandboxes.railways_mcp import mcp as railways_mcp
 from cg_sandboxes.routers import admin, citizens, immigration, railways, wildlife
 from cg_sandboxes.seed import is_seeded, reset_and_seed
+
+railways_mcp_app = railways_mcp.http_app(path="/")
 
 
 @asynccontextmanager
@@ -17,10 +21,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     async with database.session() as session:
         if not await is_seeded(session):
             await reset_and_seed(session)
-    yield
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(railways_mcp_app.lifespan(railways_mcp_app))
+        yield
     await database.dispose()
 
 
 app = create_service_app("sandboxes", lifespan=lifespan)
 for module in (railways, wildlife, immigration, citizens, admin):
     app.include_router(module.router)
+app.mount("/mcp/railways", RequireInternalToken(railways_mcp_app))

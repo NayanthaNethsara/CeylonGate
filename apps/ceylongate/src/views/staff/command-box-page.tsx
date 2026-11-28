@@ -20,7 +20,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/comp
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedChange, StateChangeRecord } from "@/lib/api";
 import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
-import { parkBlockRows } from "@/lib/park-status";
+import { parkBlockRows, trainStatusRows } from "@/lib/park-status";
 import {
   useCancelChange,
   useCommandHistory,
@@ -28,6 +28,7 @@ import {
   useInterpret,
   useMe,
   useParkStatus,
+  useTrainStatus,
 } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
@@ -39,7 +40,7 @@ const languages = [
 
 const EXAMPLES: Record<string, string> = {
   wildlife: "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
-  railways: "Train 1005 cancelled for 2 days due to track repairs.",
+  railways: "Delay train 1015 by 30 minutes due to signal fault.",
 };
 
 const ACTION_LABELS: Record<ParsedChange["action"], string> = {
@@ -47,11 +48,26 @@ const ACTION_LABELS: Record<ParsedChange["action"], string> = {
   open_block: "opened again",
   cancel_run: "cancelled",
   restore_run: "running again",
+  delay_run: "delayed",
+  add_carriage: "add carriage",
+  update_fare: "update fare",
+  generate_runs: "generate runs",
   no_change: "no change",
 };
 
-const DATED_ACTIONS = new Set<ParsedChange["action"]>(["close_block", "cancel_run", "restore_run"]);
-const STOPPING_ACTIONS = new Set<ParsedChange["action"]>(["close_block", "cancel_run"]);
+const DATED_ACTIONS = new Set<ParsedChange["action"]>([
+  "close_block",
+  "cancel_run",
+  "restore_run",
+  "delay_run",
+  "add_carriage",
+  "generate_runs",
+]);
+const STOPPING_ACTIONS = new Set<ParsedChange["action"]>([
+  "close_block",
+  "cancel_run",
+  "delay_run",
+]);
 
 function targetLabel(service: ParsedChange["service"], target: string): string {
   return service === "railways" ? `Train ${target}` : `Block ${target.replace("yala-b", "")}`;
@@ -75,9 +91,11 @@ export function CommandBoxPage() {
   const me = useMe().data;
   const staff = me?.staff;
   const isWildlife = staff?.department_id === "wildlife";
+  const isRailways = staff?.department_id === "railways";
   const service = isWildlife ? "wildlife" : "railways";
   const text = textDraft ?? (staff ? EXAMPLES[service] : "");
   const blocks = useParkStatus(isWildlife);
+  const trains = useTrainStatus(isRailways);
   const history = useCommandHistory();
   const interpret = useInterpret();
   const confirmChange = useConfirmChange();
@@ -344,6 +362,20 @@ export function CommandBoxPage() {
               ) : (
                 <Note>
                   {blocks.isPending ? "Loading park status…" : "Park status unavailable."}
+                </Note>
+              )}
+            </SectionCard>
+          )}
+          {isRailways && (
+            <SectionCard
+              title="Live train status"
+              description="Read by every partner and the citizen assistant"
+            >
+              {trains.data ? (
+                <KeyValueList items={trainStatusRows(trains.data)} />
+              ) : (
+                <Note>
+                  {trains.isPending ? "Loading train status…" : "Train status unavailable."}
                 </Note>
               )}
             </SectionCard>

@@ -15,7 +15,7 @@ router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[InternalOnly])
 
 
 class QuotaIn(BaseModel):
-    railways_ratio: float = Field(ge=0, le=1)
+    railways_ratio: float = Field(default=0.3, ge=0, le=1)
     wildlife_ratio: float = Field(ge=0, le=1)
     release_hours: int = Field(ge=0, le=720)
 

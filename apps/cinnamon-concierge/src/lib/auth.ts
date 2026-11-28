@@ -17,7 +17,17 @@ const RETURN_TO_KEY = "cinnamon_auth_return_to";
 const AUTH_EVENT = "cinnamon-auth-change";
 const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 
-const WSO2_SCOPES = "openid profile email";
+const WSO2_SCOPES = [
+  "openid",
+  "profile",
+  "email",
+  "railways:read",
+  "railways:book",
+  "wildlife:read",
+  "wildlife:book",
+  "immigration:eta.submit",
+  "wildlife:group.request",
+].join(" ");
 
 function getWso2Config() {
   const baseUrl = (import.meta.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");
@@ -207,6 +217,7 @@ export async function startOAuthLogin(returnTo?: string): Promise<void> {
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
+    prompt: "login",
   });
   window.open(`${baseUrl}/oauth2/authorize?${params.toString()}`, "_self");
 }

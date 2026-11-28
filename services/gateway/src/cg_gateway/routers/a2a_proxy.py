@@ -17,7 +17,7 @@ from cg_gateway.db import Session, get_database
 from cg_gateway.metering import record_fee
 from cg_gateway.models import A2ARoute, Partner
 from cg_gateway.pipeline import ACTIONS, CallContext, run_pipeline
-from cg_gateway.pipeline.checks import resolve_partner_id
+from cg_gateway.pipeline.checks import live_key, require_resource_audience, resolve_partner_id
 from cg_gateway.routers.partner_portal import deliver_signed
 
 router = APIRouter(tags=["a2a"])
@@ -133,7 +133,11 @@ def _status_text(task: dict[str, Any]) -> str | None:
 
 
 async def _owned_route(session: AsyncSession, task_id: str, principal: Principal) -> A2ARoute:
+    require_resource_audience(principal)
     await resolve_partner_id(session, principal)
+    if not principal.partner_id:
+        raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
+    await live_key(session, principal)
     route = await session.get(A2ARoute, task_id)
     if route is None or route.partner_id != principal.partner_id:
         raise CGError("NOT_FOUND", "Task not found")

@@ -5,10 +5,10 @@ from datetime import UTC, date, datetime
 from cg_common.cache import get_cache
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
+from cg_common.sealing import unseal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cg_gateway.crypto import unseal
 from cg_gateway.models import Booking, Consent, Partner, PartnerCredential, ServiceEntry
 from cg_gateway.pipeline.context import CallContext
 from cg_gateway.policy import policy_value

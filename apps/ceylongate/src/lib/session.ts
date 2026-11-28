@@ -14,9 +14,13 @@ function staffHomePath(tools: string[]): string {
   return "/staff";
 }
 
-export async function resolveSessionIdentity(token: string): Promise<SessionIdentity> {
+export async function resolveSessionIdentity(
+  token: string,
+  idToken?: string | null,
+): Promise<SessionIdentity> {
+  let portalForbiddenError: ApiError | null = null;
   try {
-    const me = await portal<Me>("/me", { token });
+    const me = await portal<Me>("/me", { token, idToken });
     if (me.kind === "citizen") {
       return { kind: "citizen", me, home: "/citizen" };
     }
@@ -28,6 +32,7 @@ export async function resolveSessionIdentity(token: string): Promise<SessionIden
     if (!(error instanceof ApiError && error.status === 403)) {
       throw error;
     }
+    portalForbiddenError = error;
   }
 
   try {
@@ -35,6 +40,12 @@ export async function resolveSessionIdentity(token: string): Promise<SessionIden
     return { kind: "partner", partner, home: "/partner" };
   } catch (partnerError) {
     if (partnerError instanceof ApiError && partnerError.status === 403) {
+      if (
+        portalForbiddenError &&
+        /verified official account|suspended/i.test(portalForbiddenError.message)
+      ) {
+        throw portalForbiddenError;
+      }
       return { kind: "unassigned" };
     }
     throw partnerError;

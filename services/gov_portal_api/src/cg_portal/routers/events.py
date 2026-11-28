@@ -12,10 +12,14 @@ router = APIRouter(tags=["events"])
 
 @router.get("/events")
 async def staff_events(
-    request: Request, access_token: str, last_event_id: str | None = Header(default=None)
+    request: Request,
+    access_token: str,
+    id_token: str | None = None,
+    last_event_id: str | None = Header(default=None),
 ) -> EventSourceResponse:
-    principal = await verify_token(access_token)
-    principal.require_app(get_settings().wso2_ceylongate_client_id)
+    settings = get_settings()
+    principal = await verify_token(access_token, id_token=id_token)
+    principal.require_app(settings.wso2_staff_client_id or settings.wso2_ceylongate_client_id)
     async with get_database().session() as session:
         await staff_for(session, principal)
     return EventSourceResponse(event_stream(request, last_event_id, lambda _event: True), ping=15)

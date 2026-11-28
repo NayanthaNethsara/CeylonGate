@@ -1,3 +1,6 @@
+import base64
+import hashlib
+
 import pytest
 from cg_common.auth import issue_local_token, principal_from_claims, verify_token
 from cg_common.errors import CGError
@@ -90,3 +93,43 @@ def test_asgardeo_agent_application_obo_and_nic_claims() -> None:
     assert citizen.kind == "user"
     assert citizen.nic == "903450342V"
     assert citizen.display_name == "Nimal Perera"
+
+
+async def test_verify_token_merges_amr_from_bound_id_token() -> None:
+    access_token = issue_local_token(
+        "staff-uuid-1",
+        ["openid"],
+        azp="ceylongate-staff-web",
+        email="a.rajapaksha@ceylongate.gov.lk",
+        email_verified=True,
+    )
+    digest = hashlib.sha256(access_token.encode("ascii")).digest()
+    at_hash = base64.urlsafe_b64encode(digest[:16]).rstrip(b"=").decode("ascii")
+    id_token = issue_local_token(
+        "staff-uuid-1",
+        azp="ceylongate-staff-web",
+        at_hash=at_hash,
+        amr=["BasicAuthenticator", "TOTP"],
+    )
+    principal = await verify_token(access_token, id_token=id_token)
+    assert "totp" in principal.auth_methods
+    assert "ceylongate-staff-web" in principal.issued_for
+
+
+async def test_verify_token_rejects_mismatched_id_token() -> None:
+    access_token = issue_local_token("staff-uuid-1", azp="ceylongate-staff-web")
+    wrong_hash_id = issue_local_token(
+        "staff-uuid-1", azp="ceylongate-staff-web", at_hash="not-the-right-hash"
+    )
+    with pytest.raises(CGError) as err:
+        await verify_token(access_token, id_token=wrong_hash_id)
+    assert err.value.code == "UNAUTHENTICATED"
+
+    digest = hashlib.sha256(access_token.encode("ascii")).digest()
+    at_hash = base64.urlsafe_b64encode(digest[:16]).rstrip(b"=").decode("ascii")
+    wrong_sub_id = issue_local_token(
+        "other-user", azp="ceylongate-staff-web", at_hash=at_hash, amr=["TOTP"]
+    )
+    with pytest.raises(CGError) as err:
+        await verify_token(access_token, id_token=wrong_sub_id)
+    assert err.value.code == "UNAUTHENTICATED"

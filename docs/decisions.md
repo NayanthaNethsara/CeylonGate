@@ -66,11 +66,11 @@ Decided on 28 Nov:
 ## D15. Tokens are bound to the app they were issued for
 
 Every service checks which application a token was issued for (`aud`, `azp` or `client_id`):
-- **Gov portal API:** accepts only tokens issued to the government web app (`WSO2_CEYLONGATE_CLIENT_ID`).
+- **Gov portal API:** accepts only tokens issued to the government web app (`WSO2_CEYLONGATE_CLIENT_ID`) or, for staff, the dedicated MFA-enforced staff web app (`WSO2_STAFF_CLIENT_ID`). When `WSO2_STAFF_CLIENT_ID` is configured, staff endpoints require tokens issued to that client.
 - **Hotel agent:** accepts only tokens issued to the concierge web app (`WSO2_CINNAMON_CLIENT_ID`).
 - **Gateway, people:** consent pages and the partner portal need a government web app token.
 - **Gateway, agents:** agent and on-behalf-of tokens must belong to a live, registered key of the partner. MCP and A2A calls also need `WSO2_MCP_RESOURCE` in `aud`. This is always checked with local tokens, and with WSO2 tokens once `WSO2_MCP_AUDIENCE_CHECK=true`.
 
-Staff sign-in must show multi-factor authentication in `amr` or `acr` (`STAFF_MFA_METHODS`). Staff and partner portal users are matched by email only when `email_verified` is true.
+Staff sign-in must show multi-factor authentication in `amr` or `acr` (`STAFF_MFA_METHODS`). Because identity providers may emit `amr`/`acr` only on the OIDC `id_token`, clients may send `X-CG-Id-Token`; services verify its signature, issuer, `sub`, client binding, and OIDC `at_hash` against the bearer `access_token` before trusting its `amr`/`acr`. Staff and partner portal users are matched by email only when `email_verified` is true.
 
 The MCP endpoint answers missing or invalid tokens with HTTP 401 and `WWW-Authenticate: Bearer resource_metadata=...` (RFC 9728), so MCP clients can find the authorization server. In local mode, a person has the same subject in both web apps (their email), as they would with WSO2.

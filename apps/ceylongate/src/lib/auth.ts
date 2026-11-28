@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { portal } from "@/lib/api";
 
+export type LoginAudience = "citizen" | "staff" | "partner";
+
 export interface StoredAuth {
   accessToken: string;
+  idToken: string | null;
   subject: string;
   displayName: string;
   email: string | null;
@@ -66,6 +69,7 @@ export type FlowResult = { status: "next"; step: AuthStep } | { status: "done"; 
 
 const VERIFIER_KEY = "ceylongate_pkce_verifier";
 const STATE_KEY = "ceylongate_pkce_state";
+const CLIENT_ID_KEY = "ceylongate_pkce_client_id";
 const AUTH_KEY = "ceylongate_auth_session";
 const RETURN_TO_KEY = "ceylongate_auth_return_to";
 const AUTH_EVENT = "ceylongate-auth-change";
@@ -84,10 +88,17 @@ const WSO2_SCOPES = [
   "wildlife:group.request",
 ].join(" ");
 
-function getWso2Config() {
+export function clientIdForAudience(audience: LoginAudience = "citizen"): string {
+  const staffClientId = import.meta.env.NEXT_PUBLIC_WSO2_STAFF_CLIENT_ID ?? "";
+  if (audience === "staff" && staffClientId) {
+    return staffClientId;
+  }
+  return import.meta.env.NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID ?? "";
+}
+
+function getWso2Config(audience: LoginAudience = "citizen") {
   const baseUrl = (import.meta.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");
-  const clientId = import.meta.env.NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID ?? "";
-  return { baseUrl, clientId };
+  return { baseUrl, clientId: clientIdForAudience(audience) };
 }
 
 export function isWso2Configured(): boolean {
@@ -95,11 +106,12 @@ export function isWso2Configured(): boolean {
   return Boolean(baseUrl && clientId && !baseUrl.includes("<your_org_name>"));
 }
 
-function requireWso2Config() {
-  if (!isWso2Configured()) {
+function requireWso2Config(audience: LoginAudience = "citizen") {
+  const config = getWso2Config(audience);
+  if (!config.baseUrl || !config.clientId || config.baseUrl.includes("<your_org_name>")) {
     throw new Error("The identity server is not configured. Check the WSO2 settings in .env.");
   }
-  return getWso2Config();
+  return config;
 }
 
 function redirectUri(): string {
@@ -197,6 +209,7 @@ function buildAuthFromToken(accessToken: string, idToken?: string): StoredAuth {
   const email = readNonEmptyString(idPayload.email) ?? readNonEmptyString(payload.email);
   return {
     accessToken,
+    idToken: idToken ?? null,
     subject,
     displayName: resolveDisplayName(idPayload, payload, subject),
     email,
@@ -219,6 +232,7 @@ function parseRawAuth(raw: string | null): StoredAuth | null {
     }
     return {
       accessToken: parsed.accessToken,
+      idToken: typeof parsed.idToken === "string" ? parsed.idToken : null,
       subject: parsed.subject,
       displayName: parsed.displayName || parsed.subject,
       email: parsed.email ?? null,
@@ -257,15 +271,17 @@ export function clearStoredAuth(): void {
   window.sessionStorage.removeItem(AUTH_KEY);
   window.sessionStorage.removeItem(VERIFIER_KEY);
   window.sessionStorage.removeItem(STATE_KEY);
+  window.sessionStorage.removeItem(CLIENT_ID_KEY);
   window.sessionStorage.removeItem(RETURN_TO_KEY);
   window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
-async function preparePkce(): Promise<{ state: string; challenge: string }> {
+async function preparePkce(clientId: string): Promise<{ state: string; challenge: string }> {
   const verifier = generateRandomString(48);
   const state = generateRandomString(24);
   window.sessionStorage.setItem(VERIFIER_KEY, verifier);
   window.sessionStorage.setItem(STATE_KEY, state);
+  window.sessionStorage.setItem(CLIENT_ID_KEY, clientId);
   return { state, challenge: await createCodeChallenge(verifier) };
 }
 
@@ -281,15 +297,16 @@ function authorizeParams(state: string, challenge: string, clientId: string) {
   });
 }
 
-export async function startRedirectLogin(): Promise<void> {
-  const { baseUrl, clientId } = requireWso2Config();
-  const { state, challenge } = await preparePkce();
+export async function startRedirectLogin(audience: LoginAudience = "citizen"): Promise<void> {
+  const { baseUrl, clientId } = requireWso2Config(audience);
+  const { state, challenge } = await preparePkce(clientId);
   const params = authorizeParams(state, challenge, clientId);
   window.location.assign(`${baseUrl}/oauth2/authorize?${params.toString()}`);
 }
 
 async function exchangeCode(code: string): Promise<StoredAuth> {
-  const { baseUrl, clientId } = requireWso2Config();
+  const { baseUrl, clientId: defaultClientId } = requireWso2Config();
+  const clientId = window.sessionStorage.getItem(CLIENT_ID_KEY) || defaultClientId;
   const verifier = window.sessionStorage.getItem(VERIFIER_KEY);
   if (!verifier) {
     throw new Error("Sign-in session expired. Please start again.");
@@ -316,6 +333,7 @@ async function exchangeCode(code: string): Promise<StoredAuth> {
   }
   window.sessionStorage.removeItem(VERIFIER_KEY);
   window.sessionStorage.removeItem(STATE_KEY);
+  window.sessionStorage.removeItem(CLIENT_ID_KEY);
   const auth = buildAuthFromToken(data.access_token, data.id_token);
   saveStoredAuth(auth);
   return auth;
@@ -376,9 +394,9 @@ async function toFlowResult(data: FlowResponse, fallbackAuthnUrl: string): Promi
   };
 }
 
-export async function startNativeLogin(): Promise<FlowResult> {
-  const { baseUrl, clientId } = requireWso2Config();
-  const { state, challenge } = await preparePkce();
+export async function startNativeLogin(audience: LoginAudience = "citizen"): Promise<FlowResult> {
+  const { baseUrl, clientId } = requireWso2Config(audience);
+  const { state, challenge } = await preparePkce(clientId);
   const params = authorizeParams(state, challenge, clientId);
   params.set("response_mode", "direct");
   const response = await fetch(`${baseUrl}/oauth2/authorize`, {

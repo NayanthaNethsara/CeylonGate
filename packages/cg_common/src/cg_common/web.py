@@ -54,8 +54,9 @@ def bearer_token(authorization: str | None) -> str:
 async def current_principal(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
+    x_cg_id_token: Annotated[str | None, Header()] = None,
 ) -> Principal:
-    principal = await verify_token(bearer_token(authorization))
+    principal = await verify_token(bearer_token(authorization), id_token=x_cg_id_token)
     accepted: AcceptedApps | None = getattr(request.app.state, "accepted_apps", None)
     if accepted is not None:
         principal.require_app(*accepted(get_settings()))

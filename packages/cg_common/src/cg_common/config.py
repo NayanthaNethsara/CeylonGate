@@ -19,8 +19,10 @@ class Settings(BaseSettings):
     wso2_mcp_resource: str = "http://localhost:8000/mcp"
     wso2_mcp_audience_check: bool = False
     wso2_ceylongate_client_id: str = "ceylongate-web"
+    wso2_staff_client_id: str = ""
     wso2_cinnamon_client_id: str = "cinnamon-web"
     staff_mfa_methods: str = "totp,otp,mfa,smsotp,emailotp"
+    staff_mfa_required: bool = True
     wso2_jwks_cache_ttl_seconds: int = 300
     local_jwt_secret: str = "local-development-secret-change-me-0123456789"
     local_jwt_issuer: str = "ceylongate-local"

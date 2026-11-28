@@ -17,12 +17,18 @@ export const GATEWAY_URL = (
   import.meta.env.NEXT_PUBLIC_GOV_MCP_GATEWAY_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-type Options = { method?: string; body?: unknown; token?: string | null };
+type Options = {
+  method?: string;
+  body?: unknown;
+  token?: string | null;
+  idToken?: string | null;
+};
 
 async function request<T>(base: string, path: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  if (options.idToken) headers["X-CG-Id-Token"] = options.idToken;
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {

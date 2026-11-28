@@ -47,7 +47,13 @@ async def staff_for(session: AsyncSession, principal: Principal) -> Staff:
         raise CGError("FORBIDDEN", "This account is not a government staff account")
     if staff.status == "suspended":
         raise CGError("FORBIDDEN", "This staff account is suspended")
-    if not used_mfa(principal):
+    staff_client_id = get_settings().wso2_staff_client_id
+    if staff_client_id and not principal.issued_to(staff_client_id):
+        raise CGError(
+            "UNAUTHENTICATED",
+            "Staff must sign in through the Government staff portal with an authenticator code",
+        )
+    if get_settings().staff_mfa_required and not used_mfa(principal):
         raise CGError("UNAUTHENTICATED", "Staff must sign in with an authenticator code")
     if staff.status == "invited":
         staff.status = "active"

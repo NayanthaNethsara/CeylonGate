@@ -35,7 +35,7 @@ export function AuthCallbackPage() {
           navigate(returnTo, { replace: true });
           return;
         }
-        const identity = await resolveSessionIdentity(auth.accessToken);
+        const identity = await resolveSessionIdentity(auth.accessToken, auth.idToken);
         if (cancelled) return;
         if (identity.kind === "unassigned") {
           clearStoredAuth();
@@ -45,7 +45,7 @@ export function AuthCallbackPage() {
           return;
         }
         queryClient.clear();
-        queryClient.setQueryData(["session-identity", auth.accessToken], identity);
+        queryClient.setQueryData(["session-identity", auth.accessToken, auth.idToken], identity);
         navigate(resolvePostLoginPath(identity, returnTo), { replace: true });
       })
       .catch((err: unknown) => {

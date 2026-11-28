@@ -1,12 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { Note, PageHeader } from "@/components/typography";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -148,7 +146,6 @@ export function PoliciesPage() {
         eyebrow="Rules the gateway enforces"
         title="Services and policies"
         description="Every change needs a second person to approve it, and takes effect on a set date. Nothing here is decided by AI."
-        action={<DataSourceBadge live={Boolean(policies.data)} />}
       />
 
       <Card>
@@ -227,9 +224,6 @@ export function PoliciesPage() {
             Switching a service off stops partner and citizen access at once. Use it for outages or
             emergencies; it is logged.
           </CardDescription>
-          <CardAction>
-            <DataSourceBadge live={Boolean(services.data)} />
-          </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {switchService.error && (

@@ -84,7 +84,10 @@ export type TaskItem = {
   link: string;
 };
 
+export type TeamMember = { name: string; role: string; office: string };
+
 export type HomeSummary = {
+  team: TeamMember[];
   open_tasks: number;
   decided_by_policy_today: number;
   active_closures: number;
@@ -102,8 +105,8 @@ export type ParkBlock = {
 };
 
 export type ParsedChange = {
-  service: "wildlife";
-  action: "close_block" | "open_block" | "no_change";
+  service: "wildlife" | "railways";
+  action: "close_block" | "open_block" | "cancel_run" | "restore_run" | "no_change";
   target: string;
   from_date: string | null;
   to_date: string | null;
@@ -360,14 +363,24 @@ export type Booking = {
 
 export type ProtocolTraceItem = {
   name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool";
+  kind: "a2a" | "mcp_resource" | "mcp_tool" | "proposal";
   status?: "ok" | "error";
 };
+
+export type PendingBooking = { id: string; tool: string; summary: string };
 
 export type CitizenReply = {
   reply: string;
   session_id: string;
   tool_trace: ProtocolTraceItem[];
+  pending: PendingBooking[];
+};
+
+export type ConfirmedBooking = {
+  status: string;
+  fee_lkr?: number;
+  pnr?: string;
+  permit_no?: string;
 };
 
 export type DataLogEntry = { ts: string; what: string; outcome: string };

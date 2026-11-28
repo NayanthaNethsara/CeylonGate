@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { GovernmentLine } from "@/components/brand";
-import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
 import { Eyebrow, Note, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -131,12 +130,6 @@ const audiences: {
   },
 ];
 
-const languages = [
-  { value: "si", label: "සිංහල", lang: "si" },
-  { value: "ta", label: "தமிழ்", lang: "ta" },
-  { value: "en", label: "English" },
-];
-
 const STAFF_DEMO_ACCOUNTS = [
   "k.perera@wildlife.gov.lk",
   "r.jayasinghe@immigration.gov.lk",
@@ -168,7 +161,6 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [audienceValue, setAudienceValue] = useState<Audience>("staff");
-  const [language, setLanguage] = useState("en");
   const [searchParams] = useSearchParams();
   const audience = audiences.find((item) => item.value === audienceValue) ?? audiences[1];
   const destination = sanitizeReturnTo(searchParams.get("returnTo"), audience.destination);
@@ -249,16 +241,7 @@ export function LoginPage() {
 
   return (
     <PortalShell
-      header={
-        <GovHeader subtitle={<GovernmentLine />}>
-          <ChoiceToggle
-            label="Language"
-            choices={languages}
-            value={language}
-            onChange={setLanguage}
-          />
-        </GovHeader>
-      }
+      header={<GovHeader subtitle={<GovernmentLine />} />}
       footer={
         <>
           <span>{SANDBOX_NOTICE}</span>

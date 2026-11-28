@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { MicIcon, SendIcon, Volume2Icon } from "lucide-react";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
 import { KeyValueList } from "@/components/section-card";
 import { Eyebrow, Note } from "@/components/typography";
@@ -23,13 +22,44 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import type { ProtocolTraceItem } from "@/lib/api";
+import {
+  ApiError,
+  type ConfirmedBooking,
+  type PendingBooking,
+  type ProtocolTraceItem,
+} from "@/lib/api";
 import { parkBlockRows } from "@/lib/park-status";
-import { useAccessToken, useCitizenParkStatus, useCitizenTurn } from "@/lib/queries";
+import {
+  useAccessToken,
+  useCancelPending,
+  useCitizenParkStatus,
+  useCitizenTurn,
+  useConfirmPending,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
 
 type Turn = { question: string; reply: string; trace: ProtocolTraceItem[] };
+
+type PlanOutcome =
+  | { id: string; summary: string; kind: "booked"; result: ConfirmedBooking }
+  | { id: string; summary: string; kind: "gone"; message: string };
+
+const TRACE_LABELS: Record<ProtocolTraceItem["kind"], string> = {
+  a2a: "A2A",
+  mcp_resource: "MCP",
+  mcp_tool: "MCP",
+  proposal: "Prepared",
+};
+
+function bookingReference(result: ConfirmedBooking): string {
+  const reference = result.pnr
+    ? `PNR ${result.pnr}`
+    : result.permit_no
+      ? `Permit ${result.permit_no}`
+      : "Booked";
+  return result.fee_lkr === undefined ? reference : `${reference} · Fee LKR ${result.fee_lkr}`;
+}
 
 type SpeechRecognitionResultEvent = {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -80,11 +110,15 @@ export function AssistantPage() {
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sessionId, setSessionId] = useState<string>();
+  const [pending, setPending] = useState<PendingBooking[]>([]);
+  const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const parkStatus = useCitizenParkStatus();
+  const confirmPending = useConfirmPending();
+  const cancelPending = useCancelPending();
 
   const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
   const latestReply = turns.at(-1)?.reply ?? "";
@@ -97,6 +131,7 @@ export function AssistantPage() {
       {
         onSuccess: (reply) => {
           setSessionId(reply.session_id);
+          setPending(reply.pending ?? []);
           setTurns((previous) => [
             ...previous,
             { question: message, reply: reply.reply, trace: reply.tool_trace ?? [] },
@@ -106,6 +141,54 @@ export function AssistantPage() {
       },
     );
   }
+
+  function settlePending(booking: PendingBooking, outcome?: PlanOutcome) {
+    setPending((current) => current.filter((item) => item.id !== booking.id));
+    if (outcome) setOutcomes((current) => [...current, outcome]);
+  }
+
+  function goneOutcome(booking: PendingBooking, error: Error): PlanOutcome | null {
+    if (!(error instanceof ApiError) || error.status !== 404) return null;
+    return { id: booking.id, summary: booking.summary, kind: "gone", message: error.message };
+  }
+
+  function confirmBooking(booking: PendingBooking) {
+    if (!sessionId) return;
+    confirmPending.mutate(
+      { sessionId, bookingId: booking.id },
+      {
+        onSuccess: (result) =>
+          settlePending(booking, {
+            id: booking.id,
+            summary: booking.summary,
+            kind: "booked",
+            result,
+          }),
+        onError: (error) => {
+          const gone = goneOutcome(booking, error);
+          if (gone) settlePending(booking, gone);
+        },
+      },
+    );
+  }
+
+  function cancelBooking(booking: PendingBooking) {
+    if (!sessionId) return;
+    cancelPending.mutate(
+      { sessionId, bookingId: booking.id },
+      {
+        onSuccess: () => settlePending(booking),
+        onError: (error) => {
+          if (goneOutcome(booking, error)) settlePending(booking);
+        },
+      },
+    );
+  }
+
+  const planError = [confirmPending.error, cancelPending.error].find(
+    (error) => error && !(error instanceof ApiError && error.status === 404),
+  );
+  const planBusy = confirmPending.isPending || cancelPending.isPending;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -237,7 +320,7 @@ export function AssistantPage() {
                             key={`${item.name}-${traceIndex}`}
                             variant={item.status === "error" ? "destructive" : "outline"}
                           >
-                            {item.kind === "a2a" ? "A2A" : "MCP"} · {item.name}
+                            {TRACE_LABELS[item.kind]} · {item.name}
                           </Badge>
                         ))}
                       </div>
@@ -254,6 +337,73 @@ export function AssistantPage() {
                 </Card>
               </div>
             ))
+          )}
+
+          {(pending.length > 0 || outcomes.length > 0) && (
+            <Card lang="en" className="max-w-3xl border-l-2 border-l-primary" aria-live="polite">
+              <CardHeader>
+                <Eyebrow className="text-primary">සැලැස්ම · Plan</Eyebrow>
+                <CardTitle className="text-lg">
+                  {pending.length > 0 ? "Check and confirm your booking" : "Your bookings"}
+                </CardTitle>
+                <CardDescription>
+                  Nothing is booked until you press Confirm. You can cancel any item.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {planError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{planError.message}</AlertDescription>
+                  </Alert>
+                )}
+                {pending.map((booking) => (
+                  <div
+                    key={booking.id}
+                    className="flex flex-col gap-3 border-b pb-4 last:border-b-0 last:pb-0"
+                  >
+                    <p className="text-base text-foreground">{booking.summary}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="lg"
+                        className="h-12 min-w-36 text-sm"
+                        disabled={planBusy}
+                        onClick={() => confirmBooking(booking)}
+                      >
+                        {confirmPending.isPending &&
+                        confirmPending.variables?.bookingId === booking.id
+                          ? "Booking…"
+                          : "තහවුරු කරන්න · Confirm"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="outline"
+                        className="h-12 text-sm"
+                        disabled={planBusy}
+                        onClick={() => cancelBooking(booking)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {outcomes.map((outcome) => (
+                  <Alert key={outcome.id} role="status">
+                    <AlertTitle className={outcome.kind === "booked" ? "text-primary" : undefined}>
+                      {outcome.kind === "booked"
+                        ? bookingReference(outcome.result)
+                        : "No longer waiting"}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {outcome.kind === "booked"
+                        ? outcome.summary
+                        : `${outcome.summary} · ${outcome.message}`}
+                    </AlertDescription>
+                  </Alert>
+                ))}
+              </CardContent>
+            </Card>
           )}
 
           {turnMutation.error && (
@@ -318,10 +468,7 @@ export function AssistantPage() {
 
         <Card aria-label="Live service summary">
           <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <CardDescription>සජීවී තත්ත්වය · Live truth</CardDescription>
-              <DataSourceBadge live={Boolean(parkStatus.data)} />
-            </div>
+            <CardDescription>සජීවී තත්ත්වය · Live truth</CardDescription>
             <CardTitle className="text-lg">Yala & Railways · Citizen channel</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">

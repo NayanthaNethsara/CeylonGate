@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ChoiceToggle } from "@/components/choice-toggle";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,13 +25,6 @@ import {
 import { isWso2Configured, signInDemo, useStoredAuth } from "@/lib/auth";
 import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
 import { useAccessToken, useAnswerConsent, useConsentRequest } from "@/lib/queries";
-
-const languages = [
-  { value: "en", label: "English" },
-  { value: "de", label: "Deutsch" },
-  { value: "si", label: "සිංහල", lang: "si" },
-  { value: "ta", label: "தமிழ்", lang: "ta" },
-];
 
 const demoItems = [
   {
@@ -71,7 +62,6 @@ const disclosures = [
 export function ConsentPage() {
   const { requestId } = useParams();
   const navigate = useNavigate();
-  const [language, setLanguage] = useState("en");
   const [demoAnswer, setDemoAnswer] = useState<"pending" | "allowed" | "declined">("pending");
   const [guestEmail, setGuestEmail] = useState("anna@example.de");
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -111,12 +101,6 @@ export function ConsentPage() {
           }
         >
           {auth && <span className="text-xs text-foreground">Signed in as {auth.displayName}</span>}
-          <ChoiceToggle
-            label="Language"
-            choices={languages}
-            value={language}
-            onChange={setLanguage}
-          />
         </GovHeader>
       }
       footer={
@@ -194,7 +178,6 @@ export function ConsentPage() {
                   ? "Only these, only for this trip, for the next 30 minutes."
                   : `${consent?.purpose ?? ""} · valid for ${consent?.lifetime_minutes ?? 30} minutes.`
               }
-              action={!isPreview && <DataSourceBadge live={Boolean(consent)} />}
             />
 
             {consentQuery.error && (

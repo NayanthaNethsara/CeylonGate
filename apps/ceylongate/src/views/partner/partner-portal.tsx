@@ -11,15 +11,7 @@ const partnerNav = {
   ],
 };
 
-export function PartnerPortal({
-  actions,
-  footer = "Prototype. Ministry systems are sandboxed. Demo data.",
-  children,
-}: {
-  actions: ReactNode;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
+export function PartnerPortal({ actions, children }: { actions: ReactNode; children: ReactNode }) {
   return (
     <Portal
       nav={partnerNav}
@@ -28,7 +20,6 @@ export function PartnerPortal({
           Partner portal · Government of Sri Lanka
         </span>
       }
-      footer={footer}
       actions={
         <>
           {actions}

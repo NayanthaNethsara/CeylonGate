@@ -14,7 +14,7 @@ import {
   TreesIcon,
   type LucideIcon,
 } from "lucide-react";
-import { ConsentDialog } from "@/components/consent-dialog";
+import { SignInDialog } from "@/components/sign-in-dialog";
 import { FormattedText } from "@/components/formatted-text";
 import { ProtocolTrace } from "@/components/protocol-trace";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -98,7 +98,7 @@ const SOURCE_LABELS = {
 
 export function ConciergePage() {
   const auth = useStoredAuth();
-  const [consentOpen, setConsentOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -140,7 +140,7 @@ export function ConciergePage() {
   }, [messages.length, chat.isPending]);
 
   async function continueToSignIn() {
-    setConsentOpen(false);
+    setSignInOpen(false);
     setError(null);
     try {
       await startOAuthLogin("/");
@@ -150,7 +150,7 @@ export function ConciergePage() {
   }
 
   async function continueAsDemoGuest() {
-    setConsentOpen(false);
+    setSignInOpen(false);
     setError(null);
     try {
       await signInDemoGuest();
@@ -172,7 +172,7 @@ export function ConciergePage() {
       return;
     }
     if (!auth?.accessToken) {
-      setConsentOpen(true);
+      setSignInOpen(true);
       return;
     }
     setError(null);
@@ -276,7 +276,7 @@ export function ConciergePage() {
                 </Button>
               </>
             ) : (
-              <Button type="button" size="sm" onClick={() => setConsentOpen(true)}>
+              <Button type="button" size="sm" onClick={() => setSignInOpen(true)}>
                 <ShieldCheckIcon aria-hidden="true" />
                 Sign in
               </Button>
@@ -389,7 +389,7 @@ export function ConciergePage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => setConsentOpen(true)}
+                        onClick={() => setSignInOpen(true)}
                       >
                         Sign in again
                       </Button>
@@ -420,7 +420,7 @@ export function ConciergePage() {
                         variant="link"
                         size="sm"
                         type="button"
-                        onClick={() => setConsentOpen(true)}
+                        onClick={() => setSignInOpen(true)}
                       >
                         Sign in to plan
                       </Button>
@@ -448,7 +448,7 @@ export function ConciergePage() {
                       )}
                     </Button>
                   ) : (
-                    <Button type="button" onClick={() => setConsentOpen(true)}>
+                    <Button type="button" onClick={() => setSignInOpen(true)}>
                       <ShieldCheckIcon aria-hidden="true" />
                       Sign in to send
                     </Button>
@@ -576,9 +576,9 @@ export function ConciergePage() {
         Demo partner, outside government. Ministry systems are sandboxed.
       </footer>
 
-      <ConsentDialog
-        open={consentOpen}
-        onOpenChange={setConsentOpen}
+      <SignInDialog
+        open={signInOpen}
+        onOpenChange={setSignInOpen}
         onConfirm={() => void continueToSignIn()}
         onDemoSignIn={() => void continueAsDemoGuest()}
         identityServerReady={identityServerReady}

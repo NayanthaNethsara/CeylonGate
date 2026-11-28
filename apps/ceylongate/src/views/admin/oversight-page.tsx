@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
@@ -98,10 +97,7 @@ export function OversightPage() {
         eyebrow={`Oversight · ${todayLabel}`}
         title="Who used government services, and on what terms"
         action={
-          <div className="flex items-center gap-3">
-            <DataSourceBadge live={Boolean(m)} />
-            <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
-          </div>
+          <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
         }
       />
 
@@ -125,11 +121,7 @@ export function OversightPage() {
         ]}
       />
 
-      <SectionCard
-        title="Requests by hour"
-        description="Asia/Colombo"
-        action={<DataSourceBadge live={Boolean(m)} />}
-      >
+      <SectionCard title="Requests by hour" description="Asia/Colombo">
         {hourlyData.length > 0 ? (
           <ChartContainer config={trafficConfig} className="aspect-auto h-60 w-full">
             <BarChart data={hourlyData} margin={{ top: 8, right: 8, left: 8 }}>
@@ -247,10 +239,7 @@ export function OversightPage() {
         </Card>
       </div>
 
-      <SectionCard
-        title="Delegated tasks now (A2A)"
-        action={<DataSourceBadge live={Boolean(liveTasks.data)} />}
-      >
+      <SectionCard title="Delegated tasks now (A2A)">
         {(liveTasks.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {liveTasks.data?.map((task) => (
@@ -318,7 +307,6 @@ export function OversightPage() {
       <SectionCard
         title="Audit log"
         description="Latest gateway entries. People appear only as hashed subjects."
-        action={<DataSourceBadge live={Boolean(audit.data)} />}
       >
         {(audit.data?.length ?? 0) > 0 ? (
           <Table className="min-w-170">
@@ -357,7 +345,6 @@ export function OversightPage() {
       <SectionCard
         title="Issued records"
         description="Train bookings and safari permits issued through the gateway"
-        action={<DataSourceBadge live={Boolean(records.data)} />}
       >
         {(records.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">

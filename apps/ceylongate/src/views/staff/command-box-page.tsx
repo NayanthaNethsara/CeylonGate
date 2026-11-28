@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Loader2Icon } from "lucide-react";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { DataSourceBadge } from "@/components/data-source-badge";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedChange, StateChangeRecord } from "@/lib/api";
-import { formatColomboDateTime, padIndex } from "@/lib/format";
+import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
 import { parkBlockRows } from "@/lib/park-status";
 import {
   useCancelChange,
@@ -38,18 +37,47 @@ const languages = [
   { value: "en", label: "English" },
 ];
 
+const EXAMPLES: Record<string, string> = {
+  wildlife: "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
+  railways: "Train 1005 cancelled for 2 days due to track repairs.",
+};
+
+const ACTION_LABELS: Record<ParsedChange["action"], string> = {
+  close_block: "closed",
+  open_block: "opened again",
+  cancel_run: "cancelled",
+  restore_run: "running again",
+  no_change: "no change",
+};
+
+const DATED_ACTIONS = new Set<ParsedChange["action"]>(["close_block", "cancel_run", "restore_run"]);
+const STOPPING_ACTIONS = new Set<ParsedChange["action"]>(["close_block", "cancel_run"]);
+
+function targetLabel(service: ParsedChange["service"], target: string): string {
+  return service === "railways" ? `Train ${target}` : `Block ${target.replace("yala-b", "")}`;
+}
+
+function changeLabel(change: ParsedChange): string {
+  const label = `${targetLabel(change.service, change.target)} ${ACTION_LABELS[change.action]}`;
+  if (!DATED_ACTIONS.has(change.action) || !change.from_date) return label;
+  const from = formatColomboDate(change.from_date);
+  const to = formatColomboDate(change.to_date ?? change.from_date);
+  return from === to ? `${label} ${from}` : `${label} ${from} to ${to}`;
+}
+
 export function CommandBoxPage() {
   const [language, setLanguage] = useState("en");
-  const [text, setText] = useState(
-    "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
-  );
+  const [textDraft, setTextDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState<StateChangeRecord | null>(null);
   const [editableChanges, setEditableChanges] = useState<ParsedChange[]>([]);
   const [publishedRecord, setPublishedRecord] = useState<StateChangeRecord | null>(null);
 
   const me = useMe().data;
   const staff = me?.staff;
-  const blocks = useParkStatus();
+  const isWildlife = staff?.department_id === "wildlife";
+  const service = isWildlife ? "wildlife" : "railways";
+  const text = textDraft ?? (staff ? EXAMPLES[service] : "");
+  const blocks = useParkStatus(isWildlife);
   const history = useCommandHistory();
   const interpret = useInterpret();
   const confirmChange = useConfirmChange();
@@ -108,11 +136,7 @@ export function CommandBoxPage() {
   return (
     <StaffPortal>
       <PageHeader
-        eyebrow={
-          staff
-            ? `${staff.department} · ${staff.office}`
-            : "Department of Wildlife Conservation · Yala National Park"
-        }
+        eyebrow={staff ? `${staff.department} · ${staff.office}` : "Loading workspace…"}
         title="Publish a field update"
         description="Write what changed in your own words. Nothing goes live until you confirm."
       />
@@ -144,7 +168,7 @@ export function CommandBoxPage() {
                     minLength={3}
                     value={text}
                     onChange={(event) => {
-                      setText(event.target.value);
+                      setTextDraft(event.target.value);
                       if (draft) setDraft(null);
                     }}
                     className="text-sm"
@@ -194,16 +218,17 @@ export function CommandBoxPage() {
                       <div className="flex items-center gap-2">
                         <StepIndex>{padIndex(index)}</StepIndex>
                         <Badge
-                          variant={change.action === "close_block" ? "destructive" : "outline"}
+                          variant={STOPPING_ACTIONS.has(change.action) ? "destructive" : "outline"}
                         >
-                          {change.action.replace("_", " ")}
+                          {ACTION_LABELS[change.action]}
                         </Badge>
                       </div>
+                      <CardTitle>{changeLabel(change)}</CardTitle>
                       <CardDescription className="text-foreground">
                         {change.interpretation}
                       </CardDescription>
                     </CardHeader>
-                    {change.action === "close_block" && (
+                    {DATED_ACTIONS.has(change.action) && (
                       <CardContent>
                         <FieldGroup className="gap-3">
                           <div className="grid grid-cols-2 gap-3">
@@ -230,18 +255,20 @@ export function CommandBoxPage() {
                               />
                             </Field>
                           </div>
-                          <Field>
-                            <FieldLabel htmlFor={`reason-${index}`}>
-                              Reason shown to the public
-                            </FieldLabel>
-                            <Input
-                              id={`reason-${index}`}
-                              value={change.reason ?? ""}
-                              onChange={(event) =>
-                                updateChange(index, { reason: event.target.value || null })
-                              }
-                            />
-                          </Field>
+                          {STOPPING_ACTIONS.has(change.action) && (
+                            <Field>
+                              <FieldLabel htmlFor={`reason-${index}`}>
+                                Reason shown to the public
+                              </FieldLabel>
+                              <Input
+                                id={`reason-${index}`}
+                                value={change.reason ?? ""}
+                                onChange={(event) =>
+                                  updateChange(index, { reason: event.target.value || null })
+                                }
+                              />
+                            </Field>
+                          )}
                         </FieldGroup>
                       </CardContent>
                     )}
@@ -256,7 +283,7 @@ export function CommandBoxPage() {
                       {draft.effects
                         .map(
                           (effect) =>
-                            `${effect.target}: ${effect.total} existing permits (${effect.partner} partner, ${effect.citizen} citizen). New bookings for closed dates are refused.`,
+                            `${targetLabel(service, effect.target)}: ${effect.total} existing ${isWildlife ? "permits" : "bookings"} (${effect.partner} partner, ${effect.citizen} citizen). New bookings for these dates are refused.`,
                         )
                         .join(" ")}
                     </AlertDescription>
@@ -307,22 +334,22 @@ export function CommandBoxPage() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <SectionCard
-            title="Live park status · Yala"
-            description="Read by every partner and the citizen assistant"
-            action={<DataSourceBadge live={Boolean(blocks.data)} />}
-          >
-            {blocks.data ? (
-              <KeyValueList items={parkBlockRows(blocks.data)} />
-            ) : (
-              <Note>{blocks.isPending ? "Loading park status…" : "Park status unavailable."}</Note>
-            )}
-          </SectionCard>
+          {isWildlife && (
+            <SectionCard
+              title="Live park status · Yala"
+              description="Read by every partner and the citizen assistant"
+            >
+              {blocks.data ? (
+                <KeyValueList items={parkBlockRows(blocks.data)} />
+              ) : (
+                <Note>
+                  {blocks.isPending ? "Loading park status…" : "Park status unavailable."}
+                </Note>
+              )}
+            </SectionCard>
+          )}
 
-          <SectionCard
-            title="Recent updates"
-            action={<DataSourceBadge live={Boolean(history.data)} />}
-          >
+          <SectionCard title="Recent updates">
             {(history.data?.length ?? 0) > 0 ? (
               <ItemGroup className="gap-2">
                 {history.data?.map((entry) => (

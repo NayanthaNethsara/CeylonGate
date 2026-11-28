@@ -126,7 +126,7 @@ async function createCodeChallenge(verifier: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest));
 }
 
-export function decodeJwtPayload(token: string): Record<string, unknown> {
+function decodeJwtPayload(token: string): Record<string, unknown> {
   try {
     const parts = token.split(".");
     if (parts.length < 2) {
@@ -241,10 +241,6 @@ function subscribeAuth(callback: () => void): () => void {
 
 function getRawAuthSnapshot(): string | null {
   return window.sessionStorage.getItem(AUTH_KEY);
-}
-
-export function getStoredAccessToken(): string | null {
-  return parseRawAuth(getRawAuthSnapshot())?.accessToken ?? null;
 }
 
 export function useStoredAuth(): StoredAuth | null {

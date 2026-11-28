@@ -1,3 +1,18 @@
+x-gov-env: &gov-env
+  DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+  CACHE_URL: redis://redis:6379/0
+  SANDBOXES_URL: http://sandboxes:8010
+  GATEWAY_URL: http://gateway:8000
+  SOVEREIGN_AGENT_URL: http://sovereign-agent:8020
+  GOV_PORTAL_API_URL: http://gov-portal-api:8030
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 20s
+
 services:
   postgres-gov:
     image: postgres:16-alpine
@@ -37,59 +52,133 @@ services:
     networks:
       - b2b-net
 
-  gov-mcp-gateway:
-    build:
-      context: .
-      dockerfile: services/gov-mcp-gateway/Dockerfile
+  redis:
+    image: redis:7-alpine
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - gov-net
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    restart: unless-stopped
+    ports:
+      - "16686:16686"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks:
+      - gov-net
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel-collector.yaml"]
+    volumes:
+      - ./infra/otel-collector.yaml:/etc/otel-collector.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
     depends_on:
-      postgres-gov:
-        condition: service_healthy
+      - jaeger
+    networks:
+      - gov-net
+
+  sandboxes:
+    build:
+      context: .
+      dockerfile: services/sandboxes/Dockerfile
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+      <<: *gov-env
+      OTEL_SERVICE_NAME: sandboxes
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+      OTEL_SERVICE_NAME: gateway
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sandboxes:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      <<: *healthcheck
     networks:
       - gov-net
       - edge-net
 
-  agents-gov:
+  sovereign-agent:
     build:
       context: .
-      dockerfile: services/agents-gov/Dockerfile
+      dockerfile: services/sovereign_agent/Dockerfile
     restart: unless-stopped
-    ports:
-      - "8001:8001"
-    depends_on:
-      postgres-gov:
-        condition: service_healthy
-      gov-mcp-gateway:
-        condition: service_healthy
     env_file:
       - path: .env
         required: false
     environment:
-      GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
-      AGENTS_GOV_URL: http://agents-gov:8001
-      DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
+      <<: *gov-env
+      OTEL_SERVICE_NAME: sovereign-agent
+    depends_on:
+      gateway:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/healthz', timeout=2)"]
+      <<: *healthcheck
     networks:
       - gov-net
-      - edge-net
+
+  gov-portal-api:
+    build:
+      context: .
+      dockerfile: services/gov_portal_api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+      OTEL_SERVICE_NAME: gov-portal-api
+    depends_on:
+      gateway:
+        condition: service_healthy
+      sovereign-agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/healthz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
 
   agent-b2b:
     build:
@@ -101,23 +190,17 @@ services:
     depends_on:
       postgres-b2b:
         condition: service_healthy
-      gov-mcp-gateway:
-        condition: service_healthy
-      agents-gov:
+      gateway:
         condition: service_healthy
     env_file:
       - path: .env
         required: false
     environment:
-      GOV_MCP_GATEWAY_URL: http://gov-mcp-gateway:8000
-      AGENTS_GOV_URL: http://agents-gov:8001
+      GATEWAY_URL: http://gateway:8000
       DATABASE_URL: postgresql+asyncpg://${B2B_POSTGRES_USER:-cinnamon}:${B2B_POSTGRES_PASSWORD:-cinnamon_dev}@postgres-b2b:5432/${B2B_POSTGRES_DB:-cinnamon_concierge}
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+      <<: *healthcheck
     networks:
       - b2b-net
       - edge-net
@@ -128,14 +211,14 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_GOV_MCP_GATEWAY_URL: ${NEXT_PUBLIC_GOV_MCP_GATEWAY_URL:-http://localhost:8000}
-        NEXT_PUBLIC_AGENTS_GOV_URL: ${NEXT_PUBLIC_AGENTS_GOV_URL:-http://localhost:8001}
+        NEXT_PUBLIC_GOV_PORTAL_API_URL: ${NEXT_PUBLIC_GOV_PORTAL_API_URL:-http://localhost:8030}
         NEXT_PUBLIC_WSO2_BASE_URL: ${NEXT_PUBLIC_WSO2_BASE_URL:-}
         NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID: ${NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID:-}
     restart: unless-stopped
     ports:
       - "3000:3000"
     networks:
-      - gov-net
+      - edge-net
 
   cinnamon-concierge:
     build:
@@ -149,7 +232,7 @@ services:
     ports:
       - "3001:3001"
     networks:
-      - b2b-net
+      - edge-net
 
 networks:
   gov-net:

@@ -1,0 +1,84 @@
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
+from cg_common.errors import CGError
+from cg_common.web import create_service_app
+from fastapi import FastAPI
+
+from cg_portal.db import get_database
+from cg_portal.demand import scan
+from cg_portal.models import Base
+from cg_portal.policies import apply_due_changes, push_values
+from cg_portal.routers import (
+    admin_partners,
+    admin_policies,
+    admin_staff,
+    auditor,
+    citizen,
+    command_box,
+    events,
+    home,
+    me,
+    supervisor,
+    workbench,
+)
+from cg_portal.seed import is_seeded, reset_and_seed
+
+logger = logging.getLogger(__name__)
+DEMAND_INTERVAL_SECONDS = 30
+POLICY_INTERVAL_SECONDS = 60
+
+
+async def _every(seconds: int, job: str) -> None:
+    while True:
+        await asyncio.sleep(seconds)
+        try:
+            async with get_database().session() as session:
+                if job == "demand":
+                    await scan(session)
+                else:
+                    await apply_due_changes(session)
+        except CGError as error:
+            logger.warning("%s job skipped: %s", job, error.message)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    database = get_database()
+    await database.create_all(Base)
+    async with database.session() as session:
+        if not await is_seeded(session):
+            await reset_and_seed(session)
+        try:
+            await push_values(session)
+        except CGError as error:
+            logger.warning("policy values not pushed at start-up: %s", error.message)
+    jobs = [
+        asyncio.create_task(_every(DEMAND_INTERVAL_SECONDS, "demand")),
+        asyncio.create_task(_every(POLICY_INTERVAL_SECONDS, "policies")),
+    ]
+    yield
+    for job in jobs:
+        job.cancel()
+        with suppress(asyncio.CancelledError):
+            await job
+    await database.dispose()
+
+
+app = create_service_app("gov-portal-api", lifespan=lifespan)
+for module in (
+    me,
+    home,
+    admin_partners,
+    admin_staff,
+    admin_policies,
+    command_box,
+    workbench,
+    supervisor,
+    auditor,
+    citizen,
+    events,
+):
+    app.include_router(module.router)

@@ -30,7 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { clearStoredAuth, isWso2Configured, sanitizeReturnTo, signInDemo } from "@/lib/auth";
 import { padIndex } from "@/lib/format";
 import { useApplyPartner } from "@/lib/queries";
-import { resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
+import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
 import { NativeSignIn } from "@/views/login/native-sign-in";
 
 type Audience = "citizen" | "staff" | "partner";
@@ -193,6 +193,11 @@ export function LoginPage() {
   async function handleSignedIn(token: string): Promise<void> {
     setSignInError(null);
     queryClient.clear();
+    const safeReturnTo = sanitizeReturnTo(searchParams.get("returnTo"), "");
+    if (isConsentPath(safeReturnTo)) {
+      navigate(safeReturnTo, { replace: true });
+      return;
+    }
     const identity = await resolveSessionIdentity(token);
     if (identity.kind === "unassigned") {
       clearStoredAuth();
@@ -202,7 +207,7 @@ export function LoginPage() {
       return;
     }
     queryClient.setQueryData(["session-identity", token], identity);
-    navigate(resolvePostLoginPath(identity, searchParams.get("returnTo")), { replace: true });
+    navigate(resolvePostLoginPath(identity, safeReturnTo), { replace: true });
   }
 
   async function submitDemo(event: FormEvent<HTMLFormElement>) {

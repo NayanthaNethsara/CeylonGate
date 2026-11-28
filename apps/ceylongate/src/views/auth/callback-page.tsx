@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearStoredAuth, completeRedirectLogin, consumeReturnTo } from "@/lib/auth";
-import { resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
+import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
@@ -28,6 +28,13 @@ export function AuthCallbackPage() {
     let cancelled = false;
     completeRedirectLogin(code, state)
       .then(async (auth) => {
+        const returnTo = consumeReturnTo("");
+        if (isConsentPath(returnTo)) {
+          if (cancelled) return;
+          queryClient.clear();
+          navigate(returnTo, { replace: true });
+          return;
+        }
         const identity = await resolveSessionIdentity(auth.accessToken);
         if (cancelled) return;
         if (identity.kind === "unassigned") {
@@ -39,7 +46,7 @@ export function AuthCallbackPage() {
         }
         queryClient.clear();
         queryClient.setQueryData(["session-identity", auth.accessToken], identity);
-        navigate(resolvePostLoginPath(identity, consumeReturnTo("")), { replace: true });
+        navigate(resolvePostLoginPath(identity, returnTo), { replace: true });
       })
       .catch((err: unknown) => {
         if (!cancelled) {

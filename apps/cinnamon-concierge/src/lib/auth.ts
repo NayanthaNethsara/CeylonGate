@@ -24,7 +24,7 @@ export const REQUESTED_PUBLIC_SCOPES = [
   "immigration:eta.submit",
 ] as const;
 
-const WSO2_SCOPES = ["openid", "profile", ...REQUESTED_PUBLIC_SCOPES].join(" ");
+const WSO2_SCOPES = ["openid", "profile", "email", ...REQUESTED_PUBLIC_SCOPES].join(" ");
 
 function getWso2Config() {
   const baseUrl = (import.meta.env.NEXT_PUBLIC_WSO2_BASE_URL ?? "").replace(/\/+$/, "");

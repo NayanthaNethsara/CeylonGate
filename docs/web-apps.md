@@ -57,7 +57,7 @@ When WSO2 is configured, guests sign in on the WSO2-hosted page (OAuth 2.0 autho
 
 ## 3. Running Locally (5 Backend Services + 2 Web Apps)
 
-Start infrastructure (`postgres-gov`, `postgres-b2b`, `redis`) if needed, or run locally with SQLite (`make seed` populates the local databases):
+Start infrastructure (`postgres-gov`, `redis`) if needed, or run locally with SQLite (`make seed` populates the local databases):
 
 ```bash
 make seed

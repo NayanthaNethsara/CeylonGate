@@ -112,10 +112,24 @@ export type ParkBlock = {
 
 export type ParsedChange = {
   service: "wildlife" | "railways";
-  action: "close_block" | "open_block" | "cancel_run" | "restore_run" | "no_change";
+  action:
+    | "close_block"
+    | "open_block"
+    | "cancel_run"
+    | "restore_run"
+    | "delay_run"
+    | "add_carriage"
+    | "update_fare"
+    | "generate_runs"
+    | "no_change";
   target: string;
   from_date: string | null;
   to_date: string | null;
+  delay_minutes?: number | null;
+  seats?: number | null;
+  travel_class?: string | null;
+  fare_lkr?: number | null;
+  days?: number | null;
   reason: string | null;
   interpretation: string;
 };
@@ -210,12 +224,118 @@ export type Suggestion = {
   created_at: string;
 };
 
+export type TrainStatus = {
+  train_no: string;
+  name: string;
+  origin: string;
+  destination: string;
+  depart_time: string;
+  status: "running" | "cancelled";
+  cancelled_dates: string[];
+  cancel_reason: string | null;
+};
+
+export type TrainOption = {
+  train_no: string;
+  name: string;
+  origin: string;
+  destination: string;
+  depart_time: string;
+};
+
 export type LoadPoint = {
   date: string;
   run_id: string;
   load_factor: number;
   available_partner: number;
   available_citizen: number;
+  fare_lkr: number;
+  capacity: number;
+  carriages: number;
+  booked_partner: number;
+  booked_citizen: number;
+  status?: string;
+  delay_minutes?: number;
+  platform?: string | null;
+  cancel_reason?: string | null;
+};
+
+export type LoadForecast = {
+  train_no: string;
+  travel_class: string;
+  threshold: number;
+  spare_carriages: number;
+  trains: TrainOption[];
+  points: LoadPoint[];
+};
+
+export type RailwaysSummary = {
+  active_trains: number;
+  total_trains: number;
+  runs_today: number;
+  delayed_runs: number;
+  cancelled_runs: number;
+  bookings_total: number;
+  bookings_checked_in: number;
+  bookings_by_channel: Record<string, number>;
+  fare_revenue_lkr: number;
+};
+
+export type SupervisorTrain = {
+  train_no: string;
+  name: string;
+  origin: string;
+  destination: string;
+  stops: string[];
+  depart_time: string;
+  arrive_time: string;
+  classes: string[];
+  fares_lkr: Record<string, number>;
+  active: boolean;
+  status: "running" | "delayed" | "cancelled";
+  cancelled_dates: string[];
+  cancel_reason: string | null;
+};
+
+export type TrainCreateIn = {
+  train_no: string;
+  name: string;
+  origin: string;
+  destination: string;
+  stops?: string[];
+  depart_time: string;
+  arrive_time: string;
+  classes: string[];
+  fares_lkr?: Record<string, number>;
+};
+
+export type TrainUpdateIn = {
+  name?: string;
+  origin?: string;
+  destination?: string;
+  stops?: string[];
+  depart_time?: string;
+  arrive_time?: string;
+  fares_lkr?: Record<string, number>;
+};
+
+export type RailBookingRow = {
+  pnr: string;
+  run_id: string;
+  train_no: string;
+  train_name: string;
+  origin: string;
+  destination: string;
+  date: string;
+  travel_class: string;
+  seats: number;
+  coach: string;
+  seat_numbers: string[];
+  fare_lkr: number;
+  channel: string;
+  status: string;
+  checked_in_at: string | null;
+  created_at: string;
 };
 
 export type Application = {

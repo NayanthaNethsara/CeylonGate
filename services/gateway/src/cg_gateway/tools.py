@@ -32,11 +32,16 @@ async def search_trains(_session: AsyncSession, ctx: CallContext) -> dict[str, A
                 "name": run["name"],
                 "origin": run["origin"],
                 "destination": run["destination"],
+                "stops": run.get("stops", []),
                 "date": run["date"],
                 "depart_time": run["depart_time"],
                 "arrive_time": run["arrive_time"],
                 "class": run["travel_class"],
+                "fare_lkr": run.get("fare_lkr", 0),
                 "status": run["status"],
+                "delay_minutes": run.get("delay_minutes", 0),
+                "platform": run.get("platform"),
+                "cancel_reason": run.get("cancel_reason"),
                 "available_for_you": run[key],
                 "enough_for_party": run[key] >= pax,
             }
@@ -96,7 +101,42 @@ async def book_seats(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
         "pnr": result["pnr"],
         "run_id": result["run_id"],
         "seats": result["seats"],
+        "coach": result.get("coach"),
+        "seat_numbers": result.get("seat_numbers", []),
+        "fare_lkr": result.get("fare_lkr", 0),
         "status": "booked",
+    }
+
+
+async def get_train_schedule(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    train_no = str(ctx.params["train_no"])
+    return await sandbox_call("GET", f"/railways/trains/{train_no}")
+
+
+async def get_booking(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await _owned_booking(
+        session, ctx, await session.get(Booking, str(ctx.params["booking_id"]))
+    )
+    detail = await sandbox_call("GET", f"/railways/bookings/{booking.sandbox_ref}")
+    return {
+        "booking_id": booking.id,
+        "pnr": detail["pnr"],
+        "train_no": detail["train_no"],
+        "train_name": detail["train_name"],
+        "origin": detail["origin"],
+        "destination": detail["destination"],
+        "date": detail["date"],
+        "depart_time": detail["depart_time"],
+        "arrive_time": detail["arrive_time"],
+        "class": detail["travel_class"],
+        "seats": detail["seats"],
+        "coach": detail["coach"],
+        "seat_numbers": detail["seat_numbers"],
+        "fare_lkr": detail["fare_lkr"],
+        "status": detail["status"],
+        "run_status": detail["run_status"],
+        "delay_minutes": detail["delay_minutes"],
+        "platform": detail["platform"],
     }
 
 
@@ -208,6 +248,8 @@ async def simulate(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
 
 TOOL_EXECUTORS = {
     "railways.search_trains": search_trains,
+    "railways.get_train_schedule": get_train_schedule,
+    "railways.get_booking": get_booking,
     "railways.book_seats": book_seats,
     "railways.cancel_booking": cancel_booking,
     "wildlife.get_park_status": get_park_status,
@@ -218,7 +260,7 @@ TOOL_EXECUTORS = {
 
 
 def resource_for(action: str, params: dict[str, Any]) -> str:
-    for key in ("run_id", "slot_id", "booking_id", "permit_no", "park"):
+    for key in ("run_id", "slot_id", "booking_id", "train_no", "permit_no", "park"):
         if params.get(key):
             return str(params[key])
     if params.get("origin"):

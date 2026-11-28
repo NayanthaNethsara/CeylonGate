@@ -234,6 +234,8 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
     assert names == sorted(
         [
             "railways.search_trains",
+            "railways.get_train_schedule",
+            "railways.get_booking",
             "railways.book_seats",
             "railways.cancel_booking",
             "wildlife.get_park_status",
@@ -243,9 +245,12 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
         ]
     )
     token = await gateway.partner_token(*HILL)
+    schedule = await gateway.tool("railways.get_train_schedule", token, {"train_no": "1005"})
+    assert schedule["train"]["fares_lkr"]["second"] == 1500
+    assert schedule["upcoming_runs"]
     await gateway.tool("wildlife.get_park_status", token, {})
     metrics = (await gateway.internal("GET", "/internal/metrics")).json()
-    assert metrics["partner_calls"] == 1 and metrics["revenue_lkr"] == 1
+    assert metrics["partner_calls"] == 2 and metrics["revenue_lkr"] == 2
 
 
 async def test_partner_id_resolved_from_client_id_claim(gateway: Gateway) -> None:

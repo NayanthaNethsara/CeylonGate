@@ -21,6 +21,8 @@ ACTIONS: dict[str, Action] = {
     action.name: action
     for action in (
         Action("railways.search_trains", "railways", "railways:read"),
+        Action("railways.get_train_schedule", "railways", "railways:read"),
+        Action("railways.get_booking", "railways", "railways:read"),
         Action(
             "railways.book_seats",
             "railways",

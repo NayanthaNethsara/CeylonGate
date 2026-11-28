@@ -1,6 +1,8 @@
 currency: LKR
 partner:
   railways.search_trains: 1
+  railways.get_train_schedule: 1
+  railways.get_booking: 1
   wildlife.get_park_status: 1
   wildlife.search_slots: 1
   railways.book_seats: 50

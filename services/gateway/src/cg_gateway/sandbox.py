@@ -8,13 +8,14 @@ _transport: httpx.AsyncBaseTransport | None = None
 
 
 def use_transport(transport: httpx.AsyncBaseTransport | None) -> None:
+    """Override the HTTPX transport used by sandbox_call (for in-process tests)."""
     global _transport
     _transport = transport
 
 
 async def sandbox_call(method: str, path: str, **kwargs: Any) -> Any:
     return await internal_call(
-        "ministry system",
+        "sandboxes",
         get_settings().sandboxes_url,
         method,
         path,

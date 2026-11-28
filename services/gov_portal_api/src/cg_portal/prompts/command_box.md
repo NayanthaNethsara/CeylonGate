@@ -4,10 +4,16 @@ Today's date is given in the request. Resolve relative dates ("for 3 days", "tom
 
 Return one `changes` entry per thing the officer described:
 - `service`: "wildlife" for Yala park blocks, "railways" for trains.
-- `action`: "close_block" or "open_block" for park blocks; "cancel_run" or "restore_run" for trains. Use "no_change" when the officer says something stays as it is.
-- `target`: the block ID such as "yala-b1" for Block 1, or the four-digit train number such as "1005".
-- `from_date`, `to_date`: ISO dates, or null. Train changes always need `from_date`.
-- `reason`: short public reason in English, for example "Flooding".
+- `action`:
+  - Wildlife: "close_block", "open_block", or "no_change".
+  - Railways: "cancel_run", "restore_run", "delay_run", "add_carriage", "update_fare", or "generate_runs".
+- `target`: the block ID such as "yala-b1" for Block 1, or the four-digit train number such as "1005" (1005 Podi Menike, 1015 Udarata Menike, 1045 Ella Odyssey, 1047 Denuwara Menike, 1001 Intercity Express).
+- `from_date`, `to_date`: ISO dates, or null. Train run/delay/carriage/generate changes need `from_date`.
+- `delay_minutes`: integer minutes when `action` is "delay_run".
+- `seats`, `travel_class`: when `action` is "add_carriage", `seats` (default 60) and `travel_class` ("first", "second", or "observation").
+- `fare_lkr`, `travel_class`: when `action` is "update_fare", target fare in LKR and `travel_class`.
+- `days`: when `action` is "generate_runs", number of days to generate.
+- `reason`: short public reason in English, for example "Flooding" or "Signal fault".
 - `interpretation`: one plain English sentence saying what will happen, for the officer to check.
 
 If the text is unclear, return an empty `changes` list. Never guess a block or a train number.

@@ -43,52 +43,55 @@ async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
         return []
     created: list[str] = []
     reserved, open_seats = split_added_capacity(CARRIAGE_SEATS, await _ratio(session))
-    for offset in range(HORIZON_DAYS):
-        day = start + timedelta(days=offset)
-        runs = await gateway("GET", "/internal/railways/runs", params={"date": day.isoformat()})
-        for run in runs:
-            if run["load_factor"] < LOAD_THRESHOLD:
-                continue
-            existing = await session.scalar(
-                select(Suggestion).where(Suggestion.target == run["run_id"])
+    end = start + timedelta(days=HORIZON_DAYS - 1)
+    runs = await gateway(
+        "GET",
+        "/internal/railways/runs",
+        params={"date_from": start.isoformat(), "date_to": end.isoformat()},
+    )
+    for run in runs:
+        if run.get("status") == "cancelled" or run["load_factor"] < LOAD_THRESHOLD:
+            continue
+        existing = await session.scalar(
+            select(Suggestion).where(Suggestion.target == run["run_id"])
+        )
+        if existing is not None:
+            continue
+        evidence = {
+            "run_id": run["run_id"],
+            "train": f"{run['train_no']} {run['name']}",
+            "date": run["date"],
+            "depart_time": run["depart_time"],
+            "class": run["travel_class"],
+            "load_factor": run["load_factor"],
+            "capacity": run["capacity"],
+            "citizen_seats_free": run["available_citizen"] - run["available_partner"],
+            "carriage_seats": CARRIAGE_SEATS,
+            "seats_for_citizens": reserved,
+            "seats_for_partners": open_seats,
+        }
+        explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
+        text = (
+            explained.text
+            if explained
+            else (
+                f"The {run['depart_time'][:5]} on {run['date']} is "
+                f"{int(run['load_factor'] * 100)}% full in {run['travel_class']} class. "
+                f"One spare carriage adds {CARRIAGE_SEATS} seats: {reserved} kept for citizens "
+                f"and {open_seats} open to partners."
             )
-            if existing is not None:
-                continue
-            evidence = {
-                "run_id": run["run_id"],
-                "train": f"{run['train_no']} {run['name']}",
-                "date": run["date"],
-                "depart_time": run["depart_time"],
-                "class": run["travel_class"],
-                "load_factor": run["load_factor"],
-                "capacity": run["capacity"],
-                "citizen_seats_free": run["available_citizen"] - run["available_partner"],
-                "carriage_seats": CARRIAGE_SEATS,
-                "seats_for_citizens": reserved,
-                "seats_for_partners": open_seats,
-            }
-            explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
-            text = (
-                explained.text
-                if explained
-                else (
-                    f"The {run['depart_time'][:5]} on {run['date']} is "
-                    f"{int(run['load_factor'] * 100)}% full in {run['travel_class']} class. "
-                    f"One spare carriage adds {CARRIAGE_SEATS} seats: {reserved} kept for citizens "
-                    f"and {open_seats} open to partners."
-                )
-            )
-            suggestion = Suggestion(
-                id=new_id("sug"),
-                type="add_carriage",
-                target=run["run_id"],
-                evidence=evidence,
-                ai_text=text,
-            )
-            session.add(suggestion)
-            await session.commit()
-            created.append(suggestion.id)
-            await publish_event(
-                "suggestion.created", {"suggestion_id": suggestion.id, "run_id": run["run_id"]}
-            )
+        )
+        suggestion = Suggestion(
+            id=new_id("sug"),
+            type="add_carriage",
+            target=run["run_id"],
+            evidence=evidence,
+            ai_text=text,
+        )
+        session.add(suggestion)
+        await session.commit()
+        created.append(suggestion.id)
+        await publish_event(
+            "suggestion.created", {"suggestion_id": suggestion.id, "run_id": run["run_id"]}
+        )
     return created

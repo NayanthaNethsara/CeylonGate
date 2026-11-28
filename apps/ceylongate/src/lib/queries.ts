@@ -19,9 +19,10 @@ import {
   type Credential,
   type DataLogEntry,
   type HomeSummary,
-  type LoadPoint,
+  type LoadForecast,
   type Me,
   type ParkBlock,
+  type TrainStatus,
   type ParsedChange,
   type PartnerApplicationIn,
   type PartnerApplicationOut,
@@ -32,12 +33,17 @@ import {
   type PartnerUsage,
   type Policies,
   type PolicyChange,
+  type RailBookingRow,
+  type RailwaysSummary,
   type RoleTable,
   type ServiceEntry,
   type StaffRow,
   type StateChangeRecord,
   type Suggestion,
+  type SupervisorTrain,
   type TaskItem,
+  type TrainCreateIn,
+  type TrainUpdateIn,
   type Webhook,
   type WebhookDelivery,
 } from "@/lib/api";
@@ -130,6 +136,8 @@ export function useMarkTaskDone() {
 export const useHomeSummary = () => useApi<HomeSummary>(["summary"], "/home/summary");
 export const useParkStatus = (enabled = true) =>
   useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null);
+export const useTrainStatus = (enabled = true) =>
+  useApi<TrainStatus[]>(["train-status"], enabled ? "/command-box/train-status" : null);
 export const useCommandHistory = () =>
   useApi<StateChangeRecord[]>(["command-history"], "/command-box/history");
 
@@ -144,7 +152,7 @@ export const useConfirmChange = () =>
       path: `/command-box/${id}/confirm`,
       body: changes ? { changes } : {},
     }),
-    ["park", "command-history", "tasks", "summary"],
+    ["park", "train-status", "load", "command-history", "tasks", "summary"],
   );
 export const useCancelChange = () =>
   useAction<{ id: string }, StateChangeRecord>(
@@ -190,11 +198,26 @@ export const useApproveRefunds = () =>
 
 export const useSuggestions = () =>
   useApi<Suggestion[]>(["suggestions"], "/supervisor/suggestions");
-export const useLoad = () =>
-  useApi<{ threshold: number; spare_carriages: number; points: LoadPoint[] }>(
-    ["load"],
-    "/supervisor/load",
+export const useLoad = (trainNo = "1005", travelClass = "second") =>
+  useApi<LoadForecast>(
+    ["load", trainNo, travelClass],
+    `/supervisor/load?${new URLSearchParams({ train_no: trainNo, travel_class: travelClass }).toString()}`,
   );
+export const useRailwaysSummary = () =>
+  useApi<RailwaysSummary>(["railways-summary"], "/supervisor/summary");
+export const useSupervisorTrains = () =>
+  useApi<SupervisorTrain[]>(["supervisor-trains"], "/supervisor/trains");
+export function useSupervisorBookings(filters: { trainNo: string; status: string; pnr: string }) {
+  const params = new URLSearchParams();
+  if (filters.trainNo && filters.trainNo !== "all") params.set("train_no", filters.trainNo);
+  if (filters.status && filters.status !== "all") params.set("status", filters.status);
+  if (filters.pnr.trim()) params.set("pnr", filters.pnr.trim());
+  const qs = params.toString();
+  return useApi<RailBookingRow[]>(
+    ["supervisor-bookings", filters.trainNo, filters.status, filters.pnr.trim()],
+    qs ? `/supervisor/bookings?${qs}` : "/supervisor/bookings",
+  );
+}
 export const useDecideSuggestion = () =>
   useAction<{ id: string; decision: "approve" | "decline" }>(
     ({ id, decision }) => ({ path: `/supervisor/suggestions/${id}/${decision}` }),
@@ -202,6 +225,61 @@ export const useDecideSuggestion = () =>
   );
 export const useScan = () =>
   useAction<void, string[]>(() => ({ path: "/supervisor/scan" }), ["suggestions", "tasks"]);
+export const useCreateTrain = () =>
+  useAction<TrainCreateIn, SupervisorTrain>(
+    (body) => ({ path: "/supervisor/trains", body }),
+    ["supervisor-trains", "load", "train-status", "railways-summary"],
+  );
+export const useUpdateTrain = () =>
+  useAction<{ trainNo: string } & TrainUpdateIn>(
+    ({ trainNo, ...body }) => ({ path: `/supervisor/trains/${trainNo}`, body, method: "PATCH" }),
+    ["supervisor-trains", "load", "train-status", "railways-summary"],
+  );
+export const useRetireTrain = () =>
+  useAction<{ trainNo: string }>(
+    ({ trainNo }) => ({ path: `/supervisor/trains/${trainNo}`, method: "DELETE" }),
+    ["supervisor-trains", "load", "train-status", "railways-summary"],
+  );
+export const useGenerateRuns = () =>
+  useAction<{ train_no?: string; date_from: string; date_to: string }, { created: number }>(
+    (body) => ({ path: "/supervisor/runs/generate", body }),
+    ["load", "supervisor-trains", "railways-summary"],
+  );
+export const useSetTrainStatus = () =>
+  useAction<{
+    trainNo: string;
+    status: "running" | "delayed" | "cancelled";
+    date_from: string;
+    date_to: string;
+    delay_minutes?: number;
+    reason?: string;
+  }>(
+    ({ trainNo, ...body }) => ({ path: `/supervisor/trains/${trainNo}/status`, body }),
+    ["supervisor-trains", "load", "train-status", "railways-summary", "tasks", "summary"],
+  );
+export const useAddCarriage = () =>
+  useAction<{ runId: string; seats?: number }>(
+    ({ runId, seats = 60 }) => ({ path: `/supervisor/runs/${runId}/carriages`, body: { seats } }),
+    ["load", "suggestions", "tasks", "summary"],
+  );
+export const useCreateCounterBooking = () =>
+  useAction<
+    { run_id: string; seats: number; passenger_ref?: string },
+    { pnr: string; coach: string; seat_numbers: string[]; fare_lkr: number }
+  >(
+    (body) => ({ path: "/supervisor/bookings", body }),
+    ["supervisor-bookings", "load", "railways-summary", "summary"],
+  );
+export const useCheckinRailBooking = () =>
+  useAction<{ pnr: string }>(
+    ({ pnr }) => ({ path: `/supervisor/bookings/${pnr}/check-in` }),
+    ["supervisor-bookings", "railways-summary"],
+  );
+export const useCancelRailBooking = () =>
+  useAction<{ pnr: string }>(
+    ({ pnr }) => ({ path: `/supervisor/bookings/${pnr}/cancel` }),
+    ["supervisor-bookings", "load", "railways-summary", "summary"],
+  );
 
 export const useApplications = () => useApi<Application[]>(["applications"], "/admin/applications");
 export const useApproveApplication = () =>
@@ -373,7 +451,15 @@ export const useAnswerConsent = () =>
 
 const EVENT_INVALIDATIONS: Record<string, string[]> = {
   "task.done": ["tasks", "summary"],
-  "state.changed": ["park", "command-history", "tasks", "summary", "load"],
+  "state.changed": [
+    "park",
+    "train-status",
+    "supervisor-trains",
+    "command-history",
+    "tasks",
+    "summary",
+    "load",
+  ],
   "case.updated": [
     "cases",
     "case",
@@ -395,8 +481,8 @@ const EVENT_INVALIDATIONS: Record<string, string[]> = {
   "service.paused": ["services"],
   "service.resumed": ["services"],
   "staff.invited": ["staff"],
-  "booking.created": ["metrics", "audit", "records", "summary"],
-  "booking.cancelled": ["metrics", "audit", "records", "summary"],
+  "booking.created": ["metrics", "audit", "records", "summary", "supervisor-bookings", "load"],
+  "booking.cancelled": ["metrics", "audit", "records", "summary", "supervisor-bookings", "load"],
   "meter.recorded": ["metrics", "summary"],
   "call.refused": ["metrics", "audit", "refusals", "summary"],
   "consent.granted": ["metrics", "audit", "consents", "summary"],

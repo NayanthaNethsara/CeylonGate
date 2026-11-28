@@ -1,7 +1,7 @@
 import hashlib
 import json
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -25,7 +25,8 @@ CHAINED_FIELDS = (
 
 def _normalise(value: Any) -> Any:
     if isinstance(value, datetime):
-        return value.isoformat()
+        aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+        return aware.astimezone(UTC).isoformat()
     return value
 
 

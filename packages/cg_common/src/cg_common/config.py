@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     sovereign_agent_url: str = "http://localhost:8020"
     gov_portal_api_url: str = "http://localhost:8030"
     public_gateway_url: str = "http://localhost:8000"
+    gov_web_url: str = "http://localhost:3000"
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"

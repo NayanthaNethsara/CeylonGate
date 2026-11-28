@@ -90,15 +90,15 @@ All screens in both web apps are wired to live backend endpoints:
 | Screen | Backend source |
 |---|---|
 | `/login` & `#apply` | `POST /auth/demo-login` (or WSO2 app-native auth) & `POST /partners/applications` |
-| `/staff` My work | `GET /me`, `GET /home/summary`, `GET /tasks`, `GET /command-box/park-status`, `GET /workbench/refunds`, `POST /workbench/refunds/approve`, SSE `/events` |
-| `/staff/command` Command Box | `POST /command-box/interpret`, `POST /command-box/{id}/confirm`, `POST /command-box/{id}/cancel`, `GET /command-box/park-status`, `GET /command-box/history` |
-| `/staff/workbench` | `GET /workbench/cases`, `GET /workbench/cases/{id}`, `GET /workbench/stats`, `POST /workbench/cases/{id}/decision`, `POST /workbench/cases/{id}/request-info` |
+| `/staff` My work | `GET /me`, `GET /home/summary` (with team on duty), `GET /tasks`, `POST /tasks/{id}/done`, `GET /command-box/park-status`, `GET /workbench/refunds`, `POST /workbench/refunds/approve`, SSE `/events` |
+| `/staff/command` Command Box (wardens for Yala blocks, railway supervisors for trains) | `POST /command-box/interpret`, `POST /command-box/{id}/confirm`, `POST /command-box/{id}/cancel`, `GET /command-box/park-status`, `GET /command-box/history` |
+| `/staff/workbench` | `GET /workbench/cases`, `GET /workbench/cases/{id}`, `GET /workbench/stats`, `POST /workbench/cases/{id}/decision` (whole case or per traveller), `POST /workbench/cases/{id}/request-info` |
 | `/staff/capacity` | `GET /supervisor/load`, `GET /supervisor/suggestions`, `POST /supervisor/scan`, `POST /supervisor/suggestions/{id}/approve|decline` |
 | `/admin/partners` | `GET /admin/applications`, `POST /admin/applications/{id}/approve|reject`, `GET /admin/partners`, `POST /admin/partners/{id}/revoke|reinstate` |
 | `/admin/staff` | `GET /admin/staff`, `GET /admin/roles`, `POST /admin/staff`, `PATCH /admin/staff/{id}` |
 | `/admin/policies` | `GET /admin/policies`, `POST /admin/policies/changes`, `POST /admin/policies/changes/{id}/approve|send-back`, `GET /admin/services`, `POST /admin/services/{id}/enable|disable` |
 | `/admin/oversight` | `GET /auditor/metrics`, `/auditor/audit`, `/auditor/refusals`, `/auditor/verify`, `/auditor/consents`, `/auditor/overrides`, `/auditor/tasks`, `/auditor/records` |
-| `/citizen` & `/citizen/bookings` | `POST /citizen/turn`, `GET /citizen/park-status`, `GET /citizen/bookings`, `POST /citizen/bookings/{id}/cancel`, `GET /citizen/data-log`, `GET /citizen/consents`, `POST /citizen/consents/{id}/withdraw` |
+| `/citizen` & `/citizen/bookings` | `POST /citizen/turn`, `POST /citizen/sessions/{id}/pending/{booking}/confirm|cancel`, `GET /citizen/park-status`, `GET /citizen/bookings`, `POST /citizen/bookings/{id}/cancel`, `GET /citizen/data-log`, `GET /citizen/consents`, `POST /citizen/consents/{id}/withdraw` |
 | `/partner` & `/partner/keys` | `GET /partner/me`, `/partner/usage`, `/partner/services`, `/partner/tasks`, `/partner/billing`, `/partner/credentials`, `POST /partner/credentials`, `POST /partner/credentials/{id}/rotate|revoke`, `GET|PUT /partner/webhook`, `POST /partner/webhook/test`, `GET /partner/webhook/deliveries`, `GET /partner/activity` |
 | `/consent/:requestId` | `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve|deny` |
 | Cinnamon Concierge (`:3001`) | `POST /api/concierge/demo-login`, `POST /api/concierge/chat`, `POST /api/concierge/sessions/{id}/execute`, `GET /api/concierge/sessions/{id}/status` |
@@ -119,6 +119,6 @@ All screens in both web apps are wired to live backend endpoints:
 4. **Immigration officer decides (`http://localhost:3000/login` -> `r.jayasinghe@immigration.gov.lk`):**
    - Open **Workbench**, review the flagged traveller brief (`R2_NAME_MISMATCH`), and click **Record decision**. The hotel UI updates to `completed` with verified signed outcomes.
 5. **Citizen assistant (`http://localhost:3000/login` -> Citizen `903450342V`):**
-   - Ask in Sinhala, Tamil or English for Kandy–Ella seats or Yala slots, view bookings/QR codes, and inspect **Who used your data**.
+   - Ask for Kandy–Ella seats or Yala slots. The assistant prepares the booking, and nothing is booked until you press **Confirm**. View bookings and QR codes, and inspect **Who used your data**.
 6. **Oversight (`http://localhost:3000/login` -> `d.silva@ceylongate.gov.lk`):**
    - Inspect revenue, hourly traffic, officer overrides, consent log, refused calls, and verify the audit hash chain.

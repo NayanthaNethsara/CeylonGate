@@ -24,19 +24,19 @@ tokens:
 	uv run python -m scripts.dev_tokens
 
 dev-sandboxes:
-	OTEL_SERVICE_NAME=sandboxes uv run uvicorn cg_sandboxes.main:app --reload --port 8010
+	uv run uvicorn cg_sandboxes.main:app --reload --port 8010
 
 dev-gateway:
-	OTEL_SERVICE_NAME=gateway uv run uvicorn cg_gateway.main:app --reload --port 8000
+	uv run uvicorn cg_gateway.main:app --reload --port 8000
 
 dev-sovereign:
-	OTEL_SERVICE_NAME=sovereign-agent uv run uvicorn cg_sovereign.main:app --reload --port 8020
+	uv run uvicorn cg_sovereign.main:app --reload --port 8020
 
 dev-portal:
-	OTEL_SERVICE_NAME=gov-portal-api uv run uvicorn cg_portal.main:app --reload --port 8030
+	uv run uvicorn cg_portal.main:app --reload --port 8030
 
 dev-hotel-agent:
-	OTEL_SERVICE_NAME=hotel-agent uv run uvicorn cg_hotel.main:app --reload --port 8100
+	uv run uvicorn cg_hotel.main:app --reload --port 8100
 
 dev-ceylongate:
 	pnpm --dir apps/ceylongate dev

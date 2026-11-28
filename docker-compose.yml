@@ -56,7 +56,6 @@ services:
         required: false
     environment:
       <<: *gov-env
-      OTEL_SERVICE_NAME: sandboxes
     depends_on:
       postgres-gov:
         condition: service_healthy
@@ -78,7 +77,6 @@ services:
         required: false
     environment:
       <<: *gov-env
-      OTEL_SERVICE_NAME: gateway
     depends_on:
       postgres-gov:
         condition: service_healthy
@@ -103,7 +101,6 @@ services:
         required: false
     environment:
       <<: *gov-env
-      OTEL_SERVICE_NAME: sovereign-agent
     depends_on:
       gateway:
         condition: service_healthy
@@ -125,7 +122,6 @@ services:
         required: false
     environment:
       <<: *gov-env
-      OTEL_SERVICE_NAME: gov-portal-api
     depends_on:
       gateway:
         condition: service_healthy
@@ -153,12 +149,11 @@ services:
     environment:
       GATEWAY_URL: http://gateway:8000
       PUBLIC_HOTEL_AGENT_URL: http://hotel-agent:8100
-      OTEL_SERVICE_NAME: hotel-agent
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck
     networks:
-      - b2b-net
+      - partner-net
       - edge-net
 
   ceylongate:
@@ -193,7 +188,7 @@ services:
 
 networks:
   gov-net:
-  b2b-net:
+  partner-net:
   edge-net:
 
 volumes:

@@ -25,3 +25,40 @@ Each service creates its own schema with SQLAlchemy `create_all` at start-up whi
 ## D6. Local auth provider for backend development
 
 Backend work and tests use `AUTH_PROVIDER=local` (HS256 tokens from `scripts/dev_tokens.py` with the same claims as WSO2). `AUTH_PROVIDER=wso2` is a configuration switch only.
+
+## D7. Hotel agent plans with code, the model reads and writes
+
+The guide describes the hotel agent as an ADK agent with tools. The planner instead lets the partner model do two things: read the guest's message into a `TripRequest` (with a rule-based fallback), and word the reply. Choosing the train and the Yala block from live MCP data is plain code. This keeps "never book a closed block" and "read status before planning" true on every run, including without a model key. Step 3 of the scenario calls this planner.
+
+## D8. Sovereign agent: `a2a-sdk` handler, no ADK agent
+
+This settles open decision 23. The A2A server is the `a2a-sdk` request handler calling the case store and the policy engine directly. Outcomes are decided by rules, and the only model call is the structured case brief, so an ADK agent with five tools would add a loop without deciding anything.
+
+## D9. Government questions to partners use `input-required`
+
+Questions to the partner, such as proof of accommodation, are sent as an `input-required` status with a structured data part on the same task (section 10.4). The partner answers with `message/send` on that task. The separate `/internal/a2a/outbound` route (sections 7.2 and 7.9) is not built because it would duplicate this path. The hotel's `answer_government_query` A2A server and Agent Card stay in place for section 12.2 and are verified with gateway signatures.
+
+## D10. Officer inbox is built from the source records
+
+`GET /tasks` builds the inbox each time from cases, suggestions, policy changes, applications, refunds and closures, so it cannot drift from them. `portal.tasks` stores only manual completions (`POST /tasks/{id}/done`), for items such as closure reminders that no tool action resolves. `task.done` is published; there is no `task.created` event, because staff views already refresh on the source events.
+
+## D11. Agent card advertises `streaming: false`
+
+The gateway proxies A2A as JSON-RPC request and response and does not relay streams, so the card does not claim streaming. Live updates reach partners as signed push notifications.
+
+## D12. Sandbox environment
+
+Partner calls choose an environment with `X-CG-Environment` (`production` by default). A key used in the other environment is refused with `WRONG_ENVIRONMENT`. In the sandbox environment, read tools use the normal data, while bookings and cancellations are simulated (`TEST-` references) and never billed. Delegated A2A tasks run in production only.
+
+## D13. Quota policy reaches the sandboxes by push
+
+Citizen quota ratios are set per service (`citizen_quota.railways`, `citizen_quota.wildlife`), along with `quota.release_hours`. They are approved in the portal and stored in the gateway's `policy_values`. When they change, the gateway pushes them to the sandboxes (`PUT /admin/quota`), which re-split citizen seats on future runs and slots. Environment variables no longer set them.
+
+## D14. Deferred for now
+
+Decided on 28 Nov:
+- **Out of scope for now:** observability (section 14 and trace links), citizen voice (speech-to-text and Gemini-TTS) and i18n.
+- **Polling instead of SSE:** citizen and partner pages poll instead of using SSE. The gateway's `/events` stream needs a partner agent token, which portal users do not have.
+- **Consent opens in a new page:** the hotel opens the government consent page instead of embedding it, because the guest signs in on the government origin.
+- **No partner public key stored:** `partners.webhook_public_key` is not stored, because partners never sign requests to the government in this design.
+- **Agent keys need local auth:** creating agent keys through the WSO2 admin API is not implemented, so key management needs `AUTH_PROVIDER=local`.

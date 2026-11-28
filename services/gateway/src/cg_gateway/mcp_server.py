@@ -99,6 +99,17 @@ async def cancel_booking(
     return await _run("railways.cancel_booking", {"booking_id": booking_id})
 
 
+@mcp.tool(name="railways.rebook_booking")
+async def rebook_booking(
+    booking_id: Annotated[str, Field(description="booking_id returned by railways.book_seats")],
+    new_run_id: Annotated[str, Field(description="Target run_id from railways.search_trains")],
+) -> dict[str, Any]:
+    """Move an existing train booking onto another running train run."""
+    return await _run(
+        "railways.rebook_booking", {"booking_id": booking_id, "new_run_id": new_run_id}
+    )
+
+
 @mcp.tool(name="railways.get_train_schedule")
 async def get_train_schedule(
     train_no: Annotated[str, Field(description="4-digit train number such as 1005")],
@@ -113,6 +124,12 @@ async def get_booking(
 ) -> dict[str, Any]:
     """Inspect ticket coach, seat numbers, fare, check-in state, and live train status."""
     return await _run("railways.get_booking", {"booking_id": booking_id})
+
+
+@mcp.tool(name="wildlife.list_parks")
+async def list_parks() -> dict[str, Any]:
+    """List Sri Lankan national parks with district, LKR fees, highlights, and open block counts."""
+    return await _run("wildlife.list_parks", {})
 
 
 @mcp.tool(name="wildlife.get_park_status")
@@ -155,6 +172,27 @@ async def book_permit(
             "travellers": travellers,
             "idempotency_key": idempotency_key,
         },
+    )
+
+
+@mcp.tool(name="wildlife.get_permit")
+async def get_permit(
+    permit_no: Annotated[str, Field(description="permit_no returned by wildlife.book_permit")],
+) -> dict[str, Any]:
+    """Inspect a safari permit's park, block status, date, session, pax, and fee in LKR."""
+    return await _run("wildlife.get_permit", {"permit_no": permit_no})
+
+
+@mcp.tool(name="wildlife.reschedule_permit")
+async def reschedule_permit(
+    permit_no: Annotated[str, Field(description="permit_no returned by wildlife.book_permit")],
+    new_slot_id: Annotated[
+        str, Field(description="Target open slot_id from wildlife.search_slots")
+    ],
+) -> dict[str, Any]:
+    """Reschedule an issued safari permit onto another open slot."""
+    return await _run(
+        "wildlife.reschedule_permit", {"permit_no": permit_no, "new_slot_id": new_slot_id}
     )
 
 

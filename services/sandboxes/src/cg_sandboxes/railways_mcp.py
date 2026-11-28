@@ -223,6 +223,12 @@ async def checkin_booking(pnr: str) -> dict[str, Any]:
     return await _run(lambda session: ops.checkin_booking(session, pnr))
 
 
+@mcp.tool(name="railways.ops.rebook_booking")
+async def rebook_booking(pnr: str, new_run_id: str) -> dict[str, Any]:
+    """Move an existing booked PNR onto another running train run."""
+    return await _run(lambda session: ops.rebook_booking(session, pnr, new_run_id))
+
+
 @mcp.tool(name="railways.ops.cancel_booking")
 async def cancel_booking(pnr: str) -> dict[str, Any]:
     """Cancel a railway PNR and release reserved seats back to the run."""

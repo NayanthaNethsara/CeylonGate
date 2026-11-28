@@ -147,6 +147,30 @@ async def cancel_booking(session: AsyncSession, ctx: CallContext) -> dict[str, A
     return await _cancel(session, booking)
 
 
+async def rebook_booking(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await _owned_booking(
+        session, ctx, await session.get(Booking, str(ctx.params["booking_id"]))
+    )
+    new_run_id = str(ctx.params["new_run_id"])
+    detail = await sandbox_call(
+        "POST",
+        f"/railways/bookings/{booking.sandbox_ref}/rebook",
+        json={"new_run_id": new_run_id},
+    )
+    booking.target = new_run_id
+    await session.commit()
+    return {
+        "ref": booking.id,
+        "booking_id": booking.id,
+        "pnr": detail["pnr"],
+        "run_id": detail["run_id"],
+        "coach": detail["coach"],
+        "seat_numbers": detail["seat_numbers"],
+        "fare_lkr": detail["fare_lkr"],
+        "status": "rebooked",
+    }
+
+
 async def _cancel(session: AsyncSession, booking: Booking) -> dict[str, Any]:
     path = (
         f"/railways/bookings/{booking.sandbox_ref}"
@@ -157,6 +181,11 @@ async def _cancel(session: AsyncSession, booking: Booking) -> dict[str, Any]:
     booking.status = "cancelled"
     await session.commit()
     return {"ref": booking.id, "booking_id": booking.id, "status": "cancelled"}
+
+
+async def list_parks(_session: AsyncSession, _ctx: CallContext) -> dict[str, Any]:
+    parks = await sandbox_call("GET", "/wildlife/parks")
+    return {"parks": parks}
 
 
 async def get_park_status(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
@@ -220,8 +249,36 @@ async def book_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]
         "permit_no": result["permit_no"],
         "slot_id": result["slot_id"],
         "pax": pax,
+        "fee_lkr": result.get("fee_lkr", 0),
         "status": "issued",
     }
+
+
+async def get_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await session.scalar(
+        select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
+    )
+    await _owned_booking(session, ctx, booking)
+    assert booking is not None
+    detail = await sandbox_call("GET", f"/wildlife/permits/{booking.sandbox_ref}")
+    return {"booking_id": booking.id, **detail}
+
+
+async def reschedule_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    booking = await session.scalar(
+        select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
+    )
+    await _owned_booking(session, ctx, booking)
+    assert booking is not None
+    new_slot_id = str(ctx.params["new_slot_id"])
+    detail = await sandbox_call(
+        "POST",
+        f"/wildlife/permits/{booking.sandbox_ref}/reschedule",
+        json={"new_slot_id": new_slot_id},
+    )
+    booking.target = new_slot_id
+    await session.commit()
+    return {"ref": booking.id, "booking_id": booking.id, **detail, "status": "rescheduled"}
 
 
 async def cancel_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
@@ -251,10 +308,14 @@ TOOL_EXECUTORS = {
     "railways.get_train_schedule": get_train_schedule,
     "railways.get_booking": get_booking,
     "railways.book_seats": book_seats,
+    "railways.rebook_booking": rebook_booking,
     "railways.cancel_booking": cancel_booking,
+    "wildlife.list_parks": list_parks,
     "wildlife.get_park_status": get_park_status,
     "wildlife.search_slots": search_slots,
+    "wildlife.get_permit": get_permit,
     "wildlife.book_permit": book_permit,
+    "wildlife.reschedule_permit": reschedule_permit,
     "wildlife.cancel_permit": cancel_permit,
 }
 

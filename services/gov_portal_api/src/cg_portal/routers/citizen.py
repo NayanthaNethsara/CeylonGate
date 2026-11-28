@@ -72,7 +72,18 @@ async def me(nic: CurrentCitizen) -> dict[str, Any]:
         "nic": nic,
         "name": citizen["name"],
         "preferred_language": citizen["preferred_language"],
+        "companions": citizen.get("companions", []),
     }
+
+
+@router.get("/alerts")
+async def alerts(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await gateway("GET", f"/internal/citizens/{nic}/alerts")
+
+
+@router.post("/alerts/{alert_id}/ack")
+async def acknowledge_alert(alert_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    return await gateway("POST", f"/internal/citizens/{nic}/alerts/{alert_id}/ack")
 
 
 @router.get("/park-status")

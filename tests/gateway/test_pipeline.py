@@ -237,10 +237,14 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
             "railways.get_train_schedule",
             "railways.get_booking",
             "railways.book_seats",
+            "railways.rebook_booking",
             "railways.cancel_booking",
+            "wildlife.list_parks",
             "wildlife.get_park_status",
             "wildlife.search_slots",
+            "wildlife.get_permit",
             "wildlife.book_permit",
+            "wildlife.reschedule_permit",
             "wildlife.cancel_permit",
         ]
     )

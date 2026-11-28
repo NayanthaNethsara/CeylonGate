@@ -17,6 +17,17 @@ SLOT = "yala-b5-2026-12-06-morning"
 class Gateway:
     client: AsyncClient
     sovereign: AsyncClient
+    portal: AsyncClient
+
+    async def staff(self, email: str) -> dict[str, str]:
+        response = await self.portal.post("/auth/demo-login", json={"email": email})
+        assert response.status_code == 200, response.text
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    async def citizen(self, nic: str = "903450342V") -> dict[str, str]:
+        response = await self.portal.post("/auth/demo-login", json={"nic": nic})
+        assert response.status_code == 200, response.text
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
     async def partner_token(self, client_id: str, secret: str, scope: str | None = None) -> str:
         data = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret}
@@ -67,6 +78,11 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway.routers.a2a_proxy import use_sovereign_transport
     from cg_gateway.sandbox import use_transport
     from cg_gateway.seed import reset_and_seed as seed_gateway
+    from cg_portal import clients as portal_clients
+    from cg_portal import db as portal_db
+    from cg_portal.main import app as portal_app
+    from cg_portal.models import Base as PortalBase
+    from cg_portal.seed import reset_and_seed as seed_portal
     from cg_sandboxes import db as sandbox_db
     from cg_sandboxes.main import app as sandbox_app
     from cg_sandboxes.models import Base as SandboxBase
@@ -77,7 +93,7 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_sovereign.main import app as sovereign_app
     from cg_sovereign.models import Base as SovereignBase
 
-    databases = (gateway_db, sandbox_db, sovereign_db)
+    databases = (gateway_db, sandbox_db, sovereign_db, portal_db)
     for module in databases:
         module.get_database.cache_clear()
     sovereign_a2a.task_store.cache_clear()
@@ -85,6 +101,9 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     await gateway_db.get_database().create_all(GatewayBase)
     await sovereign_db.get_database().create_all(SovereignBase)
     await sovereign_a2a.task_store().initialize()
+    await portal_db.get_database().create_all(PortalBase)
+    async with portal_db.get_database().session() as session:
+        await seed_portal(session, today=TODAY)
     async with sandbox_db.get_database().session() as session:
         await seed_sandbox(session, today=TODAY)
     async with gateway_db.get_database().session() as session:
@@ -94,6 +113,8 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     use_sovereign_transport(ASGITransport(app=sovereign_app))
     sovereign_clients.use_transport("sandboxes", ASGITransport(app=sandbox_app))
     sovereign_clients.use_transport("gateway", ASGITransport(app=gateway_app))
+    portal_clients.use_transport("gateway", ASGITransport(app=gateway_app))
+    portal_clients.use_transport("sovereign", ASGITransport(app=sovereign_app))
     async with (
         AsyncClient(transport=ASGITransport(app=gateway_app), base_url="http://gw") as client,
         AsyncClient(
@@ -101,12 +122,15 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
             base_url="http://sov",
             headers=INTERNAL_HEADERS,
         ) as sovereign,
+        AsyncClient(transport=ASGITransport(app=portal_app), base_url="http://portal") as portal,
     ):
-        yield Gateway(client, sovereign)
+        yield Gateway(client, sovereign, portal)
     use_transport(None)
     use_sovereign_transport(None)
     sovereign_clients.use_transport("sandboxes", None)
     sovereign_clients.use_transport("gateway", None)
+    portal_clients.use_transport("gateway", None)
+    portal_clients.use_transport("sovereign", None)
     for module in databases:
         await module.get_database().dispose()
         module.get_database.cache_clear()

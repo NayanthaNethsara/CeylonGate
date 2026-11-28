@@ -5,7 +5,7 @@ import pytest
 from cg_common.config import get_settings
 from httpx import ASGITransport, AsyncClient
 
-from tests.conftest import INTERNAL_HEADERS
+from tests.system import INTERNAL_HEADERS
 
 TODAY = date(2026, 11, 26)
 

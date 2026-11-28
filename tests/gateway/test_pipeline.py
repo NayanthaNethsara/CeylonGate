@@ -1,4 +1,4 @@
-from tests.gateway.conftest import RUN, SLOT, Gateway, guest_token
+from tests.system import RUN, SLOT, Gateway, guest_token
 
 HILL = ("cl_hillcountry_agent", "hillcountry-dev-secret")
 

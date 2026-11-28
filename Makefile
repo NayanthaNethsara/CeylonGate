@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down seed scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-agent-b2b dev-ceylongate dev-cinnamon health test format lint clean up down
+.PHONY: sync infra-up infra-down seed scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint clean up down
 
 sync:
 	uv sync --all-packages
@@ -6,10 +6,10 @@ sync:
 	pnpm --dir apps/cinnamon-concierge install
 
 infra-up:
-	docker compose up -d postgres-gov postgres-b2b redis jaeger otel-collector
+	docker compose up -d postgres-gov postgres-b2b redis
 
 infra-down:
-	docker compose stop postgres-gov postgres-b2b redis jaeger otel-collector
+	docker compose stop postgres-gov postgres-b2b redis
 
 seed:
 	uv run python -m scripts.seed --reset
@@ -35,8 +35,8 @@ dev-sovereign:
 dev-portal:
 	OTEL_SERVICE_NAME=gov-portal-api uv run uvicorn cg_portal.main:app --reload --port 8030
 
-dev-agent-b2b:
-	uv run uvicorn agent_b2b.main:app --reload --port 8002
+dev-hotel-agent:
+	OTEL_SERVICE_NAME=hotel-agent uv run uvicorn cg_hotel.main:app --reload --port 8100
 
 dev-ceylongate:
 	pnpm --dir apps/ceylongate dev
@@ -49,7 +49,7 @@ health:
 	@curl -sf http://localhost:8000/healthz && echo ""
 	@curl -sf http://localhost:8020/healthz && echo ""
 	@curl -sf http://localhost:8030/healthz && echo ""
-	@curl -sf http://localhost:8002/health && echo ""
+	@curl -sf http://localhost:8100/healthz && echo ""
 
 test:
 	uv run pytest
@@ -69,10 +69,10 @@ lint:
 	pnpm --dir apps/cinnamon-concierge format:check
 
 up:
-	docker compose up --build
+	docker compose up --build --remove-orphans
 
 down:
-	docker compose down
+	docker compose down --remove-orphans
 
 clean:
 	find . -name ".DS_Store" -delete && rm -rf .pytest_cache .ruff_cache

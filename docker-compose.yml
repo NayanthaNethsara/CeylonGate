@@ -5,7 +5,6 @@ x-gov-env: &gov-env
   GATEWAY_URL: http://gateway:8000
   SOVEREIGN_AGENT_URL: http://sovereign-agent:8020
   GOV_PORTAL_API_URL: http://gov-portal-api:8030
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
 
 x-healthcheck: &healthcheck
   interval: 10s
@@ -62,30 +61,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-    networks:
-      - gov-net
-
-  jaeger:
-    image: jaegertracing/all-in-one:1.62.0
-    restart: unless-stopped
-    ports:
-      - "16686:16686"
-    environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-    networks:
-      - gov-net
-
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.111.0
-    restart: unless-stopped
-    command: ["--config=/etc/otel-collector.yaml"]
-    volumes:
-      - ./infra/otel-collector.yaml:/etc/otel-collector.yaml:ro
-    ports:
-      - "4317:4317"
-      - "4318:4318"
-    depends_on:
-      - jaeger
     networks:
       - gov-net
 
@@ -180,16 +155,14 @@ services:
     networks:
       - gov-net
 
-  agent-b2b:
+  hotel-agent:
     build:
       context: .
-      dockerfile: services/agent-b2b/Dockerfile
+      dockerfile: services/hotel_agent/Dockerfile
     restart: unless-stopped
     ports:
-      - "8002:8002"
+      - "8100:8100"
     depends_on:
-      postgres-b2b:
-        condition: service_healthy
       gateway:
         condition: service_healthy
     env_file:
@@ -197,9 +170,10 @@ services:
         required: false
     environment:
       GATEWAY_URL: http://gateway:8000
-      DATABASE_URL: postgresql+asyncpg://${B2B_POSTGRES_USER:-cinnamon}:${B2B_POSTGRES_PASSWORD:-cinnamon_dev}@postgres-b2b:5432/${B2B_POSTGRES_DB:-cinnamon_concierge}
+      PUBLIC_HOTEL_AGENT_URL: http://hotel-agent:8100
+      OTEL_SERVICE_NAME: hotel-agent
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck
     networks:
       - b2b-net
@@ -225,7 +199,8 @@ services:
       context: ./apps/cinnamon-concierge
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_AGENT_B2B_URL: ${NEXT_PUBLIC_AGENT_B2B_URL:-http://localhost:8002}
+        NEXT_PUBLIC_HOTEL_AGENT_URL: ${NEXT_PUBLIC_HOTEL_AGENT_URL:-http://localhost:8100}
+        NEXT_PUBLIC_CEYLONGATE_WEB_URL: ${NEXT_PUBLIC_CEYLONGATE_WEB_URL:-http://localhost:3000}
         NEXT_PUBLIC_WSO2_BASE_URL: ${NEXT_PUBLIC_WSO2_BASE_URL:-}
         NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID: ${NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID:-}
     restart: unless-stopped

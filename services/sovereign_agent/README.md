@@ -1,0 +1,22 @@
+# Sovereign agent (`cg_sovereign`, port 8020)
+
+A2A server for sensitive services: `eta_application` and `group_permit_request`. Reached only through the gateway (`/a2a` needs `X-Internal-Token`). Outcomes are decided by the rules in `rules.yaml` (`policy.py`). The model only writes the officer's case brief (`briefs.py`). Approved ETAs carry a signed outcome (ES256 JWS).
+
+## Routes
+
+| Area | Routes |
+|---|---|
+| A2A | `POST /a2a` (JSON-RPC), agent card (served publicly by the gateway) |
+| Internal | `GET /internal/cases`, `GET /internal/cases/{id}`, `POST /internal/cases/{id}/decision` (optional `travellers` for per-traveller decisions), `POST /internal/cases/{id}/request-info`, `GET /internal/stats`, `GET`/`PUT /internal/rules` |
+
+Missing accommodation moves the task to `input-required` with a structured `proof_of_accommodation` request, which the partner agent answers on the same task.
+
+## Settings
+
+`DATABASE_URL`, `INTERNAL_SERVICE_TOKEN`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, briefs fall back to a rules-based summary.
+
+## Run alone
+
+```bash
+make dev-sovereign
+```

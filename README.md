@@ -75,6 +75,8 @@ make scenario   # end-to-end scripted walkthrough
 make verify-audit
 ```
 
+`make scenario` drives the five backend services over HTTP, including the hotel agent for planning, booking and the ETA flow, so start all of them first (or run `make up`). `make test` runs the same 17 steps in-process.
+
 ## Documentation
 
 - [Concept and System Behaviour](docs/CeylonGate_Concept.md)
@@ -82,3 +84,4 @@ make verify-audit
 - [Architecture Decisions](docs/decisions.md)
 - [Web Apps and Demo Walkthrough](docs/web-apps.md)
 - [Migration Inventory](docs/migration/inventory.md)
+- Service READMEs: [gateway](services/gateway/README.md), [sandboxes](services/sandboxes/README.md), [sovereign agent](services/sovereign_agent/README.md), [gov portal API](services/gov_portal_api/README.md), [hotel agent](services/hotel_agent/README.md)

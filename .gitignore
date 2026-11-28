@@ -7,11 +7,8 @@ __pycache__/
 *.db
 *.sqlite3
 node_modules/
-apps/*/.next/
-apps/*/out/
 tsconfig.tsbuildinfo
 .DS_Store
 *.log
 
 .keys/
-*.db

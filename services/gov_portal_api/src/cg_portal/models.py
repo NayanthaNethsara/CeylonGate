@@ -1,0 +1,116 @@
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+SCHEMA = "portal"
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    __table_args__ = {"schema": SCHEMA}
+    type_annotation_map = {dict[str, Any]: JSON, list[dict[str, Any]]: JSON}
+
+
+class Department(Base):
+    __tablename__ = "departments"
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+
+
+class Office(Base):
+    __tablename__ = "offices"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    department_id: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(80))
+
+
+class Staff(Base):
+    __tablename__ = "staff"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(160), unique=True)
+    department_id: Mapped[str] = mapped_column(String(20))
+    office_id: Mapped[str] = mapped_column(String(40))
+    role: Mapped[str] = mapped_column(String(32))
+    wso2_user_id: Mapped[str | None] = mapped_column(String(80), default=None)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="invited")
+    last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    invited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Role(Base):
+    __tablename__ = "roles"
+    role: Mapped[str] = mapped_column(String(32), primary_key=True)
+    label: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(Text)
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+    role: Mapped[str] = mapped_column(String(32), primary_key=True)
+    permission: Mapped[str] = mapped_column(String(40), primary_key=True)
+    scope_rule: Mapped[str] = mapped_column(String(20))
+    qualifier: Mapped[str | None] = mapped_column(String(20), default=None)
+
+
+class StateChange(Base):
+    __tablename__ = "state_changes"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    officer_id: Mapped[str] = mapped_column(String(40))
+    raw_text: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(String(4))
+    parsed: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    result: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class Suggestion(Base):
+    __tablename__ = "suggestions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    type: Mapped[str] = mapped_column(String(24))
+    target: Mapped[str] = mapped_column(String(60), unique=True)
+    evidence: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    ai_text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    decided_by: Mapped[str | None] = mapped_column(String(40), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PolicyValue(Base):
+    __tablename__ = "policy_values"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    effective_from: Mapped[date] = mapped_column(Date)
+    set_by_change_id: Mapped[str | None] = mapped_column(String(40), default=None)
+
+
+class PolicyChange(Base):
+    __tablename__ = "policy_changes"
+    __table_args__ = (
+        CheckConstraint(
+            "decided_by IS NULL OR decided_by <> proposed_by", name="ck_policy_two_person"
+        ),
+        {"schema": SCHEMA},
+    )
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    key: Mapped[str] = mapped_column(String(60))
+    old_value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    new_value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    effective_from: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    proposed_by: Mapped[str] = mapped_column(String(40))
+    proposed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    applied: Mapped[bool] = mapped_column(Boolean, default=False)
+    decided_by: Mapped[str | None] = mapped_column(String(40), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

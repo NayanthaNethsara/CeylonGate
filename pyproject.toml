@@ -12,6 +12,7 @@ cg-common = { workspace = true }
 cg-sandboxes = { workspace = true }
 cg-gateway = { workspace = true }
 cg-sovereign = { workspace = true }
+cg-portal = { workspace = true }
 
 [dependency-groups]
 dev = [

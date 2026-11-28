@@ -7,12 +7,12 @@ requires-python = ">=3.11"
 members = ["packages/*", "services/*"]
 
 [tool.uv.sources]
-ceylongate-core = { workspace = true }
 cg-common = { workspace = true }
 cg-sandboxes = { workspace = true }
 cg-gateway = { workspace = true }
 cg-sovereign = { workspace = true }
 cg-portal = { workspace = true }
+cg-hotel = { workspace = true }
 
 [dependency-groups]
 dev = [

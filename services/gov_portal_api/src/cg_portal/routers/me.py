@@ -106,15 +106,26 @@ class DemoLoginOut(BaseModel):
 async def demo_login(body: DemoLoginIn, session: Session) -> DemoLoginOut:
     if get_settings().auth_provider != "local":
         raise CGError("NOT_FOUND", "Demo sign-in is only available with AUTH_PROVIDER=local")
+    web_app = get_settings().wso2_ceylongate_client_id
     if body.nic:
         nic = body.nic.strip().upper()
         citizen = await gateway("GET", f"/internal/citizens/{nic}")
-        token = issue_local_token(nic, lifetime_seconds=3600, name=citizen["name"])
+        token = issue_local_token(
+            nic, lifetime_seconds=3600, name=citizen["name"], nic=nic, azp=web_app
+        )
         return DemoLoginOut(access_token=token, name=citizen["name"])
     if body.email:
         email = body.email.strip().lower()
         staff = await session.scalar(select(Staff).where(Staff.email == email))
         name = staff.name if staff else email
-        token = issue_local_token(f"user:{email}", lifetime_seconds=3600, email=email, name=name)
+        token = issue_local_token(
+            email,
+            lifetime_seconds=3600,
+            email=email,
+            name=name,
+            azp=web_app,
+            email_verified=True,
+            amr=["pwd", "totp"] if staff else ["pwd"],
+        )
         return DemoLoginOut(access_token=token, name=name)
     raise CGError("VALIDATION_ERROR", "Send an email or a NIC")

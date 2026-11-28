@@ -16,7 +16,7 @@ from cg_gateway.crypto import traveller_token
 from cg_gateway.db import Session
 from cg_gateway.models import Consent, ConsentRequest, Partner
 from cg_gateway.pipeline import ACTIONS
-from cg_gateway.pipeline.checks import resolve_partner_id
+from cg_gateway.pipeline.checks import live_key, resolve_partner_id
 from cg_gateway.policy import policy_value
 
 router = APIRouter(prefix="/consents", tags=["consents"])
@@ -87,8 +87,9 @@ class ConsentRequestView(BaseModel):
 
 
 async def _partner_for(session: Session, principal: Any) -> Partner:
-    if not await resolve_partner_id(session, principal):
+    if principal.kind == "user" or not await resolve_partner_id(session, principal):
         raise CGError("FORBIDDEN", "Only partner agents can request consent")
+    await live_key(session, principal)
     partner = await session.get(Partner, principal.partner_id)
     if partner is None or partner.status != "active":
         raise CGError("PARTNER_PENDING", "Only active partners can request consent")
@@ -144,8 +145,12 @@ async def read_request(
     partner = await session.get(Partner, request.partner_id)
     assert partner is not None
     await resolve_partner_id(session, principal)
-    is_partner = principal.partner_id == request.partner_id
-    is_guest = principal.kind == "user" and request.user_ref in (None, principal.user_ref)
+    is_partner = principal.kind != "user" and principal.partner_id == request.partner_id
+    is_guest = (
+        principal.kind == "user"
+        and principal.issued_to(get_settings().wso2_ceylongate_client_id)
+        and request.user_ref in (None, principal.user_ref)
+    )
     if not (is_partner or is_guest):
         raise CGError("FORBIDDEN", "Not your consent request")
     consent = None
@@ -178,6 +183,7 @@ async def read_request(
 def _require_guest(principal: Any, request: ConsentRequest) -> str:
     if principal.kind != "user" or not principal.user_ref:
         raise CGError("FORBIDDEN", "The guest must sign in to answer this request")
+    principal.require_app(get_settings().wso2_ceylongate_client_id)
     if request.user_ref not in (None, principal.user_ref):
         raise CGError("FORBIDDEN", "This request was made for another guest")
     return principal.user_ref

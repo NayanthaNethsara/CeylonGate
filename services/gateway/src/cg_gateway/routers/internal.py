@@ -485,6 +485,7 @@ async def audit_list(
     limit: int = 50,
     on_behalf_of: str | None = None,
     actor_id: str | None = None,
+    actor_ids: str | None = None,
     refused_only: bool = False,
 ) -> list[AuditOut]:
     query = select(AuditEntry).order_by(AuditEntry.seq.desc()).limit(min(limit, 500))
@@ -492,6 +493,8 @@ async def audit_list(
         query = query.where(AuditEntry.on_behalf_of == on_behalf_of)
     if actor_id:
         query = query.where(AuditEntry.actor_id == actor_id)
+    if actor_ids is not None:
+        query = query.where(AuditEntry.actor_id.in_(actor_ids.split(",")))
     if refused_only:
         query = query.where(AuditEntry.outcome.like("refused:%"))
     return [

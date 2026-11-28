@@ -480,9 +480,8 @@ async def _parse_travellers(task: dict[str, Any]) -> list[TravellerStatus]:
 async def execute_approved_trip(session: TripSession, guest_token: str) -> TripStateOut:
     if not session.consent_request_id:
         raise CGError("VALIDATION_ERROR", "Ask the concierge to plan a trip first")
-    consent_view = await gateway_client.read_consent_request(
-        session.consent_request_id, guest_token
-    )
+    obo = await gateway_client.obo_token(guest_token)
+    consent_view = await gateway_client.read_consent_request(session.consent_request_id, obo)
     session.consent_status = str(consent_view["status"])
     session.consent_id = consent_view.get("consent_id")
     if session.consent_status != "approved" or not session.consent_id:
@@ -493,7 +492,6 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
     if session.executed:
         return _to_out(session, "Your bookings and ETA submission are already in place.")
 
-    obo = await gateway_client.obo_token(guest_token)
     if session.hotel_ref:
         rooms.confirm_booking(session.hotel_ref)
         session.bookings.append(
@@ -624,7 +622,7 @@ async def refresh_session_status(session: TripSession, guest_token: str) -> Trip
     if session.consent_request_id and session.consent_status == "pending":
         try:
             view = await gateway_client.read_consent_request(
-                session.consent_request_id, guest_token
+                session.consent_request_id, await gateway_client.obo_token(guest_token)
             )
             session.consent_status = str(view["status"])
             session.consent_id = view.get("consent_id")

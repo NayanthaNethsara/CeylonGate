@@ -1,4 +1,5 @@
 import hmac
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -7,13 +8,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from cg_common.auth import Principal, verify_token
-from cg_common.config import get_settings
+from cg_common.config import Settings, get_settings
 from cg_common.errors import CGError
 from cg_common.telemetry import current_trace_id, setup_telemetry
 
+AcceptedApps = Callable[[Settings], tuple[str, ...]]
 
-def create_service_app(service_name: str, **kwargs: object) -> FastAPI:
+
+def create_service_app(
+    service_name: str, accepted_apps: AcceptedApps | None = None, **kwargs: object
+) -> FastAPI:
     app = FastAPI(title=service_name, **kwargs)  # type: ignore[arg-type]
+    app.state.accepted_apps = accepted_apps
     setup_telemetry(service_name, app)
     app.add_middleware(
         CORSMiddleware,
@@ -46,9 +52,14 @@ def bearer_token(authorization: str | None) -> str:
 
 
 async def current_principal(
+    request: Request,
     authorization: Annotated[str | None, Header()] = None,
 ) -> Principal:
-    return await verify_token(bearer_token(authorization))
+    principal = await verify_token(bearer_token(authorization))
+    accepted: AcceptedApps | None = getattr(request.app.state, "accepted_apps", None)
+    if accepted is not None:
+        principal.require_app(*accepted(get_settings()))
+    return principal
 
 
 def require_internal(

@@ -15,6 +15,8 @@ The one front door. Every partner and citizen call runs through the policy pipel
 
 Sandbox agent keys send `X-CG-Environment: sandbox`. Their bookings are simulated and never billed.
 
+`/mcp` answers missing or invalid tokens with 401 and a `WWW-Authenticate` header that points to `/.well-known/oauth-protected-resource`. Partner calls need a live, registered agent key. People's routes (consent pages, partner portal) need a token issued to the government web app (decision D15).
+
 ## Settings
 
 `DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `WSO2_*`, `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `SOVEREIGN_AGENT_URL`, `PUBLIC_GATEWAY_URL`, `GOV_WEB_URL`, `HOTEL_AGENT_URL`. Fees, limits, quota ratios and consent lifetime come from policy values (`policy.py`, seeded from `fees.yaml`). Quota values are pushed to the sandboxes when they change.

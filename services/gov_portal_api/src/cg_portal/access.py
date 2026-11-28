@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from cg_common.auth import Principal
+from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.web import current_principal
 from fastapi import Depends
@@ -28,15 +29,26 @@ class Grant:
         if self.scope_rule != "all" and self.staff.department_id != department_id:
             raise CGError("FORBIDDEN", "This record belongs to another department")
 
+    def require_office(self, office_id: str) -> None:
+        if self.scope_rule != "all" and self.staff.office_id != office_id:
+            raise CGError("FORBIDDEN", "This record belongs to another office")
+
+
+def used_mfa(principal: Principal) -> bool:
+    methods = {item.strip() for item in get_settings().staff_mfa_methods.lower().split(",")}
+    return bool(principal.auth_methods & methods)
+
 
 async def staff_for(session: AsyncSession, principal: Principal) -> Staff:
-    if not principal.email:
-        raise CGError("FORBIDDEN", "Sign in with your official account")
-    staff = await session.scalar(select(Staff).where(Staff.email == principal.email.lower()))
+    if not principal.email or not principal.email_verified:
+        raise CGError("FORBIDDEN", "Sign in with your verified official account")
+    staff = await session.scalar(select(Staff).where(Staff.email == principal.email))
     if staff is None:
         raise CGError("FORBIDDEN", "This account is not a government staff account")
     if staff.status == "suspended":
         raise CGError("FORBIDDEN", "This staff account is suspended")
+    if not used_mfa(principal):
+        raise CGError("UNAUTHENTICATED", "Staff must sign in with an authenticator code")
     if staff.status == "invited":
         staff.status = "active"
         staff.mfa_enabled = True

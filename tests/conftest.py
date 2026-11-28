@@ -14,6 +14,13 @@ os.environ["HOTEL_CLIENT_ID"] = "cl_cinnamon_concierge_01"
 os.environ["HOTEL_CLIENT_SECRET"] = "cinnamon-dev-secret"
 os.environ["HOTEL_AGENT_ID"] = ""
 os.environ["HOTEL_AGENT_SECRET"] = ""
+os.environ["WSO2_CEYLONGATE_CLIENT_ID"] = "ceylongate-web"
+os.environ["WSO2_CINNAMON_CLIENT_ID"] = "cinnamon-web"
+os.environ["WSO2_MCP_RESOURCE"] = "http://localhost:8000/mcp"
+os.environ["WSO2_MCP_AUDIENCE_CHECK"] = "false"
+os.environ["PUBLIC_GATEWAY_URL"] = "http://localhost:8000"
+os.environ["GOV_WEB_URL"] = "http://localhost:3000"
+os.environ["HOTEL_AGENT_URL"] = "http://localhost:8100"
 
 from tests.system import INTERNAL_HEADERS, Gateway, build_system  # noqa: E402
 

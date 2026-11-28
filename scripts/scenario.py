@@ -6,13 +6,13 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from cg_common.auth import issue_local_token
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from httpx import AsyncClient
 
 CINNAMON = ("cl_cinnamon_concierge_01", "cinnamon-dev-secret")
 CITIZEN_NIC = "903450342V"
+GUEST_EMAIL = "anna@example.de"
 
 
 @dataclass
@@ -44,10 +44,13 @@ class Scenario:
     def internal(self) -> dict[str, str]:
         return {"X-Internal-Token": self.clients.internal_token}
 
-    async def staff(self, email: str) -> dict[str, str]:
+    async def web_token(self, email: str) -> str:
         response = await self.clients.portal.post("/auth/demo-login", json={"email": email})
         response.raise_for_status()
-        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+        return str(response.json()["access_token"])
+
+    async def staff(self, email: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {await self.web_token(email)}"}
 
     async def citizen(self) -> dict[str, str]:
         response = await self.clients.portal.post("/auth/demo-login", json={"nic": CITIZEN_NIC})
@@ -204,7 +207,9 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
 
 
 async def step_3_partner_plans(s: Scenario) -> None:
-    login = await s.clients.hotel.post("/api/concierge/demo-login", json={})
+    login = await s.clients.hotel.post(
+        "/api/concierge/demo-login", json={"email": GUEST_EMAIL, "name": "Anna Müller"}
+    )
     login.raise_for_status()
     guest = {"Authorization": f"Bearer {login.json()['access_token']}"}
     arrival = s.today + timedelta(days=1)
@@ -244,12 +249,17 @@ async def step_3_partner_plans(s: Scenario) -> None:
 
 async def step_4_consent(s: Scenario) -> None:
     request_id = s.state["consent_request"]
+    on_ceylongate = await s.staff(GUEST_EMAIL)
+    hotel_token = await s.clients.gateway.get(
+        f"/consents/requests/{request_id}", headers=s.state["guest"]
+    )
+    assert hotel_token.status_code == 403, "a hotel token must not open the consent page"
     view = (
-        await s.clients.gateway.get(f"/consents/requests/{request_id}", headers=s.state["guest"])
+        await s.clients.gateway.get(f"/consents/requests/{request_id}", headers=on_ceylongate)
     ).json()
     assert len(view["items"]) == 3 and view["status"] == "pending", view
     approved = await s.clients.gateway.post(
-        f"/consents/requests/{request_id}/approve", headers=s.state["guest"]
+        f"/consents/requests/{request_id}/approve", headers=on_ceylongate
     )
     approved.raise_for_status()
     consent_id = approved.json()["consent_id"]
@@ -431,10 +441,10 @@ async def step_12_audit(s: Scenario) -> None:
 
 
 async def step_13_read_only_key(s: Scenario) -> None:
-    owner = issue_local_token("cinnamon.owner", email="s.demel@cinnamon.demo", name="S. de Mel")
+    owner = await s.staff("s.demel@cinnamon.demo")
     created = await s.clients.gateway.post(
         "/partner/credentials",
-        headers={"Authorization": f"Bearer {owner}"},
+        headers=owner,
         json={"name": "Front desk lookups", "scopes": ["railways:read"]},
     )
     created.raise_for_status()
@@ -453,9 +463,7 @@ async def step_13_read_only_key(s: Scenario) -> None:
 
 
 async def step_14_group_permit(s: Scenario) -> None:
-    guest = issue_local_token(
-        "tour.organiser", email="organiser@example.com", name="Tour organiser"
-    )
+    organiser = await s.web_token("organiser@example.com")
     day = s.today + timedelta(days=5)
     created = await s.clients.gateway.post(
         "/consents/requests",
@@ -478,10 +486,10 @@ async def step_14_group_permit(s: Scenario) -> None:
     created.raise_for_status()
     approved = await s.clients.gateway.post(
         f"/consents/requests/{created.json()['consent_request_id']}/approve",
-        headers={"Authorization": f"Bearer {guest}"},
+        headers={"Authorization": f"Bearer {organiser}"},
     )
     consent = approved.json()["consent_id"]
-    obo = await s.obo_token(guest, s.state["agent"])
+    obo = await s.obo_token(organiser, s.state["agent"])
     submitted = await s.a2a(
         _send(
             {

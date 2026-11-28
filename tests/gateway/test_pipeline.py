@@ -255,10 +255,13 @@ async def test_partner_id_resolved_from_client_id_claim(gateway: Gateway) -> Non
         "agent-uuid-hill",
         ["railways:read"],
         aut="AGENT",
+        aud="http://localhost:8000/mcp",
         client_id="cl_hillcountry_agent",
     )
     # Without explicit cg_partner_id, gateway resolves partner_id via PartnerCredential.client_id
-    token_by_sub = issue_local_token("cl_hillcountry_agent", ["railways:read"], aut="AGENT")
+    token_by_sub = issue_local_token(
+        "cl_hillcountry_agent", ["railways:read"], aut="AGENT", aud="http://localhost:8000/mcp"
+    )
     res = await gateway.tool("railways.search_trains", token_by_sub, {"origin": "Kandy"})
     assert "runs" in res
     assert (await gateway.tool("railways.search_trains", token, {"origin": "Kandy"}))["error"] == (

@@ -62,3 +62,15 @@ Decided on 28 Nov:
 - **Consent opens in a new page:** the hotel opens the government consent page instead of embedding it, because the guest signs in on the government origin.
 - **No partner public key stored:** `partners.webhook_public_key` is not stored, because partners never sign requests to the government in this design.
 - **Agent keys need local auth:** creating agent keys through the WSO2 admin API is not implemented, so key management needs `AUTH_PROVIDER=local`.
+
+## D15. Tokens are bound to the app they were issued for
+
+Every service checks which application a token was issued for (`aud`, `azp` or `client_id`):
+- **Gov portal API:** accepts only tokens issued to the government web app (`WSO2_CEYLONGATE_CLIENT_ID`).
+- **Hotel agent:** accepts only tokens issued to the concierge web app (`WSO2_CINNAMON_CLIENT_ID`).
+- **Gateway, people:** consent pages and the partner portal need a government web app token.
+- **Gateway, agents:** agent and on-behalf-of tokens must belong to a live, registered key of the partner. MCP and A2A calls also need `WSO2_MCP_RESOURCE` in `aud`. This is always checked with local tokens, and with WSO2 tokens once `WSO2_MCP_AUDIENCE_CHECK=true`.
+
+Staff sign-in must show multi-factor authentication in `amr` or `acr` (`STAFF_MFA_METHODS`). Staff and partner portal users are matched by email only when `email_verified` is true.
+
+The MCP endpoint answers missing or invalid tokens with HTTP 401 and `WWW-Authenticate: Bearer resource_metadata=...` (RFC 9728), so MCP clients can find the authorization server. In local mode, a person has the same subject in both web apps (their email), as they would with WSO2.

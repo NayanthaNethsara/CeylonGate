@@ -74,6 +74,7 @@ async def token(
             scopes,
             TOKEN_LIFETIME,
             client_id=key.client_id,
+            aud=get_settings().wso2_mcp_resource,
             cg_partner_id=key.partner_id,
         )
         return TokenOut(access_token=access, scope=" ".join(scopes))
@@ -84,8 +85,15 @@ async def token(
         agent = await verify_token(actor_token)
         if user.kind != "user" or agent.kind != "partner_agent":
             raise CGError("UNAUTHENTICATED", "Exchange a guest token for an agent token")
+        settings = get_settings()
+        user.require_app(settings.wso2_cinnamon_client_id, settings.wso2_ceylongate_client_id)
         scopes = _scopes(sorted(agent.scopes), scope)
-        claims = {"act": {"sub": agent.agent_client_id}, "cg_partner_id": agent.partner_id}
+        claims = {
+            "act": {"sub": agent.agent_client_id},
+            "azp": agent.agent_client_id,
+            "aud": settings.wso2_mcp_resource,
+            "cg_partner_id": agent.partner_id,
+        }
         if user.email:
             claims["email"] = user.email
         access = issue_local_token(user.subject, scopes, TOKEN_LIFETIME, **claims)

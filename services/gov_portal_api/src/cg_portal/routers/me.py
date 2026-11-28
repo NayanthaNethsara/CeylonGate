@@ -69,7 +69,7 @@ async def staff_out(session: Session, staff: Staff) -> StaffOut:
 
 @router.get("/me", response_model=MeOut)
 async def me(principal: CurrentPrincipal, session: Session) -> MeOut:
-    nic = principal.subject.strip().upper()
+    nic = (principal.nic or principal.subject).strip().upper()
     if NIC_PATTERN.match(nic):
         citizen = await gateway("GET", f"/internal/citizens/{nic}")
         return MeOut(kind="citizen", nic=nic, name=citizen["name"], tools=["assistant", "bookings"])

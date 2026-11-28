@@ -20,6 +20,7 @@ class Principal(BaseModel):
     partner_id: str | None = None
     agent_client_id: str | None = None
     user_ref: str | None = None
+    nic: str | None = None
     email: str | None = None
     display_name: str | None = None
     scopes: set[str]
@@ -88,7 +89,13 @@ def principal_from_claims(payload: dict[str, Any]) -> Principal:
     client_id = payload.get("client_id") or payload.get("azp")
     partner_id = payload.get("cg_partner_id")
     email = payload.get("email")
-    name = payload.get("name") or payload.get("preferred_username")
+    given_name = str(payload.get("given_name") or "").strip()
+    family_name = str(payload.get("family_name") or "").strip()
+    full_name = f"{given_name} {family_name}".strip()
+    name = payload.get("name") or full_name or payload.get("preferred_username")
+    raw_nic = payload.get("nic")
+    nic = str(raw_nic).strip().upper() if raw_nic else None
+    aut = str(payload.get("aut") or "").upper()
     common: dict[str, Any] = {
         "subject": subject,
         "scopes": scopes,
@@ -104,17 +111,21 @@ def principal_from_claims(payload: dict[str, Any]) -> Principal:
             partner_id=str(partner_id) if partner_id else None,
             agent_client_id=str(act["sub"]),
             user_ref=user_ref(subject),
+            nic=nic,
             **common,
         )
-    if partner_id:
+    if partner_id or aut in ("AGENT", "APPLICATION"):
+        resolved_agent_id = (
+            subject if aut == "AGENT" else (str(client_id) if client_id else subject)
+        )
         return Principal(
             kind="partner_agent",
             channel="partner",
-            partner_id=str(partner_id),
-            agent_client_id=str(client_id) if client_id else subject,
+            partner_id=str(partner_id) if partner_id else None,
+            agent_client_id=resolved_agent_id,
             **common,
         )
-    return Principal(kind="user", channel="citizen", user_ref=user_ref(subject), **common)
+    return Principal(kind="user", channel="citizen", user_ref=user_ref(subject), nic=nic, **common)
 
 
 async def _decode_wso2(token: str, settings: Settings) -> dict[str, Any]:

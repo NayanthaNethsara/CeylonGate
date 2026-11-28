@@ -87,14 +87,18 @@ async def reset_and_seed(session: AsyncSession) -> None:
     for table in reversed(Base.metadata.sorted_tables):
         await session.execute(table.delete())
     now = datetime.now(UTC)
-    local_auth = get_settings().auth_provider == "local"
+    settings = get_settings()
+    local_auth = settings.auth_provider == "local"
     for partner_id, name, status, scopes, client_id in PARTNERS:
+        resolved_client_id = client_id
+        if not local_auth and partner_id == "ptr_cinnamon":
+            resolved_client_id = settings.hotel_agent_id or settings.hotel_client_id or client_id
         session.add(
             Partner(
                 id=partner_id,
                 name=name,
                 status=status,
-                wso2_client_id=client_id,
+                wso2_client_id=resolved_client_id,
                 scopes=scopes if status == "active" else [],
                 rate_limit_per_min=60,
                 agent_card_url=(
@@ -118,13 +122,33 @@ async def reset_and_seed(session: AsyncSession) -> None:
                 partner_id=partner_id,
                 name="Concierge agent" if partner_id == "ptr_cinnamon" else "Booking agent",
                 environment="production",
-                client_id=client_id,
+                client_id=resolved_client_id,
                 secret_hash=secret_hash(DEV_SECRETS[client_id]) if local_auth else None,
                 scopes=scopes,
                 expires_at=now + timedelta(days=90),
                 created_by="seed",
             )
         )
+        if (
+            not local_auth
+            and partner_id == "ptr_cinnamon"
+            and settings.hotel_agent_id
+            and settings.hotel_client_id
+            and settings.hotel_client_id != resolved_client_id
+        ):
+            session.add(
+                PartnerCredential(
+                    id="key_cinnamon_m2m",
+                    partner_id=partner_id,
+                    name="Concierge M2M client",
+                    environment="production",
+                    client_id=settings.hotel_client_id,
+                    secret_hash=None,
+                    scopes=scopes,
+                    expires_at=now + timedelta(days=90),
+                    created_by="seed",
+                )
+            )
     session.add(
         PartnerApplication(
             id="app_cinnamon",

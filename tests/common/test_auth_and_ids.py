@@ -43,3 +43,50 @@ async def test_tampered_token_is_refused() -> None:
     with pytest.raises(CGError) as error:
         await verify_token(token[:-2] + "xx")
     assert error.value.code == "UNAUTHENTICATED"
+
+
+def test_asgardeo_agent_application_obo_and_nic_claims() -> None:
+    agent = principal_from_claims(
+        {
+            "sub": "agent-uuid-1",
+            "aut": "AGENT",
+            "client_id": "app-client-1",
+            "scope": "railways:read",
+        }
+    )
+    assert agent.kind == "partner_agent"
+    assert agent.channel == "partner"
+    assert agent.agent_client_id == "agent-uuid-1"
+    assert agent.partner_id is None
+
+    m2m = principal_from_claims(
+        {
+            "sub": "app-client-1",
+            "aut": "APPLICATION",
+            "azp": "app-client-1",
+            "scope": "railways:read",
+        }
+    )
+    assert m2m.kind == "partner_agent"
+    assert m2m.agent_client_id == "app-client-1"
+
+    obo = principal_from_claims(
+        {
+            "sub": "guest-uuid-1",
+            "act": {"sub": "agent-uuid-1"},
+            "scope": "railways:book",
+            "given_name": "Anna",
+            "family_name": "Muller",
+        }
+    )
+    assert obo.kind == "obo"
+    assert obo.partner_id is None
+    assert obo.agent_client_id == "agent-uuid-1"
+    assert obo.display_name == "Anna Muller"
+
+    citizen = principal_from_claims(
+        {"sub": "user-uuid-1", "nic": "903450342v", "given_name": "Nimal", "family_name": "Perera"}
+    )
+    assert citizen.kind == "user"
+    assert citizen.nic == "903450342V"
+    assert citizen.display_name == "Nimal Perera"

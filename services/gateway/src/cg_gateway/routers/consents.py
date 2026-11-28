@@ -16,6 +16,7 @@ from cg_gateway.crypto import traveller_token
 from cg_gateway.db import Session
 from cg_gateway.models import Consent, ConsentRequest, Partner
 from cg_gateway.pipeline import ACTIONS
+from cg_gateway.pipeline.checks import resolve_partner_id
 from cg_gateway.policy import policy_value
 
 router = APIRouter(prefix="/consents", tags=["consents"])
@@ -86,7 +87,7 @@ class ConsentRequestView(BaseModel):
 
 
 async def _partner_for(session: Session, principal: Any) -> Partner:
-    if not principal.partner_id:
+    if not await resolve_partner_id(session, principal):
         raise CGError("FORBIDDEN", "Only partner agents can request consent")
     partner = await session.get(Partner, principal.partner_id)
     if partner is None or partner.status != "active":
@@ -141,6 +142,7 @@ async def read_request(
     request = await _load(session, request_id)
     partner = await session.get(Partner, request.partner_id)
     assert partner is not None
+    await resolve_partner_id(session, principal)
     is_partner = principal.partner_id == request.partner_id
     is_guest = principal.kind == "user" and request.user_ref in (None, principal.user_ref)
     if not (is_partner or is_guest):

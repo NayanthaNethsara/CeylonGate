@@ -51,6 +51,11 @@ async def me(nic: CurrentCitizen) -> dict[str, Any]:
     }
 
 
+@router.get("/park-status")
+async def park_status(_nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await gateway("GET", "/internal/wildlife/parks/yala/status")
+
+
 @router.get("/bookings")
 async def bookings(nic: CurrentCitizen) -> list[dict[str, Any]]:
     return await gateway("GET", "/internal/bookings", params={"user_ref": user_ref(nic)})

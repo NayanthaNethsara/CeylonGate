@@ -2,6 +2,7 @@ import ipaddress
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 
+from cg_common.auth import Principal
 from cg_common.cache import get_cache
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
@@ -21,9 +22,23 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-async def authenticate(_session: AsyncSession, ctx: CallContext) -> None:
+async def resolve_partner_id(session: AsyncSession, principal: Principal) -> str | None:
+    if principal.partner_id:
+        return principal.partner_id
+    if not principal.agent_client_id:
+        return None
+    key = await session.scalar(
+        select(PartnerCredential).where(PartnerCredential.client_id == principal.agent_client_id)
+    )
+    if key is not None:
+        principal.partner_id = key.partner_id
+    return principal.partner_id
+
+
+async def authenticate(session: AsyncSession, ctx: CallContext) -> None:
     if ctx.principal is None:
         raise CGError("UNAUTHENTICATED", "Bearer token required")
+    await resolve_partner_id(session, ctx.principal)
     if ctx.channel == "partner" and not ctx.principal.partner_id:
         raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
 

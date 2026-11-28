@@ -51,11 +51,16 @@ export function useAccessToken(): string | null {
   return useStoredAuth()?.accessToken ?? null;
 }
 
+export function useIdToken(): string | null {
+  return useStoredAuth()?.idToken ?? null;
+}
+
 export function useSessionIdentity() {
   const token = useAccessToken();
+  const idToken = useIdToken();
   return useQuery({
-    queryKey: ["session-identity", token],
-    queryFn: () => resolveSessionIdentity(token ?? ""),
+    queryKey: ["session-identity", token, idToken],
+    queryFn: () => resolveSessionIdentity(token ?? "", idToken),
     enabled: Boolean(token),
     retry: false,
     staleTime: 30_000,
@@ -66,18 +71,20 @@ function call<T>(
   target: Target,
   path: string,
   token: string | null,
+  idToken: string | null,
   method?: string,
   body?: unknown,
 ) {
-  const options = { token, method, body };
+  const options = { token, idToken: target === "portal" ? idToken : undefined, method, body };
   return target === "portal" ? portal<T>(path, options) : gatewayApi<T>(path, options);
 }
 
 function useApi<T>(key: unknown[], path: string | null, target: Target = "portal") {
   const token = useAccessToken();
+  const idToken = useIdToken();
   return useQuery({
-    queryKey: [target, ...key, token],
-    queryFn: () => call<T>(target, path ?? "", token),
+    queryKey: [target, ...key, token, target === "portal" ? idToken : null],
+    queryFn: () => call<T>(target, path ?? "", token, idToken),
     enabled: Boolean(token && path),
     refetchInterval: REFRESH_MS,
   });
@@ -89,11 +96,12 @@ function useAction<TInput, TResult = unknown>(
   target: Target = "portal",
 ) {
   const token = useAccessToken();
+  const idToken = useIdToken();
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: TInput) => {
       const { path, body, method } = build(input);
-      return call<TResult>(target, path, token, method ?? "POST", body);
+      return call<TResult>(target, path, token, idToken, method ?? "POST", body);
     },
     onSuccess: () =>
       Promise.all(refresh.map((key) => client.invalidateQueries({ queryKey: [target, key] }))),
@@ -104,12 +112,17 @@ export const useMe = () => useApi<Me>(["me"], "/me");
 export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks");
 export function useMarkTaskDone() {
   const token = useAccessToken();
+  const idToken = useIdToken();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id }: { id: string }) =>
-      portal<TaskItem[]>(`/tasks/${encodeURIComponent(id)}/done`, { token, method: "POST" }),
+      portal<TaskItem[]>(`/tasks/${encodeURIComponent(id)}/done`, {
+        token,
+        idToken,
+        method: "POST",
+      }),
     onSuccess: (tasks) => {
-      client.setQueryData(["portal", "tasks", token], tasks);
+      client.setQueryData(["portal", "tasks", token, idToken], tasks);
       return client.invalidateQueries({ queryKey: ["portal", "summary"] });
     },
   });
@@ -393,11 +406,14 @@ const EVENT_INVALIDATIONS: Record<string, string[]> = {
 
 export function usePortalEvents(enabled: boolean): void {
   const token = useAccessToken();
+  const idToken = useIdToken();
   const client = useQueryClient();
 
   useEffect(() => {
     if (!enabled || !token) return;
-    const url = `${PORTAL_URL}/events?access_token=${encodeURIComponent(token)}`;
+    const params = new URLSearchParams({ access_token: token });
+    if (idToken) params.set("id_token", idToken);
+    const url = `${PORTAL_URL}/events?${params.toString()}`;
     const source = new EventSource(url);
     const listeners: Array<[string, () => void]> = Object.entries(EVENT_INVALIDATIONS).map(
       ([eventName, keys]) => {
@@ -416,5 +432,5 @@ export function usePortalEvents(enabled: boolean): void {
       }
       source.close();
     };
-  }, [client, enabled, token]);
+  }, [client, enabled, idToken, token]);
 }

@@ -1,4 +1,7 @@
 import asyncio
+import base64
+import hashlib
+import hmac
 import time
 from typing import Any, Literal
 
@@ -179,7 +182,67 @@ def _decode_local(token: str, settings: Settings) -> dict[str, Any]:
     )
 
 
-async def verify_token(token: str, settings: Settings | None = None) -> Principal:
+_AT_HASH_ALGORITHMS = {
+    "256": hashlib.sha256,
+    "384": hashlib.sha384,
+    "512": hashlib.sha512,
+}
+
+
+def _expected_at_hash(access_token: str, alg: str) -> str:
+    digest_fn = next(
+        (fn for suffix, fn in _AT_HASH_ALGORITHMS.items() if alg.endswith(suffix)),
+        None,
+    )
+    if digest_fn is None:
+        raise CGError("UNAUTHENTICATED", "Unsupported ID token signing algorithm")
+    digest = digest_fn(access_token.encode("ascii")).digest()
+    half = digest[: len(digest) // 2]
+    return base64.urlsafe_b64encode(half).rstrip(b"=").decode("ascii")
+
+
+async def _id_token_auth_methods(
+    id_token: str,
+    access_token: str,
+    principal: Principal,
+    settings: Settings,
+) -> frozenset[str]:
+    try:
+        header = jwt.get_unverified_header(id_token)
+        if settings.auth_provider == "wso2":
+            id_payload = await _decode_wso2(id_token, settings)
+        else:
+            id_payload = _decode_local(id_token, settings)
+    except jwt.ExpiredSignatureError as exc:
+        raise CGError("UNAUTHENTICATED", "ID token has expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise CGError("UNAUTHENTICATED", "Invalid ID token") from exc
+
+    if str(id_payload["sub"]) != principal.subject:
+        raise CGError("UNAUTHENTICATED", "ID token subject does not match access token")
+    id_apps = _as_set(id_payload.get("aud")) | {
+        str(value) for value in (id_payload.get("azp"),) if value
+    }
+    if principal.issued_for and id_apps and not (principal.issued_for & id_apps):
+        raise CGError("UNAUTHENTICATED", "ID token application does not match access token")
+
+    alg = str(header.get("alg") or ("HS256" if settings.auth_provider == "local" else "RS256"))
+    at_hash = id_payload.get("at_hash")
+    if not isinstance(at_hash, str) or not hmac.compare_digest(
+        at_hash, _expected_at_hash(access_token, alg)
+    ):
+        raise CGError("UNAUTHENTICATED", "ID token is not bound to this access token")
+
+    methods = _as_set(id_payload.get("amr")) | _as_set(id_payload.get("acr"))
+    return frozenset(method.lower() for method in methods)
+
+
+async def verify_token(
+    token: str,
+    settings: Settings | None = None,
+    *,
+    id_token: str | None = None,
+) -> Principal:
     active = settings or get_settings()
     try:
         if active.auth_provider == "wso2":
@@ -190,7 +253,14 @@ async def verify_token(token: str, settings: Settings | None = None) -> Principa
         raise CGError("UNAUTHENTICATED", "Token has expired") from exc
     except jwt.InvalidTokenError as exc:
         raise CGError("UNAUTHENTICATED", "Invalid token") from exc
-    return principal_from_claims(payload)
+    principal = principal_from_claims(payload)
+    if id_token:
+        id_methods = await _id_token_auth_methods(id_token, token, principal, active)
+        if id_methods:
+            principal = principal.model_copy(
+                update={"auth_methods": principal.auth_methods | id_methods}
+            )
+    return principal
 
 
 def issue_local_token(

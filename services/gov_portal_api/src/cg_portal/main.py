@@ -69,7 +69,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = create_service_app(
     "gov-portal-api",
-    accepted_apps=lambda settings: (settings.wso2_ceylongate_client_id,),
+    accepted_apps=lambda settings: tuple(
+        app_id
+        for app_id in (settings.wso2_ceylongate_client_id, settings.wso2_staff_client_id)
+        if app_id
+    ),
     lifespan=lifespan,
 )
 for module in (

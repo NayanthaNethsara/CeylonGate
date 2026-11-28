@@ -26,7 +26,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { clearStoredAuth, isWso2Configured, sanitizeReturnTo, signInDemo } from "@/lib/auth";
+import {
+  clearStoredAuth,
+  clientIdForAudience,
+  isWso2Configured,
+  sanitizeReturnTo,
+  signInDemo,
+} from "@/lib/auth";
 import { padIndex } from "@/lib/format";
 import { useApplyPartner } from "@/lib/queries";
 import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
@@ -182,7 +188,7 @@ export function LoginPage() {
   ]);
   const applyPartner = useApplyPartner();
 
-  async function handleSignedIn(token: string): Promise<void> {
+  async function handleSignedIn(token: string, idToken?: string | null): Promise<void> {
     setSignInError(null);
     queryClient.clear();
     const safeReturnTo = sanitizeReturnTo(searchParams.get("returnTo"), "");
@@ -190,7 +196,7 @@ export function LoginPage() {
       navigate(safeReturnTo, { replace: true });
       return;
     }
-    const identity = await resolveSessionIdentity(token);
+    const identity = await resolveSessionIdentity(token, idToken);
     if (identity.kind === "unassigned") {
       clearStoredAuth();
       setSignInError(
@@ -198,7 +204,7 @@ export function LoginPage() {
       );
       return;
     }
-    queryClient.setQueryData(["session-identity", token], identity);
+    queryClient.setQueryData(["session-identity", token, idToken ?? null], identity);
     navigate(resolvePostLoginPath(identity, safeReturnTo), { replace: true });
   }
 
@@ -424,9 +430,12 @@ export function LoginPage() {
             )}
             {identityServer ? (
               <NativeSignIn
+                key={clientIdForAudience(audienceValue)}
+                audience={audienceValue}
                 destination={destination}
                 onSignedIn={(auth) => {
-                  void handleSignedIn(auth.accessToken).catch((error: unknown) => {
+                  void handleSignedIn(auth.accessToken, auth.idToken).catch((error: unknown) => {
+                    clearStoredAuth();
                     setSignInError(
                       error instanceof Error ? error.message : "Could not load your account role.",
                     );

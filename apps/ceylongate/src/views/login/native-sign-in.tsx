@@ -13,6 +13,7 @@ import {
   type AuthStep,
   type Authenticator,
   type FlowResult,
+  type LoginAudience,
   type StoredAuth,
 } from "@/lib/auth";
 
@@ -24,7 +25,7 @@ const paramLabels: Record<string, string> = {
 };
 
 function labelFor(param: AuthParam): string {
-  return param.displayName ?? paramLabels[param.param.toLowerCase()] ?? param.param;
+  return paramLabels[param.param.toLowerCase()] ?? param.displayName ?? param.param;
 }
 
 function isConfidential(param: AuthParam): boolean {
@@ -41,10 +42,16 @@ function needsInput(authenticator: Authenticator): boolean {
   );
 }
 
+function isFlowIdError(err: unknown): boolean {
+  return err instanceof Error && /flow\s*id/i.test(err.message);
+}
+
 export function NativeSignIn({
+  audience,
   destination,
   onSignedIn,
 }: {
+  audience: LoginAudience;
   destination: string;
   onSignedIn: (auth: StoredAuth) => void;
 }) {
@@ -77,11 +84,44 @@ export function NativeSignIn({
     }
   }
 
+  async function submitWithFlowRecovery(
+    currentStep: AuthStep,
+    authenticatorId: string,
+    submittedValues?: Record<string, string>,
+  ): Promise<FlowResult> {
+    try {
+      return await submitAuthenticator(currentStep, authenticatorId, submittedValues);
+    } catch (err) {
+      if (!isFlowIdError(err)) {
+        throw err;
+      }
+      const fresh = await startNativeLogin(audience);
+      if (fresh.status === "done") {
+        return fresh;
+      }
+      const matching = fresh.step.authenticators.some(
+        (item) => item.authenticatorId === authenticatorId,
+      );
+      if (matching) {
+        return submitAuthenticator(fresh.step, authenticatorId, submittedValues);
+      }
+      apply(fresh);
+      throw new Error("Your sign-in session refreshed. Please continue.");
+    }
+  }
+
+  function restartFlow() {
+    setStep(null);
+    setSelected(null);
+    setValues({});
+    void run(() => startNativeLogin(audience));
+  }
+
   const applyInitialStep = useEffectEvent(apply);
 
   useEffect(() => {
     let cancelled = false;
-    startNativeLogin()
+    startNativeLogin(audience)
       .then((result) => !cancelled && applyInitialStep(result))
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -92,13 +132,13 @@ export function NativeSignIn({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [audience]);
 
   function choose(authenticator: Authenticator) {
     if (!step) return;
     if (authenticator.metadata?.promptType === "REDIRECTION_PROMPT") {
       rememberReturnTo(destination);
-      void startRedirectLogin();
+      void startRedirectLogin(audience);
       return;
     }
     if (needsInput(authenticator)) {
@@ -106,13 +146,13 @@ export function NativeSignIn({
       setValues({});
       return;
     }
-    void run(() => submitAuthenticator(step, authenticator.authenticatorId));
+    void run(() => submitWithFlowRecovery(step, authenticator.authenticatorId));
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!step || !selected) return;
-    void run(() => submitAuthenticator(step, selected.authenticatorId, values));
+    void run(() => submitWithFlowRecovery(step, selected.authenticatorId, values));
   }
 
   const messages = step?.messages.filter((message) => message.message) ?? [];
@@ -124,10 +164,22 @@ export function NativeSignIn({
           <AlertTitle>Sign-in problem</AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>{error}</span>
-            <span>
-              If app-native sign-in is not enabled for this application, use the identity server
-              page instead.
-            </span>
+            {/app[- ]native/i.test(error) && (
+              <span>
+                If app-native sign-in is not enabled for this application, use the identity server
+                page instead.
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              disabled={busy}
+              onClick={restartFlow}
+            >
+              Restart sign-in
+            </Button>
           </AlertDescription>
         </Alert>
       )}
@@ -194,6 +246,13 @@ export function NativeSignIn({
                   ? `Continue with ${selected.authenticator}`
                   : "Continue"}
               </Button>
+              {(selected.authenticator === "TOTP" ||
+                selected.requiredParams?.includes("token")) && (
+                <FieldDescription>
+                  Enter the 6-digit code from your authenticator app. First-time enrollment can be
+                  set up on the identity server sign-in page below.
+                </FieldDescription>
+              )}
               {step.stepType === "MULTI_OPTIONS_PROMPT" && (
                 <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
                   Choose another way
@@ -210,7 +269,7 @@ export function NativeSignIn({
         className="self-start"
         onClick={() => {
           rememberReturnTo(destination);
-          void startRedirectLogin();
+          void startRedirectLogin(audience);
         }}
       >
         Use the identity server sign-in page instead

@@ -154,3 +154,33 @@ async def test_railways_operations_mcp_server(railways_client: AsyncClient) -> N
             pnr = booked.structured_content["pnr"]
             checked = await mcp.call_tool("railways.ops.checkin_booking", {"pnr": pnr})
             assert checked.structured_content["status"] == "checked_in"
+
+
+async def test_segment_search_and_rebook(railways_client: AsyncClient) -> None:
+    runs = (
+        await railways_client.get(
+            "/railways/trains",
+            params={
+                "origin": "Peradeniya",
+                "destination": "Nanu Oya",
+                "date": "2026-12-05",
+                "class": "second",
+            },
+        )
+    ).json()
+    assert len(runs) >= 2
+    podi = next(run for run in runs if run["train_no"] == "1005")
+    assert 0 < podi["fare_lkr"] < 1500
+
+    booked = (
+        await railways_client.post(
+            "/railways/bookings",
+            json={"run_id": RUN, "travellers": ["903450342V"], "channel": "citizen"},
+        )
+    ).json()
+    rebooked = await railways_client.post(
+        f"/railways/bookings/{booked['pnr']}/rebook",
+        json={"new_run_id": "1015-2026-12-05-second"},
+    )
+    assert rebooked.status_code == 200
+    assert rebooked.json()["run_id"] == "1015-2026-12-05-second"

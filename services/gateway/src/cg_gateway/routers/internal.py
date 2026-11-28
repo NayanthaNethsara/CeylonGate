@@ -726,6 +726,25 @@ async def citizen_record(nic: str) -> dict[str, Any]:
     return await sandbox_call("GET", f"/citizens/{nic.strip().upper()}")
 
 
+@router.get("/citizens/{nic}/alerts")
+async def citizen_alerts(nic: str, include_acknowledged: bool = False) -> list[dict[str, Any]]:
+    return await sandbox_call(
+        "GET",
+        f"/citizens/{nic.strip().upper()}/alerts",
+        params={"include_acknowledged": str(include_acknowledged).lower()},
+    )
+
+
+@router.post("/citizens/{nic}/alerts/{alert_id}/ack")
+async def citizen_alert_ack(nic: str, alert_id: str) -> dict[str, Any]:
+    return await sandbox_call("POST", f"/citizens/{nic.strip().upper()}/alerts/{alert_id}/ack")
+
+
+@router.post("/citizens/{nic}/companions")
+async def citizen_add_companion(nic: str, body: dict[str, Any]) -> dict[str, Any]:
+    return await sandbox_call("POST", f"/citizens/{nic.strip().upper()}/companions", json=body)
+
+
 @router.get("/audit/verify", response_model=ChainReport)
 async def audit_verify(session: Session) -> ChainReport:
     return await verify_audit(session)

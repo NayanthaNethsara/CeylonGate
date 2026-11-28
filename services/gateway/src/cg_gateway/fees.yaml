@@ -3,13 +3,17 @@ partner:
   railways.search_trains: 1
   railways.get_train_schedule: 1
   railways.get_booking: 1
+  wildlife.list_parks: 1
   wildlife.get_park_status: 1
   wildlife.search_slots: 1
+  wildlife.get_permit: 1
   railways.book_seats: 50
   wildlife.book_permit: 50
   immigration.eta_application: 50
   wildlife.group_permit_request: 200
   railways.cancel_booking: 0
+  railways.rebook_booking: 0
   wildlife.cancel_permit: 0
+  wildlife.reschedule_permit: 0
 sandbox: 0
 citizen: 0

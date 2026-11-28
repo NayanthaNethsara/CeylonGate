@@ -9,6 +9,7 @@ from cg_sandboxes.models import (
     Base,
     Block,
     Citizen,
+    CitizenAlert,
     Park,
     Run,
     Slot,
@@ -93,8 +94,76 @@ TRAVELLERS = [
 ]
 
 CITIZENS = [
-    ("903450342V", "Nimal Perera", "+94771234342", "si"),
-    ("198845601234", "Kavitha Rajan", "+94779876543", "ta"),
+    (
+        "903450342V",
+        "Nimal Perera",
+        "+94771234342",
+        "si",
+        [
+            {"name": "Kumari Perera", "nic_no": "926781234V", "relation": "spouse"},
+            {"name": "Sunil Perera", "nic_no": "612340987V", "relation": "parent"},
+        ],
+    ),
+    (
+        "198845601234",
+        "Kavitha Rajan",
+        "+94779876543",
+        "ta",
+        [
+            {"name": "Arjun Rajan", "nic_no": "198612304567", "relation": "spouse"},
+        ],
+    ),
+]
+
+PARKS = [
+    (
+        "yala",
+        "Yala National Park",
+        "Hambantota",
+        1500,
+        12000,
+        14000,
+        ["Leopards", "Sloth Bears", "Coastal Lagoons"],
+        [(f"yala-b{n}", f"Block {n}") for n in range(1, 6)],
+    ),
+    (
+        "udawalawe",
+        "Udawalawe National Park",
+        "Ratnapura",
+        1200,
+        10500,
+        12000,
+        ["Wild Elephants", "Reservoir", "Elephant Transit Home"],
+        [
+            ("udawalawe-b1", "Main Safari Zone"),
+            ("udawalawe-b2", "Elephant Transit Corridor"),
+        ],
+    ),
+    (
+        "wilpattu",
+        "Wilpattu National Park",
+        "Anuradhapura",
+        1500,
+        12000,
+        15000,
+        ["Natural Villus", "Leopards", "Quiet Forest Trails"],
+        [
+            ("wilpattu-b1", "Villu Circuit"),
+            ("wilpattu-b2", "Maradanmaduwa Zone"),
+        ],
+    ),
+    (
+        "horton",
+        "Horton Plains National Park",
+        "Nuwara Eliya",
+        1000,
+        9500,
+        6000,
+        ["World's End", "Baker's Falls", "Cloud Forest"],
+        [
+            ("horton-b1", "World's End Trail"),
+        ],
+    ),
 ]
 
 
@@ -131,20 +200,21 @@ def _slots_for(start: date, ratio: float) -> list[Slot]:
     slots: list[Slot] = []
     for offset in range(SEED_DAYS):
         day = start + timedelta(days=offset)
-        for block in range(1, 6):
-            for session in ("morning", "afternoon"):
-                slots.append(
-                    Slot(
-                        slot_id=f"yala-b{block}-{day.isoformat()}-{session}",
-                        block_id=f"yala-b{block}",
-                        date=day,
-                        session=session,
-                        capacity=SLOT_CAPACITY,
-                        citizen_quota=citizen_quota(SLOT_CAPACITY, ratio),
-                        booked_partner=4,
-                        booked_citizen=1,
+        for _park_id, _name, _dist, _c_fee, _f_fee, _j_fee, _hi, blocks in PARKS:
+            for block_id, _block_name in blocks:
+                for session in ("morning", "afternoon"):
+                    slots.append(
+                        Slot(
+                            slot_id=f"{block_id}-{day.isoformat()}-{session}",
+                            block_id=block_id,
+                            date=day,
+                            session=session,
+                            capacity=SLOT_CAPACITY,
+                            citizen_quota=citizen_quota(SLOT_CAPACITY, ratio),
+                            booked_partner=4,
+                            booked_citizen=1,
+                        )
                     )
-                )
     return slots
 
 
@@ -170,11 +240,22 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
         for train_no, name, origin, destination, stops, depart, arrive, fares in TRAINS
     )
     session.add_all(_runs_for(start, policy.railways_ratio))
-    session.add(Park(park_id="yala", name="Yala National Park"))
-    session.add_all(
-        Block(block_id=f"yala-b{number}", park_id="yala", name=f"Block {number}", status="open")
-        for number in range(1, 6)
-    )
+    for park_id, name, district, c_fee, f_fee, j_fee, highlights, blocks in PARKS:
+        session.add(
+            Park(
+                park_id=park_id,
+                name=name,
+                district=district,
+                entry_fee_citizen_lkr=c_fee,
+                entry_fee_foreign_lkr=f_fee,
+                jeep_fee_lkr=j_fee,
+                highlights=highlights,
+            )
+        )
+        session.add_all(
+            Block(block_id=block_id, park_id=park_id, name=block_name, status="open")
+            for block_id, block_name in blocks
+        )
     session.add_all(_slots_for(start, policy.wildlife_ratio))
     session.add_all(
         Traveller(passport_no=no, nationality=nat, full_name=name, dob=dob, passport_expiry=exp)
@@ -207,8 +288,26 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
     )
     session.add(WatchlistEntry(passport_no="W00000001", reason="Test record only"))
     session.add_all(
-        Citizen(nic_no=nic, name=name, phone=phone, preferred_language=lang)
-        for nic, name, phone, lang in CITIZENS
+        Citizen(
+            nic_no=nic,
+            name=name,
+            phone=phone,
+            preferred_language=lang,
+            companions=companions,
+        )
+        for nic, name, phone, lang, companions in CITIZENS
+    )
+    session.add(
+        CitizenAlert(
+            alert_id="ALT-SEED-01",
+            nic_no="903450342V",
+            department="railways",
+            severity="info",
+            title="Kandy-Ella Hill Country Services Active",
+            message="Citizen quota (30%) is open on Podi Menike (1005) and Udarata Menike (1015).",
+            ref="1005",
+            acknowledged=False,
+        )
     )
     await session.commit()
 

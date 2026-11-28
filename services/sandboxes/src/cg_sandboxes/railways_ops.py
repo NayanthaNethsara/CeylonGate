@@ -7,7 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cg_sandboxes.common import departure_at, now_colombo, quota_policy, reference
+from cg_sandboxes.common import (
+    departure_at,
+    ensure_capacity,
+    now_colombo,
+    quota_policy,
+    reference,
+)
 from cg_sandboxes.models import RailBooking, Run, Train
 from cg_sandboxes.seed import CLASS_CAPACITY, DEFAULT_FARES_LKR, SEED_DAYS
 
@@ -46,6 +52,10 @@ class BookingIn(BaseModel):
     run_id: str
     travellers: list[str] = Field(min_length=1, max_length=12)
     channel: Channel = "partner"
+
+
+class RebookIn(BaseModel):
+    new_run_id: str
 
 
 class BookingOut(BaseModel):
@@ -213,12 +223,14 @@ def _fare_for(train: Train, travel_class: str) -> int:
     return int(fares.get(travel_class, DEFAULT_FARES_LKR.get(travel_class, 1500)))
 
 
-def _run_out(run: Run, train: Train, release_hours: int) -> RunOut:
+def _run_out(run: Run, train: Train, release_hours: int, fare_ratio: float = 1.0) -> RunOut:
     departure = departure_at(run.date, train.depart_time)
     allocation = _allocation(run)
     now = now_colombo()
     booked = run.booked_partner + run.booked_citizen
     bookable = run.status != "cancelled"
+    base_fare = _fare_for(train, run.travel_class)
+    fare_lkr = round(base_fare * fare_ratio / 50) * 50 if fare_ratio < 1.0 else base_fare
     return RunOut(
         run_id=run.run_id,
         train_no=train.train_no,
@@ -230,7 +242,7 @@ def _run_out(run: Run, train: Train, release_hours: int) -> RunOut:
         depart_time=train.depart_time,
         arrive_time=train.arrive_time,
         travel_class=run.travel_class,
-        fare_lkr=_fare_for(train, run.travel_class),
+        fare_lkr=fare_lkr,
         capacity=run.capacity,
         carriages=run.carriages,
         citizen_quota=run.citizen_quota,
@@ -424,6 +436,25 @@ async def retire_train(session: AsyncSession, train_no: str) -> TrainCatalogOut:
     return _train_catalog_out(train)
 
 
+def _matches_segment(
+    train: Train, origin: str | None, destination: str | None
+) -> tuple[bool, float]:
+    stops = [stop.lower() for stop in (train.stops or [train.origin, train.destination])]
+    if origin and destination:
+        src, dst = origin.strip().lower(), destination.strip().lower()
+        if src not in stops or dst not in stops:
+            return False, 1.0
+        src_idx, dst_idx = stops.index(src), stops.index(dst)
+        if src_idx >= dst_idx:
+            return False, 1.0
+        return True, (dst_idx - src_idx) / max(1, len(stops) - 1)
+    if origin:
+        return origin.strip().lower() in stops[:-1], 1.0
+    if destination:
+        return destination.strip().lower() in stops[1:], 1.0
+    return True, 1.0
+
+
 async def search_runs(
     session: AsyncSession,
     *,
@@ -436,10 +467,6 @@ async def search_runs(
     travel_class: str | None = None,
 ) -> list[RunOut]:
     query = select(Run, Train).join(Train, Train.train_no == Run.train_no)
-    if origin:
-        query = query.where(Train.origin.ilike(origin))
-    if destination:
-        query = query.where(Train.destination.ilike(destination))
     if train_no:
         query = query.where(Run.train_no == train_no)
     if day:
@@ -452,7 +479,12 @@ async def search_runs(
         query = query.where(Run.travel_class == travel_class)
     rows = await session.execute(query.order_by(Run.date, Train.depart_time, Run.travel_class))
     release_hours = (await quota_policy(session)).release_hours
-    return [_run_out(run, train, release_hours) for run, train in rows.all()]
+    results: list[RunOut] = []
+    for run, train in rows.all():
+        matched, fare_ratio = _matches_segment(train, origin, destination)
+        if matched:
+            results.append(_run_out(run, train, release_hours, fare_ratio=fare_ratio))
+    return results
 
 
 async def get_run(session: AsyncSession, run_id: str) -> RunOut:
@@ -715,6 +747,43 @@ async def checkin_booking(session: AsyncSession, pnr: str) -> BookingDetailOut:
         raise CGError("CONFLICT", f"Booking {pnr} is already checked in")
     booking.status = "checked_in"
     booking.checked_in_at = datetime.now(UTC)
+    await session.commit()
+    return await get_booking(session, pnr)
+
+
+async def rebook_booking(session: AsyncSession, pnr: str, new_run_id: str) -> BookingDetailOut:
+    booking = await session.get(RailBooking, pnr)
+    if booking is None:
+        raise CGError("NOT_FOUND", f"Booking {pnr} not found")
+    if booking.status != "booked":
+        raise CGError("CONFLICT", f"Booking {pnr} is {booking.status} and cannot be rebooked")
+    if new_run_id == booking.run_id:
+        raise CGError("VALIDATION_ERROR", "new_run_id must differ from current run_id")
+    old_run, _ = await _load_run(session, booking.run_id, lock=True)
+    new_run, new_train = await _load_run(session, new_run_id, lock=True)
+    if new_run.status == "cancelled":
+        raise CGError("RUN_CANCELLED", new_run.cancel_reason or f"Run {new_run_id} is cancelled")
+    quota_channel = "partner" if booking.channel == "partner" else "citizen"
+    ensure_capacity(
+        _allocation(new_run),
+        quota_channel,
+        departure_at(new_run.date, new_train.depart_time),
+        booking.seats,
+        (await quota_policy(session)).release_hours,
+    )
+    if booking.channel == "partner":
+        old_run.booked_partner = max(0, old_run.booked_partner - booking.seats)
+        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
+        new_run.booked_partner += booking.seats
+    else:
+        old_run.booked_citizen = max(0, old_run.booked_citizen - booking.seats)
+        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
+        new_run.booked_citizen += booking.seats
+    coach = COACH_BY_CLASS.get(new_run.travel_class, "B1")
+    booking.run_id = new_run.run_id
+    booking.coach = coach
+    booking.seat_numbers = [f"{coach}-{start_seat + offset}" for offset in range(booking.seats)]
+    booking.fare_lkr = _fare_for(new_train, new_run.travel_class) * booking.seats
     await session.commit()
     return await get_booking(session, pnr)
 

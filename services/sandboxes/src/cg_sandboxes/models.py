@@ -99,6 +99,11 @@ class Park(Base):
     __tablename__ = "wl_parks"
     park_id: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
+    district: Mapped[str] = mapped_column(String(40), default="Hambantota")
+    entry_fee_citizen_lkr: Mapped[int] = mapped_column(Integer, default=1500)
+    entry_fee_foreign_lkr: Mapped[int] = mapped_column(Integer, default=12000)
+    jeep_fee_lkr: Mapped[int] = mapped_column(Integer, default=14000)
+    highlights: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class Block(Base):
@@ -130,6 +135,8 @@ class Permit(Base):
     permit_no: Mapped[str] = mapped_column(String(24), primary_key=True)
     slot_id: Mapped[str] = mapped_column(String(48), index=True)
     pax: Mapped[int] = mapped_column(Integer)
+    fee_lkr: Mapped[int] = mapped_column(Integer, default=0)
+    rescheduled_from: Mapped[str | None] = mapped_column(String(48), default=None)
     traveller_ids: Mapped[list[str]] = mapped_column(JSON)
     channel: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="issued")
@@ -163,6 +170,20 @@ class Citizen(Base):
     name: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(20))
     preferred_language: Mapped[str] = mapped_column(String(4))
+    companions: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+
+
+class CitizenAlert(Base):
+    __tablename__ = "cit_alerts"
+    alert_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    nic_no: Mapped[str] = mapped_column(String(16), index=True)
+    department: Mapped[str] = mapped_column(String(24))
+    severity: Mapped[str] = mapped_column(String(16), default="info")
+    title: Mapped[str] = mapped_column(String(120))
+    message: Mapped[str] = mapped_column(Text)
+    ref: Mapped[str | None] = mapped_column(String(48), default=None)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class QuotaSetting(Base):

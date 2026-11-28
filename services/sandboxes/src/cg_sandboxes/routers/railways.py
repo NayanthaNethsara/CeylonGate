@@ -14,6 +14,7 @@ from cg_sandboxes.railways_ops import (
     CarriageIn,
     OperationsSummaryOut,
     RailBookingListItem,
+    RebookIn,
     RunGenerateIn,
     RunGenerateOut,
     RunOut,
@@ -140,6 +141,11 @@ async def read_booking(pnr: str, session: Session) -> BookingDetailOut:
 @router.post("/bookings/{pnr}/check-in", response_model=BookingDetailOut)
 async def checkin_booking(pnr: str, session: Session) -> BookingDetailOut:
     return await ops.checkin_booking(session, pnr)
+
+
+@router.post("/bookings/{pnr}/rebook", response_model=BookingDetailOut)
+async def rebook_booking(pnr: str, body: RebookIn, session: Session) -> BookingDetailOut:
+    return await ops.rebook_booking(session, pnr, body.new_run_id)
 
 
 @router.delete("/bookings/{pnr}", response_model=BookingOut)

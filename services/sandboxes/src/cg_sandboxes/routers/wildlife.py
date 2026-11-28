@@ -18,7 +18,7 @@ from cg_sandboxes.common import (
     reference,
 )
 from cg_sandboxes.db import Session
-from cg_sandboxes.models import Block, GroupRequest, Permit, Refund, Slot
+from cg_sandboxes.models import Block, GroupRequest, Park, Permit, Refund, Slot
 
 router = APIRouter(prefix="/wildlife", tags=["wildlife"], dependencies=[InternalOnly])
 
@@ -64,12 +64,46 @@ class PermitIn(BaseModel):
     channel: Channel
 
 
+class ParkOut(BaseModel):
+    park_id: str
+    name: str
+    district: str
+    entry_fee_citizen_lkr: int
+    entry_fee_foreign_lkr: int
+    jeep_fee_lkr: int
+    highlights: list[str]
+    blocks_open: int
+    blocks_total: int
+
+
 class PermitOut(BaseModel):
     permit_no: str
     slot_id: str
     pax: int
+    fee_lkr: int
     channel: str
     status: str
+
+
+class PermitDetailOut(BaseModel):
+    permit_no: str
+    slot_id: str
+    park_id: str
+    park_name: str
+    block_id: str
+    block_name: str
+    block_status: str
+    date: date
+    session: str
+    pax: int
+    fee_lkr: int
+    rescheduled_from: str | None
+    channel: str
+    status: str
+
+
+class PermitRescheduleIn(BaseModel):
+    new_slot_id: str
 
 
 class AffectedPermits(BaseModel):
@@ -192,16 +226,50 @@ async def _issue_permit(session: Session, body: PermitIn) -> Permit:
         slot.booked_partner += 1
     else:
         slot.booked_citizen += 1
+    park = await session.get(Park, block.park_id)
+    if park is not None:
+        ticket_fee = (
+            park.entry_fee_citizen_lkr if body.channel == "citizen" else park.entry_fee_foreign_lkr
+        )
+        fee_lkr = park.jeep_fee_lkr + body.pax * ticket_fee
+    else:
+        fee_lkr = 0
     number = block.name.split()[-1]
     permit = Permit(
         permit_no=reference(f"YL-B{number}"),
         slot_id=slot.slot_id,
         pax=body.pax,
+        fee_lkr=fee_lkr,
         traveller_ids=body.travellers,
         channel=body.channel,
     )
     session.add(permit)
     return permit
+
+
+@router.get("/parks", response_model=list[ParkOut])
+async def list_parks(session: Session) -> list[ParkOut]:
+    day = now_colombo().date()
+    parks = list(await session.scalars(select(Park).order_by(Park.name)))
+    blocks = list(await session.scalars(select(Block)))
+    out: list[ParkOut] = []
+    for park in parks:
+        park_blocks = [b for b in blocks if b.park_id == park.park_id]
+        open_count = sum(1 for b in park_blocks if status_on(b, day) == "open")
+        out.append(
+            ParkOut(
+                park_id=park.park_id,
+                name=park.name,
+                district=park.district,
+                entry_fee_citizen_lkr=park.entry_fee_citizen_lkr,
+                entry_fee_foreign_lkr=park.entry_fee_foreign_lkr,
+                jeep_fee_lkr=park.jeep_fee_lkr,
+                highlights=list(park.highlights or []),
+                blocks_open=open_count,
+                blocks_total=len(park_blocks),
+            )
+        )
+    return out
 
 
 @router.get("/parks/{park}/status", response_model=list[BlockOut])
@@ -260,6 +328,79 @@ async def _release_permit(session: Session, permit_no: str, status: str) -> Perm
             slot.booked_citizen -= 1
         permit.status = status
     return permit
+
+
+@router.get("/permits/{permit_no}", response_model=PermitDetailOut)
+async def read_permit(permit_no: str, session: Session) -> PermitDetailOut:
+    permit = await session.get(Permit, permit_no)
+    if permit is None:
+        raise CGError("NOT_FOUND", f"Permit {permit_no} not found")
+    slot = await session.get(Slot, permit.slot_id)
+    assert slot is not None
+    block = await _block(session, slot.block_id)
+    park = await session.get(Park, block.park_id)
+    return PermitDetailOut(
+        permit_no=permit.permit_no,
+        slot_id=permit.slot_id,
+        park_id=block.park_id,
+        park_name=park.name if park else block.park_id,
+        block_id=block.block_id,
+        block_name=block.name,
+        block_status=status_on(block, slot.date),
+        date=slot.date,
+        session=slot.session,
+        pax=permit.pax,
+        fee_lkr=permit.fee_lkr,
+        rescheduled_from=permit.rescheduled_from,
+        channel=permit.channel,
+        status=permit.status,
+    )
+
+
+@router.post("/permits/{permit_no}/reschedule", response_model=PermitDetailOut)
+async def reschedule_permit(
+    permit_no: str, body: PermitRescheduleIn, session: Session
+) -> PermitDetailOut:
+    permit = await session.get(Permit, permit_no)
+    if permit is None:
+        raise CGError("NOT_FOUND", f"Permit {permit_no} not found")
+    if permit.status != "issued":
+        raise CGError(
+            "CONFLICT", f"Permit {permit_no} is {permit.status} and cannot be rescheduled"
+        )
+    if body.new_slot_id == permit.slot_id:
+        raise CGError("VALIDATION_ERROR", "new_slot_id must differ from current slot_id")
+    old_slot = await session.scalar(
+        select(Slot).where(Slot.slot_id == permit.slot_id).with_for_update()
+    )
+    new_slot = await session.scalar(
+        select(Slot).where(Slot.slot_id == body.new_slot_id).with_for_update()
+    )
+    if new_slot is None:
+        raise CGError("NOT_FOUND", f"Slot {body.new_slot_id} not found")
+    new_block = await _block(session, new_slot.block_id)
+    if status_on(new_block, new_slot.date) == "closed":
+        raise CGError("BLOCK_CLOSED", f"{new_block.name} is closed on {new_slot.date.isoformat()}")
+    ensure_capacity(
+        _allocation(new_slot),
+        permit.channel,
+        departure_at(new_slot.date, SESSION_START[new_slot.session]),
+        1,
+        (await quota_policy(session)).release_hours,
+    )
+    if old_slot is not None:
+        if permit.channel == "partner":
+            old_slot.booked_partner = max(0, old_slot.booked_partner - 1)
+        else:
+            old_slot.booked_citizen = max(0, old_slot.booked_citizen - 1)
+    if permit.channel == "partner":
+        new_slot.booked_partner += 1
+    else:
+        new_slot.booked_citizen += 1
+    permit.rescheduled_from = permit.slot_id
+    permit.slot_id = new_slot.slot_id
+    await session.commit()
+    return await read_permit(permit_no, session)
 
 
 @router.delete("/permits/{permit_no}", response_model=PermitOut)

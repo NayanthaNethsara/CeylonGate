@@ -38,8 +38,17 @@ ACTIONS: dict[str, Action] = {
             needs_consent=True,
             event="booking.cancelled",
         ),
+        Action(
+            "railways.rebook_booking",
+            "railways",
+            "railways:book",
+            needs_consent=True,
+            event="booking.rebooked",
+        ),
+        Action("wildlife.list_parks", "wildlife", "wildlife:read"),
         Action("wildlife.get_park_status", "wildlife", "wildlife:read"),
         Action("wildlife.search_slots", "wildlife", "wildlife:read"),
+        Action("wildlife.get_permit", "wildlife", "wildlife:read"),
         Action(
             "wildlife.book_permit",
             "wildlife",
@@ -47,6 +56,13 @@ ACTIONS: dict[str, Action] = {
             needs_consent=True,
             booking=True,
             event="booking.created",
+        ),
+        Action(
+            "wildlife.reschedule_permit",
+            "wildlife",
+            "wildlife:book",
+            needs_consent=True,
+            event="booking.rescheduled",
         ),
         Action(
             "wildlife.cancel_permit",

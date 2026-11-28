@@ -5,7 +5,7 @@ from typing import Any
 
 from cg_common.config import get_settings
 from cg_common.errors import CGError
-from cg_common.ids import new_id
+from cg_common.ids import new_id, user_ref
 from cg_common.models import get_model
 from google.adk.agents import LlmAgent
 from google.adk.runners import Runner
@@ -57,22 +57,63 @@ def _tools(nic: str, conversation: Conversation, trace: list[dict[str, str]]) ->
         trace.append({"name": tool, "kind": "proposal"})
         return {"status": "waiting_for_citizen", "summary": summary}
 
+    async def get_my_profile() -> dict[str, Any]:
+        """Get the signed-in citizen's name, saved family companions, and unread alerts."""
+        trace.append({"name": "citizen.profile", "kind": "internal"})
+        profile = await gateway("GET", f"/internal/citizens/{nic}")
+        alerts = await gateway("GET", f"/internal/citizens/{nic}/alerts")
+        return {
+            "name": profile["name"],
+            "preferred_language": profile["preferred_language"],
+            "companions": profile.get("companions", []),
+            "alerts": alerts,
+        }
+
+    async def acknowledge_alert(alert_id: str) -> dict[str, Any]:
+        """Mark a citizen alert as acknowledged after informing the citizen."""
+        trace.append({"name": "citizen.ack_alert", "kind": "internal"})
+        return await gateway("POST", f"/internal/citizens/{nic}/alerts/{alert_id}/ack")
+
+    async def list_my_bookings() -> dict[str, Any]:
+        """List the citizen's existing train and safari bookings."""
+        trace.append({"name": "citizen.bookings", "kind": "internal"})
+        rows = await gateway("GET", "/internal/bookings", params={"user_ref": user_ref(nic)})
+        return {"bookings": rows}
+
     async def search_trains(
         origin: str, destination: str, date: str, pax: int = 1
     ) -> dict[str, Any]:
-        """Find trains with seats free for citizens. date is YYYY-MM-DD."""
+        """Find trains (including intermediate stops) with seats free for citizens."""
         return await call(
             "railways.search_trains",
             {"origin": origin, "destination": destination, "date": date, "pax": pax},
         )
 
-    async def get_park_status(date: str | None = None) -> dict[str, Any]:
-        """Live Yala blocks: open or closed and why. date is YYYY-MM-DD or empty for today."""
-        return await call("wildlife.get_park_status", {"park": "yala", "date": date})
+    async def get_train_schedule(train_no: str) -> dict[str, Any]:
+        """Get a train's full route stops, LKR fares by class, and upcoming runs."""
+        return await call("railways.get_train_schedule", {"train_no": train_no})
 
-    async def search_slots(date: str, block: str | None = None) -> dict[str, Any]:
-        """Find Yala safari slots on a date. block is like yala-b5, or empty."""
-        return await call("wildlife.search_slots", {"park": "yala", "date": date, "block": block})
+    async def get_train_booking(booking_id: str) -> dict[str, Any]:
+        """Check live status, coach, seat numbers, platform, and delay for a train booking."""
+        return await call("railways.get_booking", {"booking_id": booking_id})
+
+    async def list_parks() -> dict[str, Any]:
+        """List Sri Lankan national parks (Yala, Udawalawe, Wilpattu, Horton Plains) and fees."""
+        return await call("wildlife.list_parks", {})
+
+    async def get_park_status(park: str = "yala", date: str | None = None) -> dict[str, Any]:
+        """Live park blocks: open or closed and why (yala, udawalawe, wilpattu, or horton)."""
+        return await call("wildlife.get_park_status", {"park": park, "date": date})
+
+    async def search_slots(
+        date: str, park: str = "yala", block: str | None = None
+    ) -> dict[str, Any]:
+        """Find safari slots on a date for a park (yala, udawalawe, wilpattu, horton)."""
+        return await call("wildlife.search_slots", {"park": park, "date": date, "block": block})
+
+    async def get_permit(permit_no: str) -> dict[str, Any]:
+        """Inspect a safari permit's park, block status, date, session, and fee in LKR."""
+        return await call("wildlife.get_permit", {"permit_no": permit_no})
 
     def book_seats(run_id: str, people: int, summary: str) -> dict[str, Any]:
         """Prepare a train booking for the citizen to confirm. summary is one plain sentence
@@ -80,12 +121,51 @@ def _tools(nic: str, conversation: Conversation, trace: list[dict[str, str]]) ->
         travellers = [nic] + [f"{nic}-G{index}" for index in range(1, people)]
         return propose("railways.book_seats", {"run_id": run_id, "travellers": travellers}, summary)
 
+    def rebook_train(booking_id: str, new_run_id: str, summary: str) -> dict[str, Any]:
+        """Prepare moving an existing train booking onto another run for the citizen to confirm."""
+        return propose(
+            "railways.rebook_booking",
+            {"booking_id": booking_id, "new_run_id": new_run_id},
+            summary,
+        )
+
     def book_permit(slot_id: str, people: int, summary: str) -> dict[str, Any]:
-        """Prepare a Yala safari permit (one jeep) for the citizen to confirm. summary is one
-        plain sentence in the citizen's language with block, date, session and people."""
+        """Prepare a safari permit (one jeep) for the citizen to confirm. summary is one
+        plain sentence in the citizen's language with park, block, date, session and people."""
         return propose("wildlife.book_permit", {"slot_id": slot_id, "pax": people}, summary)
 
-    return [search_trains, get_park_status, search_slots, book_seats, book_permit]
+    def reschedule_permit(permit_no: str, new_slot_id: str, summary: str) -> dict[str, Any]:
+        """Prepare moving an existing safari permit to another open slot for confirmation."""
+        return propose(
+            "wildlife.reschedule_permit",
+            {"permit_no": permit_no, "new_slot_id": new_slot_id},
+            summary,
+        )
+
+    def cancel_booking(service: str, ref: str, summary: str) -> dict[str, Any]:
+        """Prepare cancelling a booking for the citizen to confirm.
+        For railways, ref is booking_id; for wildlife, ref is permit_no."""
+        if service == "railways":
+            return propose("railways.cancel_booking", {"booking_id": ref}, summary)
+        return propose("wildlife.cancel_permit", {"permit_no": ref}, summary)
+
+    return [
+        get_my_profile,
+        acknowledge_alert,
+        list_my_bookings,
+        search_trains,
+        get_train_schedule,
+        get_train_booking,
+        list_parks,
+        get_park_status,
+        search_slots,
+        get_permit,
+        book_seats,
+        rebook_train,
+        book_permit,
+        reschedule_permit,
+        cancel_booking,
+    ]
 
 
 async def _expire(now: float) -> None:

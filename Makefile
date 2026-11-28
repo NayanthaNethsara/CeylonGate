@@ -6,10 +6,10 @@ sync:
 	pnpm --dir apps/cinnamon-concierge install
 
 infra-up:
-	docker compose up -d postgres-gov postgres-b2b redis
+	docker compose up -d postgres-gov redis
 
 infra-down:
-	docker compose stop postgres-gov postgres-b2b redis
+	docker compose stop postgres-gov redis
 
 seed:
 	uv run python -m scripts.seed --reset

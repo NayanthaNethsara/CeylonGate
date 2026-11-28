@@ -6,7 +6,6 @@ dependencies = [
     "cg-common",
     "fastapi>=0.115.0",
     "fastmcp>=2.0.0",
-    "google-adk>=1.0.0",
     "google-genai>=1.0.0",
     "httpx>=0.28.0",
     "pyjwt[crypto]>=2.10.0",

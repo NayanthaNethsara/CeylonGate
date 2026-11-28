@@ -89,6 +89,7 @@ async def reset_and_seed(session: AsyncSession) -> None:
     now = datetime.now(UTC)
     settings = get_settings()
     local_auth = settings.auth_provider == "local"
+    hotel_base = settings.hotel_agent_url.rstrip("/")
     for partner_id, name, status, scopes, client_id in PARTNERS:
         resolved_client_id = client_id
         if not local_auth and partner_id == "ptr_cinnamon":
@@ -102,14 +103,12 @@ async def reset_and_seed(session: AsyncSession) -> None:
                 scopes=scopes if status == "active" else [],
                 rate_limit_per_min=60,
                 agent_card_url=(
-                    "http://localhost:8100/.well-known/agent-card.json"
+                    f"{hotel_base}/.well-known/agent-card.json"
                     if partner_id == "ptr_cinnamon"
                     else None
                 ),
                 webhook_url=(
-                    "http://localhost:8100/webhooks/ceylongate"
-                    if partner_id == "ptr_cinnamon"
-                    else None
+                    f"{hotel_base}/webhooks/ceylongate" if partner_id == "ptr_cinnamon" else None
                 ),
                 webhook_events=["task.updated", "service.closure", "booking.changed"],
                 approved_by="seed" if status == "active" else None,
@@ -159,7 +158,7 @@ async def reset_and_seed(session: AsyncSession) -> None:
                 "Colombo hotel building travel packages for its own guests: rail, Yala safari "
                 "permits and ETA applications. Bookings are made for guests only, not resold."
             ),
-            agent_card_url="http://localhost:8100/.well-known/agent-card.json",
+            agent_card_url=f"{hotel_base}/.well-known/agent-card.json",
             partner_id="ptr_cinnamon",
         )
     )

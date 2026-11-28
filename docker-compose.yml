@@ -5,6 +5,7 @@ x-gov-env: &gov-env
   GATEWAY_URL: http://gateway:8000
   SOVEREIGN_AGENT_URL: http://sovereign-agent:8020
   GOV_PORTAL_API_URL: http://gov-portal-api:8030
+  HOTEL_AGENT_URL: http://hotel-agent:8100
 
 x-healthcheck: &healthcheck
   interval: 10s
@@ -31,25 +32,6 @@ services:
       retries: 5
     networks:
       - gov-net
-
-  postgres-b2b:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    ports:
-      - "5433:5432"
-    environment:
-      POSTGRES_USER: ${B2B_POSTGRES_USER:-cinnamon}
-      POSTGRES_PASSWORD: ${B2B_POSTGRES_PASSWORD:-cinnamon_dev}
-      POSTGRES_DB: ${B2B_POSTGRES_DB:-cinnamon_concierge}
-    volumes:
-      - postgres_b2b_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${B2B_POSTGRES_USER:-cinnamon} -d ${B2B_POSTGRES_DB:-cinnamon_concierge}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    networks:
-      - b2b-net
 
   redis:
     image: redis:7-alpine
@@ -216,4 +198,3 @@ networks:
 
 volumes:
   postgres_gov_data:
-  postgres_b2b_data:

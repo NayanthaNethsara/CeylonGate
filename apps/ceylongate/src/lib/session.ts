@@ -72,6 +72,10 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
   return allowed ? allowed(identity.tools) : false;
 }
 
+export function isConsentPath(path: string): boolean {
+  return path.startsWith("/consent/");
+}
+
 export function resolvePostLoginPath(
   identity: SessionIdentity,
   returnTo: string | null | undefined,

@@ -423,6 +423,11 @@ async def citizen_tool(tool: str, body: CitizenToolIn) -> dict[str, Any]:
     return await invoke_tool(tool, args, principal)
 
 
+@router.get("/citizens/{nic}")
+async def citizen_record(nic: str) -> dict[str, Any]:
+    return await sandbox_call("GET", f"/citizens/{nic.strip().upper()}")
+
+
 @router.get("/audit/verify", response_model=ChainReport)
 async def audit_verify(session: Session) -> ChainReport:
     return await verify_audit(session)

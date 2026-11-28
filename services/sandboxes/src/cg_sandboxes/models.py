@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime, time
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, String, Text, Time
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, String, Text, Time
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "sbx"
@@ -71,6 +71,8 @@ class Run(Base):
     booked_partner: Mapped[int] = mapped_column(Integer, default=0)
     booked_citizen: Mapped[int] = mapped_column(Integer, default=0)
     carriages: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(12), default="running")
+    cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class RailBooking(Base):
@@ -152,3 +154,9 @@ class Citizen(Base):
     name: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(20))
     preferred_language: Mapped[str] = mapped_column(String(4))
+
+
+class QuotaSetting(Base):
+    __tablename__ = "quota_settings"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[float] = mapped_column(Float)

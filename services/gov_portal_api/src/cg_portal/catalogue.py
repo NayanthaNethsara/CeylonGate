@@ -64,11 +64,19 @@ class PolicyKey:
 
 
 POLICIES: dict[str, PolicyKey] = {
-    "citizen_quota.ratio": PolicyKey(
-        "Seats and permits kept for citizens",
+    "citizen_quota.wildlife": PolicyKey(
+        "Yala permits kept for citizens",
         "gateway",
-        "citizen_quota.ratio",
-        "platform",
+        "citizen_quota.wildlife",
+        "wildlife",
+        "ratio",
+        0.3,
+    ),
+    "citizen_quota.railways": PolicyKey(
+        "Train seats kept for citizens",
+        "gateway",
+        "citizen_quota.railways",
+        "railways",
         "ratio",
         0.3,
     ),

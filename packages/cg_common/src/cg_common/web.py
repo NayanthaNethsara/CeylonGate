@@ -51,14 +51,6 @@ async def current_principal(
     return await verify_token(bearer_token(authorization))
 
 
-async def optional_principal(
-    authorization: Annotated[str | None, Header()] = None,
-) -> Principal | None:
-    if not authorization:
-        return None
-    return await verify_token(bearer_token(authorization))
-
-
 def require_internal(
     x_internal_token: Annotated[str | None, Header()] = None,
 ) -> None:
@@ -68,5 +60,4 @@ def require_internal(
 
 
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
-OptionalPrincipal = Annotated[Principal | None, Depends(optional_principal)]
 InternalOnly = Depends(require_internal)

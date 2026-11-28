@@ -165,6 +165,7 @@ class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "counter_offer"]
     officer_id: str
     note: str | None = None
+    travellers: list[str] | None = None
     start_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
 
 
@@ -174,7 +175,9 @@ async def decide(case_id: str, body: DecisionIn, session: Session) -> CaseDetail
     if case.skill == "eta_application":
         if body.decision == "counter_offer":
             raise CGError("VALIDATION_ERROR", "ETA cases are approved or rejected")
-        case = await officer_decide(session, case, body.decision, body.officer_id, body.note)
+        case = await officer_decide(
+            session, case, body.decision, body.officer_id, body.note, body.travellers
+        )
     else:
         if body.decision == "counter_offer" and not body.start_time:
             raise CGError("VALIDATION_ERROR", "A counter-offer needs a start time")

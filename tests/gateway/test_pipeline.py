@@ -212,13 +212,19 @@ async def test_partner_keys_subset_revoke_and_sandbox_billing(gateway: Gateway) 
     assert created.status_code == 201, created.text
     key = created.json()
     token = await gateway.partner_token(key["credential"]["client_id"], key["client_secret"])
-    search = await gateway.tool("railways.search_trains", token, {"origin": "Kandy"})
+    production = await gateway.tool("railways.search_trains", token, {"origin": "Kandy"})
+    assert production["error"] == "WRONG_ENVIRONMENT"
+    search = await gateway.tool(
+        "railways.search_trains", token, {"origin": "Kandy"}, environment="sandbox"
+    )
     assert search["fee_lkr"] == 0
-    assert (await gateway.tool("wildlife.get_park_status", token, {}))["error"] == "SCOPE_MISSING"
+    paused = await gateway.tool("wildlife.get_park_status", token, {}, environment="sandbox")
+    assert paused["error"] == "SCOPE_MISSING"
     await gateway.client.post(
         f"/partner/credentials/{key['credential']['id']}/revoke", headers=headers
     )
-    assert (await gateway.tool("railways.search_trains", token, {}))["error"] == "KEY_REVOKED"
+    revoked = await gateway.tool("railways.search_trains", token, {}, environment="sandbox")
+    assert revoked["error"] == "KEY_REVOKED"
 
 
 async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:

@@ -156,7 +156,7 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             assert chat.status_code == 200, chat.text
             trip = chat.json()
             wildlife_item = next(item for item in trip["plan"] if item["source"] == "wildlife")
-            assert "yala-b5" in wildlife_item["title"]
+            assert wildlife_item["title"].endswith("Block 5")
             assert wildlife_item["adapted_note"] and "Block 1" in wildlife_item["adapted_note"]
             consent_req_id = trip["consent"]["request_id"]
 

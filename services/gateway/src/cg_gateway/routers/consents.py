@@ -110,6 +110,7 @@ async def create_request(
     request = ConsentRequest(
         id=new_id("cnr"),
         partner_id=partner.id,
+        user_ref=principal.user_ref if principal.kind == "obo" else None,
         purpose=body.purpose,
         items=[item.model_dump(exclude_none=True) for item in body.items],
         travellers_enc={"sealed": seal(tokens)},
@@ -174,9 +175,11 @@ async def read_request(
     )
 
 
-def _require_guest(principal: Any) -> str:
+def _require_guest(principal: Any, request: ConsentRequest) -> str:
     if principal.kind != "user" or not principal.user_ref:
         raise CGError("FORBIDDEN", "The guest must sign in to answer this request")
+    if request.user_ref not in (None, principal.user_ref):
+        raise CGError("FORBIDDEN", "This request was made for another guest")
     return principal.user_ref
 
 
@@ -184,8 +187,8 @@ def _require_guest(principal: Any) -> str:
 async def approve_request(
     request_id: str, principal: CurrentPrincipal, session: Session
 ) -> ConsentRequestView:
-    guest = _require_guest(principal)
     request = await _load(session, request_id)
+    guest = _require_guest(principal, request)
     if request.status != "pending":
         raise CGError("CONFLICT", f"This request is already {request.status}")
     lifetime = int(await policy_value(session, "consent.lifetime_minutes"))
@@ -230,8 +233,8 @@ async def approve_request(
 async def deny_request(
     request_id: str, principal: CurrentPrincipal, session: Session
 ) -> ConsentRequestView:
-    guest = _require_guest(principal)
     request = await _load(session, request_id)
+    guest = _require_guest(principal, request)
     if request.status != "pending":
         raise CGError("CONFLICT", f"This request is already {request.status}")
     request.status = "denied"

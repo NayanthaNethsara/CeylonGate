@@ -7,7 +7,7 @@ from cg_common.errors import CGError
 from cg_common.ids import new_id
 from cg_common.structured import generate_structured
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
@@ -19,16 +19,23 @@ router = APIRouter(prefix="/command-box", tags=["command box"])
 PROMPT = (Path(__file__).parent.parent / "prompts" / "command_box.md").read_text()
 Publish = Annotated[Grant, Depends(requires("publish_field_update"))]
 NOT_UNDERSTOOD = "I could not understand this. Please rephrase."
+SERVICES = ("wildlife", "railways")
 
 
 class ParsedChange(BaseModel):
-    service: Literal["wildlife"]
-    action: Literal["close_block", "open_block", "no_change"]
-    target: str = Field(pattern=r"^yala-b[1-5]$")
+    service: Literal["wildlife", "railways"]
+    action: Literal["close_block", "open_block", "cancel_run", "restore_run", "no_change"]
+    target: str = Field(pattern=r"^(yala-b[1-5]|\d{4})$")
     from_date: date | None = None
     to_date: date | None = None
     reason: str | None = None
     interpretation: str
+
+    @model_validator(mode="after")
+    def target_fits_service(self) -> "ParsedChange":
+        if (self.service == "railways") != self.target.isdigit():
+            raise ValueError("Railway changes name a train number; park changes name a block")
+        return self
 
 
 class ParsedChanges(BaseModel):
@@ -36,25 +43,69 @@ class ParsedChanges(BaseModel):
 
 
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+DAYS = r"(\d+|" + "|".join(NUMBER_WORDS) + r")\s+days?"
+
+
+def _days(clause: str) -> int:
+    match = re.search(DAYS, clause)
+    if not match:
+        return 1
+    raw = match.group(1)
+    return int(raw) if raw.isdigit() else NUMBER_WORDS[raw]
+
+
+def _reason(clause: str) -> str | None:
+    match = re.search(r"(?:due to|because of)\s+([a-z ]+)", clause)
+    return match.group(1).strip().capitalize() if match else None
+
+
+def _train_change(clause: str, today: date) -> ParsedChange | None:
+    train = re.search(r"\btrain\s*(?:no\.?\s*)?(\d{4})\b", clause)
+    if not train:
+        return None
+    target = train.group(1)
+    reason = _reason(clause)
+    if re.search(r"\b(cancel|cancelled|suspend|suspended)\b", clause):
+        end = today + timedelta(days=_days(clause) - 1)
+        return ParsedChange(
+            service="railways",
+            action="cancel_run",
+            target=target,
+            from_date=today,
+            to_date=end,
+            reason=reason,
+            interpretation=(
+                f"Train {target} will not run from {today:%a %d %b} to {end:%a %d %b}"
+                + (f" because of {reason.lower()}." if reason else ".")
+            ),
+        )
+    if re.search(r"\b(restore|resume|resumes|running again|runs again)\b", clause):
+        end = today + timedelta(days=_days(clause) - 1)
+        return ParsedChange(
+            service="railways",
+            action="restore_run",
+            target=target,
+            from_date=today,
+            to_date=end,
+            interpretation=f"Train {target} will run again from {today:%a %d %b}.",
+        )
+    return None
 
 
 def rule_parse(text: str, today: date) -> list[ParsedChange]:
     changes: list[ParsedChange] = []
     for clause in re.split(r"[;.]| and ", text.lower()):
+        if train_change := _train_change(clause, today):
+            changes.append(train_change)
+            continue
         block = re.search(r"block\s*(\d)", clause)
         if not block or not 1 <= int(block.group(1)) <= 5:
             continue
         target = f"yala-b{block.group(1)}"
         name = f"Block {block.group(1)}"
-        reason_match = re.search(r"(?:due to|because of)\s+([a-z ]+)", clause)
-        reason = reason_match.group(1).strip().capitalize() if reason_match else None
+        reason = _reason(clause)
         if re.search(r"\b(close|closed|shut)\b", clause):
-            days_match = re.search(r"(\d+|" + "|".join(NUMBER_WORDS) + r")\s+days?", clause)
-            days = 1
-            if days_match:
-                raw = days_match.group(1)
-                days = int(raw) if raw.isdigit() else NUMBER_WORDS[raw]
-            end = today + timedelta(days=days - 1)
+            end = today + timedelta(days=_days(clause) - 1)
             changes.append(
                 ParsedChange(
                     service="wildlife",
@@ -118,14 +169,15 @@ class StateChangeOut(BaseModel):
 async def _effects(changes: list[ParsedChange]) -> list[Effect]:
     effects = []
     for change in changes:
-        if change.action == "close_block" and change.from_date and change.to_date:
+        if change.action in ("close_block", "cancel_run") and change.from_date:
             affected = await gateway(
                 "GET",
                 "/internal/state-changes/effect",
                 params={
-                    "block": change.target,
+                    "service": change.service,
+                    "target": change.target,
                     "date_from": change.from_date.isoformat(),
-                    "date_to": change.to_date.isoformat(),
+                    "date_to": (change.to_date or change.from_date).isoformat(),
                 },
             )
             effects.append(
@@ -157,8 +209,8 @@ async def _out(record: StateChange) -> StateChangeOut:
 
 @router.post("/interpret", response_model=StateChangeOut)
 async def interpret(body: InterpretIn, grant: Publish, session: Session) -> StateChangeOut:
-    if grant.staff.department_id != "wildlife":
-        raise CGError("FORBIDDEN", "Park updates are published by wildlife staff")
+    if grant.staff.department_id not in SERVICES:
+        raise CGError("FORBIDDEN", "Field updates are published by wildlife or railway staff")
     today = date.today()
     parsed = await generate_structured(
         "OFFICER",
@@ -171,6 +223,7 @@ async def interpret(body: InterpretIn, grant: Publish, session: Session) -> Stat
     if parsed is None:
         source = "rules"
         changes = rule_parse(body.text, today)
+    changes = [change for change in changes if change.service == grant.staff.department_id]
     record = StateChange(
         id=new_id("chg"),
         officer_id=grant.staff.id,
@@ -205,6 +258,8 @@ async def confirm(
     changes = body.changes or [ParsedChange.model_validate(item) for item in record.parsed]
     if not changes:
         raise CGError("VALIDATION_ERROR", NOT_UNDERSTOOD)
+    if any(change.service != grant.staff.department_id for change in changes):
+        raise CGError("FORBIDDEN", "You can only publish changes for your own department")
     published: list[dict[str, Any]] = []
     for change in changes:
         if change.action == "no_change":

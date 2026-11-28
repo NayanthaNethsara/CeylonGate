@@ -52,14 +52,23 @@ class Gateway:
     async def internal(self, method: str, path: str, **kwargs):
         return await self.client.request(method, path, headers=INTERNAL_HEADERS, **kwargs)
 
-    async def tool(self, name: str, token: str | None, args: dict, consent: str | None = None):
+    async def tool(
+        self,
+        name: str,
+        token: str | None,
+        args: dict,
+        consent: str | None = None,
+        environment: str = "production",
+    ):
         from cg_common.auth import verify_token
         from cg_common.errors import CGError
         from cg_gateway.invoke import invoke_tool
 
         principal = await verify_token(token) if token else None
         try:
-            return await invoke_tool(name, args, principal, consent_id=consent)
+            return await invoke_tool(
+                name, args, principal, consent_id=consent, environment=environment
+            )
         except CGError as error:
             return {"error": error.code}
 

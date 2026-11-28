@@ -87,6 +87,7 @@ class CallContext:
     traveller_ids: list[str] = field(default_factory=list)
     traveller_refs: list[str] = field(default_factory=list)
     billable: bool = True
+    environment: str = "production"
 
     @property
     def channel(self) -> str:

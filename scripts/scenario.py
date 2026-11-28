@@ -1,4 +1,5 @@
 import json
+import math
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -6,24 +7,12 @@ from datetime import date, timedelta
 from typing import Any
 
 from cg_common.auth import issue_local_token
-from cg_common.signing import verify_claims
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from httpx import AsyncClient
 
 CINNAMON = ("cl_cinnamon_concierge_01", "cinnamon-dev-secret")
-HILL = ("cl_hillcountry_agent", "hillcountry-dev-secret")
 CITIZEN_NIC = "903450342V"
-FAMILY = [
-    {"document_no": "C01X338815", "name": "Anna Müller"},
-    {"document_no": "C01X561203", "name": "Jonas Müller"},
-    {"document_no": "C01X449271", "name": "Lena Müller"},
-]
-ACCOMMODATION = {
-    "property_name": "Cinnamon Life Colombo",
-    "booking_ref": "CL-20419",
-    "guest_count": 3,
-}
 
 
 @dataclass
@@ -31,6 +20,7 @@ class Clients:
     gateway: AsyncClient
     portal: AsyncClient
     sovereign: AsyncClient
+    hotel: AsyncClient
     internal_token: str
     mcp_url: str
     mcp_client_factory: Any = None
@@ -114,6 +104,29 @@ class Scenario:
         response.raise_for_status()
         return response.json()
 
+    async def runs(self, day: date) -> list[dict[str, Any]]:
+        response = await self.clients.gateway.get(
+            "/internal/railways/runs", headers=self.internal, params={"date": day.isoformat()}
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def run(self, day: date, run_id: str) -> dict[str, Any]:
+        return next(row for row in await self.runs(day) if row["run_id"] == run_id)
+
+    async def slot(self, slot_id: str) -> dict[str, Any]:
+        block = slot_id.rsplit("-", 4)[0]
+        response = await self.clients.gateway.get(
+            "/internal/wildlife/slots", headers=self.internal, params={"block": block}
+        )
+        response.raise_for_status()
+        return next(row for row in response.json() if row["slot_id"] == slot_id)
+
+    async def revenue(self) -> dict[str, int]:
+        response = await self.clients.gateway.get("/internal/metrics", headers=self.internal)
+        response.raise_for_status()
+        return response.json()["revenue_by_service"]
+
     def record(self, number: int, title: str, detail: str) -> None:
         self.results.append(StepResult(number, title, detail))
 
@@ -181,171 +194,119 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
     block_one = next(block for block in blocks if block["block_id"] == "yala-b1")
     assert block_one["status"] == "closed"
     assert block_one["closed_to"] == (s.today + timedelta(days=2)).isoformat()
-    s.record(2, "Warden closes Block 1", f"closed until {block_one['closed_to']}")
+    events = (
+        await s.clients.gateway.get(
+            "/internal/events", headers=s.internal, params={"type": "state.changed"}
+        )
+    ).json()
+    assert any(event["data"]["target"] == "yala-b1" for event in events), events
+    s.record(2, "Warden closes Block 1", f"closed until {block_one['closed_to']}, event sent")
 
 
 async def step_3_partner_plans(s: Scenario) -> None:
-    agent = await s.partner_token(*CINNAMON)
-    safari_day = s.today + timedelta(days=2)
-    status = await s.mcp(
-        "wildlife.get_park_status", {"park": "yala", "date": safari_day.isoformat()}, agent
-    )
-    closed = {block["block_id"] for block in status["blocks"] if block["status"] == "closed"}
-    slots = await s.mcp("wildlife.search_slots", {"date": safari_day.isoformat(), "pax": 3}, agent)
-    choice = next(
-        slot
-        for slot in slots["slots"]
-        if slot["session"] == "morning"
-        and slot["block_id"] not in closed
-        and slot["available_for_you"] > 0
-        and slot["block_id"] == "yala-b5"
-    )
-    train_day = s.today + timedelta(days=1)
-    trains = await s.mcp(
-        "railways.search_trains",
-        {
-            "origin": "Kandy",
-            "destination": "Ella",
-            "date": train_day.isoformat(),
-            "pax": 3,
-            "travel_class": "first",
+    login = await s.clients.hotel.post("/api/concierge/demo-login", json={})
+    login.raise_for_status()
+    guest = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    arrival = s.today + timedelta(days=1)
+    chat = await s.clients.hotel.post(
+        "/api/concierge/chat",
+        headers=guest,
+        json={
+            "message": (
+                f"Plan a 5-day trip for 3 people from {arrival.day} {arrival:%B}: the Kandy to "
+                "Ella train in first class and a morning Yala safari in Block 1, with ETAs."
+            )
         },
-        agent,
     )
-    run = next(run for run in trains["runs"] if run["train_no"] == "1005")
-    assert "yala-b1" in closed and choice["block_id"] == "yala-b5"
-    s.state.update(agent=agent, slot=choice["slot_id"], run=run["run_id"], train_day=train_day)
-    s.record(3, "Partner agent plans the package", f"avoids Block 1, picks {choice['slot_id']}")
+    assert chat.status_code == 200, chat.text
+    trip = chat.json()
+    plan = {item["source"]: item for item in trip["plan"]}
+    assert plan["wildlife"]["title"].endswith("Block 5"), plan
+    assert "Block 1 is closed" in (plan["wildlife"]["adapted_note"] or ""), plan
+    reads = [step["name"] for step in trip["tool_trace"]]
+    assert reads.index("wildlife.get_park_status") < reads.index("wildlife.search_slots")
+    assert "railways.search_trains" in reads
+    train_no = plan["railways"]["title"].split()[1]
+    safari_day = arrival + timedelta(days=1)
+    s.state.update(
+        agent=await s.partner_token(*CINNAMON),
+        guest=guest,
+        trip=trip["session_id"],
+        consent_request=trip["consent"]["request_id"],
+        train_day=arrival,
+        run=f"{train_no}-{arrival.isoformat()}-first",
+        slot=f"yala-b5-{safari_day.isoformat()}-morning",
+    )
+    s.record(
+        3, "Partner agent plans the package", f"read live state, avoids Block 1, train {train_no}"
+    )
 
 
 async def step_4_consent(s: Scenario) -> None:
-    guest = issue_local_token("anna.mueller", email="anna@example.de", name="Anna Müller")
-    items = [
-        {
-            "action": "railways.book_seats",
-            "label": "Book 3 train seats",
-            "detail": f"Kandy to Ella, {s.state['train_day']:%a %d %b}, 08:45, first class",
-            "pax": 3,
-            "run_id": s.state["run"],
-        },
-        {
-            "action": "wildlife.book_permit",
-            "label": "Book a Yala safari permit",
-            "detail": "Block 5, morning, 3 people",
-            "pax": 3,
-            "slot_id": s.state["slot"],
-        },
-        {
-            "action": "immigration.eta_application",
-            "label": "Apply for travel authorisation (ETA)",
-            "detail": "Anna, Jonas and Lena Müller",
-            "pax": 3,
-        },
-    ]
-    created = await s.clients.gateway.post(
-        "/consents/requests",
-        headers={"Authorization": f"Bearer {s.state['agent']}"},
-        json={"purpose": "5-day Sri Lanka trip", "items": items, "travellers": FAMILY},
-    )
-    created.raise_for_status()
-    request = created.json()
+    request_id = s.state["consent_request"]
+    view = (
+        await s.clients.gateway.get(f"/consents/requests/{request_id}", headers=s.state["guest"])
+    ).json()
+    assert len(view["items"]) == 3 and view["status"] == "pending", view
     approved = await s.clients.gateway.post(
-        f"/consents/requests/{request['consent_request_id']}/approve",
-        headers={"Authorization": f"Bearer {guest}"},
+        f"/consents/requests/{request_id}/approve", headers=s.state["guest"]
     )
     approved.raise_for_status()
     consent_id = approved.json()["consent_id"]
     log = (await s.clients.gateway.get("/internal/consents", headers=s.internal)).json()
     consent = next(row for row in log if row["id"] == consent_id)
     assert consent["status"] == "in_use" and len(consent["items"]) == 3
-    s.state.update(
-        guest=guest,
-        consent=consent_id,
-        tokens=[item["token"] for item in request["traveller_tokens"]],
-        obo=await s.obo_token(guest, s.state["agent"]),
-    )
-    s.record(4, "Consent requested and approved", f"{consent_id} with 3 items, 30 min")
+    s.state["consent"] = consent_id
+    s.record(4, "Consent requested and approved", f"{consent_id} with 3 items")
 
 
 async def step_5_bookings(s: Scenario) -> None:
-    before = (
-        await s.clients.gateway.get(
-            "/internal/railways/runs",
-            headers=s.internal,
-            params={"date": s.state["train_day"].isoformat()},
-        )
-    ).json()
-    run_before = next(run for run in before if run["run_id"] == s.state["run"])
-    seats = await s.mcp(
-        "railways.book_seats",
-        {
-            "run_id": s.state["run"],
-            "travellers": s.state["tokens"],
-            "idempotency_key": "trip-train-1",
-        },
-        s.state["obo"],
-        s.state["consent"],
+    run_before = await s.run(s.state["train_day"], s.state["run"])
+    revenue_before = await s.revenue()
+    executed = await s.clients.hotel.post(
+        f"/api/concierge/sessions/{s.state['trip']}/execute", headers=s.state["guest"]
     )
-    permit = await s.mcp(
-        "wildlife.book_permit",
-        {
-            "slot_id": s.state["slot"],
-            "pax": 3,
-            "travellers": s.state["tokens"],
-            "idempotency_key": "trip-safari-1",
-        },
-        s.state["obo"],
-        s.state["consent"],
-    )
-    assert seats["seats"] == 3 and seats["fee_lkr"] == 50, seats
-    assert permit["permit_no"].startswith("YL-B5-") and permit["fee_lkr"] == 50, permit
-    after = (
-        await s.clients.gateway.get(
-            "/internal/railways/runs",
-            headers=s.internal,
-            params={"date": s.state["train_day"].isoformat()},
-        )
-    ).json()
-    run_after = next(run for run in after if run["run_id"] == s.state["run"])
+    assert executed.status_code == 200, executed.text
+    done = executed.json()
+    bookings = {booking["source"]: booking for booking in done["bookings"]}
+    assert set(bookings) == {"hotel", "railways", "wildlife"}, bookings
+    assert bookings["wildlife"]["reference"].startswith("YL-B5-")
+    run_after = await s.run(s.state["train_day"], s.state["run"])
+    assert run_after["booked_partner"] == run_before["booked_partner"] + 3
     assert run_after["booked_citizen"] == run_before["booked_citizen"]
-    s.record(5, "Train and permit booked", f"{seats['pnr']} and {permit['permit_no']}, LKR 100")
+    revenue = await s.revenue()
+    assert revenue.get("railways", 0) - revenue_before.get("railways", 0) == 50
+    assert revenue.get("wildlife", 0) - revenue_before.get("wildlife", 0) == 50
+    s.state.update(executed=done, task_id=done["tasks"][0]["task_id"])
+    s.record(
+        5,
+        "Train and permit booked",
+        f"{bookings['railways']['reference']} and {bookings['wildlife']['reference']}, LKR 100",
+    )
 
 
 async def step_6_and_7_eta(s: Scenario) -> None:
-    arrival = s.today + timedelta(days=1)
-    submitted = await s.a2a(
-        _send(
-            {
-                "skill": "eta_application",
-                "travellers": s.state["tokens"],
-                "arrival_date": arrival.isoformat(),
-                "departure_date": (arrival + timedelta(days=7)).isoformat(),
-                "purpose": "tourism",
-            }
-        ),
-        s.state["obo"],
-        s.state["consent"],
-    )
-    task = submitted["result"]["task"]
-    assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", submitted
-    answer = {
-        **ACCOMMODATION,
-        "check_in": arrival.isoformat(),
-        "check_out": (arrival + timedelta(days=2)).isoformat(),
-    }
-    answered = await s.a2a(_send(answer, task), s.state["obo"])
-    working = answered["result"]["task"]
-    assert working["status"]["state"] == "TASK_STATE_WORKING"
+    task_id = s.state["task_id"]
+    assert s.state["executed"]["tasks"][0]["state"] == "working"
     waiting = (
         await s.clients.sovereign.get(
             "/internal/cases", headers=s.internal, params={"state": "awaiting_officer"}
         )
     ).json()
-    case = next(row for row in waiting if row["a2a_task_id"] == task["id"])
+    case = next(row for row in waiting if row["a2a_task_id"] == task_id)
     assert case["travellers"] == 3 and case["flagged"] == 1
-    s.state.update(task=task, case=case["id"])
+    officer = await s.staff("r.jayasinghe@immigration.gov.lk")
+    detail = (await s.clients.portal.get(f"/workbench/cases/{case['id']}", headers=officer)).json()
+    states = [event["to_state"] for event in detail["timeline"]]
+    asked = states.index("input_required")
+    assert "working" in states[asked + 1 :], states
+    answered_by_partner = any(
+        step["name"] == "proof_of_accommodation" for step in s.state["executed"]["tool_trace"]
+    )
+    assert answered_by_partner
+    s.state["case"] = case["id"]
     s.record(6, "ETA submitted", "2 travellers auto-approved, 1 with an officer (R2)")
-    s.record(7, "Proof of accommodation", "input-required answered by the partner agent")
+    s.record(7, "Proof of accommodation", "hotel agent answered input-required, no guest input")
 
 
 async def step_8_officer(s: Scenario) -> None:
@@ -362,42 +323,29 @@ async def step_8_officer(s: Scenario) -> None:
     ).json()
     assert decided["summary"]["state"] == "completed"
     assert decided["override"] == (detail["brief"]["recommendation"] != "approve")
-    final = await s.a2a(
-        {
-            "jsonrpc": "2.0",
-            "id": "get",
-            "method": "GetTask",
-            "params": {"id": s.state["task"]["id"]},
-        },
-        s.state["obo"],
-    )
-    outcome = final["result"]["artifacts"][-1]["parts"][0]["data"]
-    claims = [verify_claims(item["outcome_jws"]) for item in outcome["travellers"]]
-    assert all(claim["status"] == "approved" for claim in claims)
-    metrics = (await s.clients.gateway.get("/internal/metrics", headers=s.internal)).json()
-    assert metrics["revenue_by_service"].get("immigration") == 50
+    status = (
+        await s.clients.hotel.get(
+            f"/api/concierge/sessions/{s.state['trip']}/status", headers=s.state["guest"]
+        )
+    ).json()
+    travellers = status["tasks"][0]["travellers"]
+    assert len(travellers) == 3
+    assert all(item["status"] == "approved" and item["verified"] for item in travellers)
+    assert (await s.revenue()).get("immigration") == 50
     s.record(
-        8, "Officer approves", f"signed outcomes verify, override={decided['override']}, LKR 50"
+        8, "Officer approves", f"hotel verified 3 signed outcomes, override={decided['override']}"
     )
 
 
 async def step_9_citizen(s: Scenario) -> None:
     run_id = s.state["run"].replace("-first", "-second")
+    run_before = await s.run(s.state["train_day"], run_id)
+    slot_before = await s.slot(s.state["slot"])
+    group = [CITIZEN_NIC, f"{CITIZEN_NIC}-G1", f"{CITIZEN_NIC}-G2", f"{CITIZEN_NIC}-G3"]
     train = await s.clients.gateway.post(
         "/internal/citizen/tools/railways.book_seats",
         headers=s.internal,
-        json={
-            "nic": CITIZEN_NIC,
-            "args": {
-                "run_id": run_id,
-                "travellers": [
-                    CITIZEN_NIC,
-                    f"{CITIZEN_NIC}-G1",
-                    f"{CITIZEN_NIC}-G2",
-                    f"{CITIZEN_NIC}-G3",
-                ],
-            },
-        },
+        json={"nic": CITIZEN_NIC, "args": {"run_id": run_id, "travellers": group}},
     )
     closed_slot = s.state["slot"].replace("yala-b5", "yala-b1")
     refused = await s.clients.gateway.post(
@@ -413,7 +361,13 @@ async def step_9_citizen(s: Scenario) -> None:
     assert train.json()["fee_lkr"] == 0, train.text
     assert refused.json()["error"]["code"] == "BLOCK_CLOSED"
     assert permit.json()["fee_lkr"] == 0 and permit.json()["permit_no"].startswith("YL-B5-")
-    s.record(9, "Citizen books the same train and park", "citizen quota, Block 5, LKR 0")
+    run_after = await s.run(s.state["train_day"], run_id)
+    slot_after = await s.slot(s.state["slot"])
+    for before, after, units in ((run_before, run_after, 4), (slot_before, slot_after, 1)):
+        assert after["booked_citizen"] == before["booked_citizen"] + units
+        assert after["booked_partner"] == before["booked_partner"]
+        assert after["booked_citizen"] <= after["citizen_quota"]
+    s.record(9, "Citizen books the same train and park", "citizen quota used, Block 5, LKR 0")
 
 
 async def step_10_capacity(s: Scenario) -> None:
@@ -567,35 +521,55 @@ async def step_14_group_permit(s: Scenario) -> None:
     s.record(14, "Group permit request", "warden counter-offers 06:30, partner accepts, LKR 200")
 
 
-async def step_15_policy(s: Scenario) -> None:
-    dept_admin = await s.staff("m.fernando@wildlife.gov.lk")
+async def _propose_quota(s: Scenario, staff: dict[str, str], value: float, day: date) -> dict:
     proposed = await s.clients.portal.post(
         "/admin/policies/changes",
-        headers=dept_admin,
+        headers=staff,
         json={
-            "key": "fee.wildlife.group_permit_request",
-            "new_value": 250,
-            "effective_from": (s.today + timedelta(days=30)).isoformat(),
-            "reason": "Cover warden time for large groups",
+            "key": "citizen_quota.wildlife",
+            "new_value": value,
+            "effective_from": day.isoformat(),
+            "reason": "Citizen requests refused on busy weekends",
         },
     )
     proposed.raise_for_status()
-    change = proposed.json()
+    return proposed.json()
+
+
+async def step_15_policy(s: Scenario) -> None:
+    dept_admin = await s.staff("m.fernando@wildlife.gov.lk")
+    admin = await s.staff("a.rajapaksha@ceylongate.gov.lk")
+    slot_id = f"yala-b2-{(s.today + timedelta(days=3)).isoformat()}-morning"
+    before = await s.slot(slot_id)
+
+    change = await _propose_quota(s, dept_admin, 0.35, s.today)
     own = await s.clients.portal.post(
         f"/admin/policies/changes/{change['id']}/approve", headers=dept_admin
     )
     assert own.status_code == 403
-    admin = await s.staff("a.rajapaksha@ceylongate.gov.lk")
     approved = (
         await s.clients.portal.post(
             f"/admin/policies/changes/{change['id']}/approve", headers=admin
         )
     ).json()
-    assert approved["status"] == "approved" and not approved["applied"]
+    assert approved["status"] == "approved" and approved["applied"], approved
+    after = await s.slot(slot_id)
+    assert after["citizen_quota"] == math.ceil(after["capacity"] * 0.35) > before["citizen_quota"]
+
+    later = await _propose_quota(s, dept_admin, 0.4, s.today + timedelta(days=30))
+    waiting = (
+        await s.clients.portal.post(f"/admin/policies/changes/{later['id']}/approve", headers=admin)
+    ).json()
+    assert waiting["status"] == "approved" and not waiting["applied"]
     gateway_values = (await s.clients.gateway.get("/internal/policies", headers=s.internal)).json()
-    assert gateway_values["fee.wildlife.group_permit_request"] == 200
-    s.state["policy_change"] = change["id"]
-    s.record(15, "Policy change", "proposer cannot approve; approved value waits for its date")
+    assert gateway_values["citizen_quota.wildlife"] == 0.35
+    assert (await s.slot(slot_id))["citizen_quota"] == after["citizen_quota"]
+    s.record(
+        15,
+        "Policy change",
+        f"Yala quota 35% applied ({after['citizen_quota']} of {after['capacity']}); "
+        "40% waits for its date",
+    )
 
 
 async def step_16_service_switch(s: Scenario) -> None:

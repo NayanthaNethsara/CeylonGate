@@ -5,7 +5,7 @@ from cg_common.errors import CGError
 
 from cg_gateway.db import get_database
 from cg_gateway.pipeline import ACTIONS, CallContext, run_pipeline
-from cg_gateway.tools import TOOL_EXECUTORS, resource_for
+from cg_gateway.tools import TOOL_EXECUTORS, resource_for, simulate
 
 
 async def invoke_tool(
@@ -16,6 +16,7 @@ async def invoke_tool(
     consent_id: str | None = None,
     idempotency_key: str | None = None,
     client_ip: str | None = None,
+    environment: str = "production",
 ) -> dict[str, Any]:
     action = ACTIONS.get(name)
     executor = TOOL_EXECUTORS.get(name)
@@ -29,6 +30,9 @@ async def invoke_tool(
         consent_id=consent_id,
         idempotency_key=idempotency_key or params.get("idempotency_key"),
         client_ip=client_ip,
+        environment=environment,
     )
     async with get_database().session() as session:
-        return await run_pipeline(session, ctx, executor)
+        writes = action.booking or name.endswith(("cancel_booking", "cancel_permit"))
+        sandboxed = environment == "sandbox" and writes
+        return await run_pipeline(session, ctx, simulate if sandboxed else executor)

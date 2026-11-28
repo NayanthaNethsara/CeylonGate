@@ -14,6 +14,7 @@ async def reset() -> None:
     from cg_sandboxes.db import get_database as sandbox_db
     from cg_sandboxes.models import Base as SandboxBase
     from cg_sandboxes.seed import reset_and_seed as seed_sandbox
+    from cg_sovereign.a2a_app import task_store
     from cg_sovereign.db import get_database as sovereign_db
     from cg_sovereign.models import Base as SovereignBase
 
@@ -28,6 +29,7 @@ async def reset() -> None:
         await database.dispose()
     database = sovereign_db()
     await database.create_all(SovereignBase)
+    await task_store().initialize()
     async with database.engine.begin() as connection:
         for table in reversed(SovereignBase.metadata.sorted_tables):
             await connection.execute(table.delete())

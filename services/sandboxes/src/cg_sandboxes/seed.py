@@ -1,10 +1,10 @@
 from datetime import date, time, timedelta
 
-from cg_common.config import get_settings
 from cg_common.quota import citizen_quota
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_sandboxes.common import QuotaPolicy
 from cg_sandboxes.models import (
     Base,
     Block,
@@ -104,7 +104,7 @@ def _slots_for(start: date, ratio: float) -> list[Slot]:
 
 async def reset_and_seed(session: AsyncSession, today: date | None = None) -> None:
     start = today or date.today()
-    ratio = get_settings().citizen_quota_ratio
+    policy = QuotaPolicy()
     for table in reversed(Base.metadata.sorted_tables):
         await session.execute(table.delete())
 
@@ -120,13 +120,13 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
         )
         for train_no, name, origin, destination, depart, arrive in TRAINS
     )
-    session.add_all(_runs_for(start, ratio))
+    session.add_all(_runs_for(start, policy.railways_ratio))
     session.add(Park(park_id="yala", name="Yala National Park"))
     session.add_all(
         Block(block_id=f"yala-b{number}", park_id="yala", name=f"Block {number}", status="open")
         for number in range(1, 6)
     )
-    session.add_all(_slots_for(start, ratio))
+    session.add_all(_slots_for(start, policy.wildlife_ratio))
     session.add_all(
         Traveller(passport_no=no, nationality=nat, full_name=name, dob=dob, passport_expiry=exp)
         for no, nat, name, dob, exp in TRAVELLERS

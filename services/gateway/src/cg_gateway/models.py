@@ -26,7 +26,7 @@ class Partner(Base):
     webhook_url: Mapped[str | None] = mapped_column(Text, default=None)
     webhook_events: Mapped[list[str]] = mapped_column(default=list)
     scopes: Mapped[list[str]] = mapped_column(default=list)
-    rate_limit_per_min: Mapped[int] = mapped_column(Integer, default=60)
+    rate_limit_per_min: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     approved_by: Mapped[str | None] = mapped_column(String(40), default=None)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

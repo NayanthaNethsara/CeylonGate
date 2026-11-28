@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_portal.access import CurrentCitizen
-from cg_portal.citizen_agent import citizen_turn
+from cg_portal.citizen_agent import cancel_booking, citizen_turn, confirm_booking
 from cg_portal.clients import gateway
 
 router = APIRouter(prefix="/citizen", tags=["citizen"])
@@ -29,16 +29,40 @@ class TurnIn(BaseModel):
     session_id: str | None = None
 
 
+class PendingOut(BaseModel):
+    id: str
+    tool: str
+    summary: str
+
+
 class TurnOut(BaseModel):
     reply: str
     session_id: str
     tool_trace: list[dict[str, str]]
+    pending: list[PendingOut]
 
 
 @router.post("/turn", response_model=TurnOut)
 async def turn(body: TurnIn, nic: CurrentCitizen) -> TurnOut:
-    reply, session_id, trace = await citizen_turn(nic, body.message, body.language, body.session_id)
-    return TurnOut(reply=reply, session_id=session_id, tool_trace=trace)
+    reply, session_id, trace, pending = await citizen_turn(
+        nic, body.message, body.language, body.session_id
+    )
+    return TurnOut(
+        reply=reply,
+        session_id=session_id,
+        tool_trace=trace,
+        pending=[PendingOut(id=item.id, tool=item.tool, summary=item.summary) for item in pending],
+    )
+
+
+@router.post("/sessions/{session_id}/pending/{booking_id}/confirm")
+async def confirm_pending(session_id: str, booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    return await confirm_booking(nic, session_id, booking_id)
+
+
+@router.post("/sessions/{session_id}/pending/{booking_id}/cancel", status_code=204)
+async def cancel_pending(session_id: str, booking_id: str, nic: CurrentCitizen) -> None:
+    cancel_booking(nic, session_id, booking_id)
 
 
 @router.get("/me")

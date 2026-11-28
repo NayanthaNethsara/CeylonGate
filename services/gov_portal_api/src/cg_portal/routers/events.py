@@ -1,10 +1,6 @@
-import json
-from collections.abc import AsyncIterator
-
 from cg_common.auth import verify_token
-from cg_common.cache import get_cache
-from cg_common.events import EVENTS_CHANNEL
-from fastapi import APIRouter, Request
+from cg_common.events import event_stream
+from fastapi import APIRouter, Header, Request
 from sse_starlette.sse import EventSourceResponse
 
 from cg_portal.access import staff_for
@@ -14,15 +10,10 @@ router = APIRouter(tags=["events"])
 
 
 @router.get("/events")
-async def staff_events(request: Request, access_token: str) -> EventSourceResponse:
+async def staff_events(
+    request: Request, access_token: str, last_event_id: str | None = Header(default=None)
+) -> EventSourceResponse:
     principal = await verify_token(access_token)
     async with get_database().session() as session:
         await staff_for(session, principal)
-
-    async def stream() -> AsyncIterator[dict[str, str]]:
-        async for event in get_cache().subscribe(EVENTS_CHANNEL):
-            if await request.is_disconnected():
-                break
-            yield {"event": event["type"], "data": json.dumps(event, default=str)}
-
-    return EventSourceResponse(stream(), ping=15)
+    return EventSourceResponse(event_stream(request, last_event_id, lambda _event: True), ping=15)

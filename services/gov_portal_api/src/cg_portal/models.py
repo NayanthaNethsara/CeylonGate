@@ -114,3 +114,12 @@ class PolicyChange(Base):
     applied: Mapped[bool] = mapped_column(Boolean, default=False)
     decided_by: Mapped[str | None] = mapped_column(String(40), default=None)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class TaskDone(Base):
+    __tablename__ = "tasks"
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    type: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(8), default="done")
+    done_by: Mapped[str] = mapped_column(String(40))
+    done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

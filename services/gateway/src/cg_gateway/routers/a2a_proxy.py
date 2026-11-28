@@ -144,7 +144,11 @@ async def _owned_route(session: AsyncSession, task_id: str, principal: Principal
 
 
 async def _new_task(
-    session: AsyncSession, principal: Principal | None, body: dict[str, Any], consent: str | None
+    session: AsyncSession,
+    principal: Principal | None,
+    body: dict[str, Any],
+    consent: str | None,
+    environment: str,
 ) -> dict[str, Any]:
     message = body["params"]["message"]
     data = _data_part(message)
@@ -167,6 +171,7 @@ async def _new_task(
         resource=str(data.get("skill")),
         params=params,
         consent_id=consent,
+        environment=environment,
     )
 
     async def execute(inner: AsyncSession, call: CallContext) -> dict[str, Any]:
@@ -264,7 +269,11 @@ async def a2a_sovereign(request: Request) -> dict[str, Any]:
                         raise CGError("UNAUTHENTICATED", "Bearer token required")
                     return await _follow_up(session, principal, body, task_id, "a2a.reply")
                 return await _new_task(
-                    session, principal, body, request.headers.get("x-cg-consent")
+                    session,
+                    principal,
+                    body,
+                    request.headers.get("x-cg-consent"),
+                    request.headers.get("x-cg-environment", "production"),
                 )
             if method == "GetTask":
                 if principal is None:

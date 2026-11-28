@@ -59,9 +59,12 @@ class ChatIn(BaseModel):
 async def chat(
     body: ChatIn,
     principal: CurrentPrincipal,
+    authorization: str | None = Header(default=None),
 ) -> TripStateOut:
     session = get_or_create_session(body.session_id, principal.subject)
-    return await plan_trip(session, body.message)
+    if session.user_id != principal.subject:
+        raise CGError("FORBIDDEN", "Not your trip session")
+    return await plan_trip(session, body.message, bearer_token(authorization))
 
 
 @api_router.post("/sessions/{session_id}/execute", response_model=TripStateOut)

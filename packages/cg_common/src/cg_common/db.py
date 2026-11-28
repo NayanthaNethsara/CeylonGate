@@ -1,7 +1,8 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -44,10 +45,6 @@ class Database:
                     await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
             await connection.run_sync(base.metadata.create_all)
 
-    async def drop_all(self, base: type[DeclarativeBase]) -> None:
-        async with self.engine.begin() as connection:
-            await connection.run_sync(base.metadata.drop_all)
-
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
         async with self.sessions() as session:
@@ -64,3 +61,11 @@ def service_database(schema: str) -> "Database":
     if url.startswith("sqlite") and url.endswith(".db"):
         url = f"{url[: -len('.db')]}.{schema}.db"
     return Database(url, [schema])
+
+
+def session_type(database: Callable[[], Database]) -> Any:
+    async def session_dependency() -> AsyncIterator[AsyncSession]:
+        async with database().session() as session:
+            yield session
+
+    return Annotated[AsyncSession, Depends(session_dependency)]

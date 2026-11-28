@@ -76,6 +76,13 @@ async def credential(session: AsyncSession, ctx: CallContext) -> None:
         raise CGError("KEY_REVOKED", "This agent key has been revoked")
     if _aware(key.expires_at) <= now:
         raise CGError("KEY_EXPIRED", "This agent key has expired")
+    if key.environment != ctx.environment:
+        raise CGError(
+            "WRONG_ENVIRONMENT",
+            f"This is a {key.environment} key; the call targets {ctx.environment}",
+        )
+    if ctx.environment == "sandbox" and ctx.action.billed_on_completion:
+        raise CGError("WRONG_ENVIRONMENT", "Delegated government tasks run in production only")
     if key.ip_allowlist and ctx.client_ip:
         address = ipaddress.ip_address(ctx.client_ip)
         if not any(address in ipaddress.ip_network(cidr) for cidr in key.ip_allowlist):
@@ -151,9 +158,10 @@ async def consent(session: AsyncSession, ctx: CallContext) -> None:
     pax = int(ctx.params.get("pax") or len(tokens) or 1)
     if pax > int(item.get("pax", pax)) or len(tokens) > int(item.get("pax", len(tokens))):
         raise CGError("CONSENT_EXCEEDED", "More people than the guest agreed to")
-    amount = ctx.params.get("amount_lkr")
-    if amount is not None and "max_amount_lkr" in item and amount > item["max_amount_lkr"]:
-        raise CGError("CONSENT_EXCEEDED", "Amount is above what the guest agreed to")
+    if "max_amount_lkr" in item:
+        fee = int(await policy_value(session, f"fee.{ctx.action.name}"))
+        if fee > int(item["max_amount_lkr"]):
+            raise CGError("CONSENT_EXCEEDED", "The fee is above what the guest agreed to")
     ctx.consent_item = index
     ctx.traveller_ids = [travellers[token]["id"] for token in tokens]
     ctx.traveller_refs = [user_ref(value) for value in ctx.traveller_ids]
@@ -219,6 +227,8 @@ async def quota(_session: AsyncSession, ctx: CallContext) -> None:
         return
     if ctx.action.name == "railways.book_seats":
         record = await sandbox_call("GET", f"/railways/runs/{ctx.params['run_id']}")
+        if record["status"] == "cancelled":
+            raise CGError("RUN_CANCELLED", f"Train {record['train_no']} is cancelled on this date")
         units = len(ctx.traveller_ids)
     else:
         slots = await sandbox_call(

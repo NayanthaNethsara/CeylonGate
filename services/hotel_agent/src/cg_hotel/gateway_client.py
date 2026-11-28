@@ -195,9 +195,9 @@ async def call_mcp(
 
 
 async def create_consent_request(
-    purpose: str, items: list[dict[str, Any]], travellers: list[dict[str, str]]
+    purpose: str, items: list[dict[str, Any]], travellers: list[dict[str, str]], obo: str
 ) -> dict[str, Any]:
-    token = await agent_token()
+    token = obo
     async with _client() as client:
         response = await client.post(
             "/consents/requests",

@@ -311,23 +311,37 @@ async def officer_decide(
     decision: Literal["approve", "reject"],
     officer_id: str,
     note: str | None,
+    tokens: list[str] | None = None,
 ) -> Case:
     if case.skill != "eta_application" or case.state != "awaiting_officer":
         raise CGError("CONFLICT", "This case is not waiting for an ETA decision")
     if case.recommendation and decision != case.recommendation and not note:
         raise CGError("VALIDATION_ERROR", "A note is required when you disagree with the advice")
     travellers = [dict(traveller) for traveller in case.travellers]
-    for traveller in travellers:
-        if traveller.get("decision") is None:
-            if decision == "approve":
-                await _approve(case, traveller, officer_id)
-            else:
-                _reject(case, traveller, officer_id)
+    selected = [
+        traveller
+        for traveller in travellers
+        if traveller.get("decision") is None and (tokens is None or traveller["token"] in tokens)
+    ]
+    if not selected:
+        raise CGError("VALIDATION_ERROR", "No undecided traveller matches this decision")
+    for traveller in selected:
+        if decision == "approve":
+            await _approve(case, traveller, officer_id)
+        else:
+            _reject(case, traveller, officer_id)
     case.travellers = travellers
-    case.decision = decision
+    officer_decisions = {
+        "approve" if traveller["decision"] == "approved" else "reject"
+        for traveller in travellers
+        if traveller.get("decided_by") not in (None, "policy")
+    }
+    case.decision = next(iter(officer_decisions)) if len(officer_decisions) == 1 else "mixed"
     case.decided_by = officer_id
     case.decision_note = note
-    case.override = case.recommendation is not None and decision != case.recommendation
+    case.override = case.recommendation is not None and any(
+        choice != case.recommendation for choice in officer_decisions
+    )
     _finish_if_decided(session, case, officer_id)
     await session.commit()
     return case

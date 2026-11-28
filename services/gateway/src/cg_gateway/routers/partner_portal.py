@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from cg_common.config import get_settings
@@ -371,6 +372,16 @@ async def update_webhook(
 ) -> WebhookOut:
     user, partner = await _portal_user(session, principal)
     _require_key_manager(user)
+    registered = urlsplit(partner.agent_card_url or "")
+    wanted = urlsplit(body.webhook_url)
+    if not registered.netloc or (wanted.scheme, wanted.netloc) != (
+        registered.scheme,
+        registered.netloc,
+    ):
+        raise CGError(
+            "VALIDATION_ERROR",
+            "The webhook must be on the host registered for your agent at onboarding",
+        )
     partner.webhook_url = body.webhook_url
     partner.webhook_events = body.events
     await session.commit()

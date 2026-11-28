@@ -5,13 +5,14 @@ from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import publish_event
 from cg_common.ids import new_id
+from cg_common.sealing import seal, unseal
 from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from cg_gateway.audit_log import append_audit
-from cg_gateway.crypto import seal, traveller_token, unseal
+from cg_gateway.crypto import traveller_token
 from cg_gateway.db import Session
 from cg_gateway.models import Consent, ConsentRequest, Partner
 from cg_gateway.pipeline import ACTIONS

@@ -20,7 +20,8 @@ class ApplicationSummary(BaseModel):
     risk_notes: list[str]
 
 
-def _fallback(application: dict[str, Any]) -> ApplicationSummary:
+async def _fallback(application: dict[str, Any]) -> ApplicationSummary:
+    policies = await gateway("GET", "/internal/policies")
     return ApplicationSummary(
         summary=(
             f"{application['partner_name']} asks for "
@@ -28,7 +29,7 @@ def _fallback(application: dict[str, Any]) -> ApplicationSummary:
             f"Stated purpose: {application['purpose']}"
         ),
         suggested_scopes=application["requested_scopes"],
-        suggested_rate_limit=60,
+        suggested_rate_limit=int(policies["partner.default_rate_limit"]),
         risk_notes=["Prepared without the model; read the purpose before approving."],
     )
 
@@ -41,7 +42,7 @@ async def _with_summary(application: dict[str, Any]) -> dict[str, Any]:
         f"Requested scopes: {application['requested_scopes']}"
     )
     summary = await generate_structured("OFFICER", PROMPT, prompt, ApplicationSummary)
-    stored = (summary or _fallback(application)).model_dump()
+    stored = (summary or await _fallback(application)).model_dump()
     stored["source"] = "model" if summary else "rules"
     return await gateway(
         "PUT", f"/internal/applications/{application['id']}/summary", json={"ai_summary": stored}
@@ -60,7 +61,7 @@ async def applications(
 
 class ApproveIn(BaseModel):
     scopes: list[str] = Field(min_length=1)
-    rate_limit_per_min: int = 60
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=6000)
     agent_card_url: str | None = None
 
 

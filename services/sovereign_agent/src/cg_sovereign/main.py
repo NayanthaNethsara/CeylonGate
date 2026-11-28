@@ -1,3 +1,4 @@
+import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -31,7 +32,8 @@ async def require_gateway(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     if request.url.path.startswith(RPC_PATH):
-        if request.headers.get("x-internal-token") != get_settings().internal_service_token:
+        token = request.headers.get("x-internal-token") or ""
+        if not hmac.compare_digest(token, get_settings().internal_service_token):
             return JSONResponse(
                 status_code=401,
                 content={"error": {"code": "UNAUTHENTICATED", "message": "Gateway only"}},

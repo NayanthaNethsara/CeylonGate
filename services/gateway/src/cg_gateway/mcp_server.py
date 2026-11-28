@@ -46,6 +46,7 @@ async def _run(name: str, params: dict[str, Any]) -> dict[str, Any]:
             consent_id=request.headers.get("x-cg-consent"),
             idempotency_key=request.headers.get("idempotency-key"),
             client_ip=request.client.host if request.client else None,
+            environment=request.headers.get("x-cg-environment", "production"),
         )
     except CGError as error:
         raise ToolError(json.dumps(error.to_body(current_trace_id()))) from error

@@ -2,7 +2,7 @@ from typing import Any
 
 import httpx
 from cg_common.config import get_settings
-from cg_common.errors import STATUS_BY_CODE, CGError
+from cg_common.internal import internal_call
 
 _transports: dict[str, httpx.AsyncBaseTransport | None] = {"sandboxes": None, "gateway": None}
 
@@ -11,33 +11,23 @@ def use_transport(target: str, transport: httpx.AsyncBaseTransport | None) -> No
     _transports[target] = transport
 
 
-async def _call(target: str, base_url: str, method: str, path: str, **kwargs: Any) -> Any:
-    settings = get_settings()
-    try:
-        async with httpx.AsyncClient(
-            base_url=base_url, timeout=15.0, transport=_transports[target]
-        ) as client:
-            response = await client.request(
-                method,
-                path,
-                headers={"X-Internal-Token": settings.internal_service_token},
-                **kwargs,
-            )
-    except httpx.HTTPError as exc:
-        raise CGError("UPSTREAM_ERROR", f"{target} did not respond") from exc
-    if response.is_success:
-        return response.json()
-    try:
-        error = response.json()["error"]
-    except (ValueError, KeyError) as exc:
-        raise CGError("UPSTREAM_ERROR", f"{target} error {response.status_code}") from exc
-    code = error.get("code", "UPSTREAM_ERROR")
-    raise CGError(code if code in STATUS_BY_CODE else "UPSTREAM_ERROR", error.get("message", ""))
-
-
 async def sandbox(method: str, path: str, **kwargs: Any) -> Any:
-    return await _call("sandboxes", get_settings().sandboxes_url, method, path, **kwargs)
+    return await internal_call(
+        "ministry system",
+        get_settings().sandboxes_url,
+        method,
+        path,
+        transport=_transports["sandboxes"],
+        **kwargs,
+    )
 
 
 async def gateway(method: str, path: str, **kwargs: Any) -> Any:
-    return await _call("gateway", get_settings().gateway_url, method, path, **kwargs)
+    return await internal_call(
+        "gateway",
+        get_settings().gateway_url,
+        method,
+        path,
+        transport=_transports["gateway"],
+        **kwargs,
+    )

@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from cg_portal.access import CurrentStaff, Grant, requires
 from cg_portal.catalogue import ETA_RULES, POLICIES
-from cg_portal.clients import gateway
+from cg_portal.clients import audit, gateway
 from cg_portal.db import Session
 from cg_portal.models import PolicyChange, PolicyValue
 from cg_portal.policies import apply_due_changes, current_value
@@ -133,6 +133,7 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
     )
     session.add(change)
     await session.commit()
+    await audit(grant.staff, "policy.proposed", change.id, {"key": change.key})
     await publish_event("policy.proposed", {"change_id": change.id, "key": change.key})
     return _change_out(change)
 
@@ -155,6 +156,7 @@ async def approve(change_id: str, grant: Approve, session: Session) -> ChangeOut
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
     await session.commit()
+    await audit(grant.staff, "policy.approved", change.id, {"key": change.key})
     await publish_event("policy.approved", {"change_id": change.id, "key": change.key})
     await apply_due_changes(session)
     return _change_out(change)
@@ -169,6 +171,7 @@ async def send_back(change_id: str, grant: Approve, session: Session) -> ChangeO
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
     await session.commit()
+    await audit(grant.staff, "policy.sent_back", change.id, {"key": change.key})
     return _change_out(change)
 
 

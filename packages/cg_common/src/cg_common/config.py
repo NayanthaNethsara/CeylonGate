@@ -9,8 +9,6 @@ ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN", "PARTNER"]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    env: Literal["local", "cloud", "test"] = "local"
-
     database_url: str = "sqlite+aiosqlite:///./ceylongate.db"
     cache_url: str = ""
 
@@ -56,11 +54,6 @@ class Settings(BaseSettings):
     google_api_key: str = ""
 
     otel_exporter_otlp_endpoint: str = ""
-    otel_service_name: str = ""
-    otel_capture_content: bool = False
-
-    citizen_quota_ratio: float = 0.3
-    quota_release_hours: int = 48
 
     @property
     def resolved_cors_origins(self) -> list[str]:

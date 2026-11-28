@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.catalogue import ROLES
+from cg_portal.clients import audit
 from cg_portal.db import Session
 from cg_portal.models import Department, Office, Role, RolePermission, Staff
 
@@ -109,6 +110,7 @@ async def invite(body: InviteIn, grant: ManageStaff, session: Session) -> StaffR
     )
     session.add(staff)
     await session.commit()
+    await audit(grant.staff, "staff.invited", staff.id, {"role": staff.role})
     await publish_event("staff.invited", {"staff_id": staff.id, "by": grant.staff.id})
     return await _row(session, staff)
 
@@ -141,6 +143,7 @@ async def update_staff(
     if body.status:
         staff.status = body.status
     await session.commit()
+    await audit(grant.staff, "staff.updated", staff.id, body.model_dump(exclude_none=True))
     return await _row(session, staff)
 
 

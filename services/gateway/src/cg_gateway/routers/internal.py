@@ -6,7 +6,7 @@ from cg_common.audit import ChainReport
 from cg_common.auth import Principal
 from cg_common.cache import get_cache
 from cg_common.errors import CGError
-from cg_common.events import publish_event
+from cg_common.events import EVENTS_CHANNEL, publish_event
 from cg_common.ids import user_ref
 from cg_common.web import InternalOnly
 from fastapi import APIRouter
@@ -25,7 +25,7 @@ from cg_gateway.models import (
     PartnerApplication,
     ServiceEntry,
 )
-from cg_gateway.policy import DEFAULTS, policy_value, set_policy_value
+from cg_gateway.policy import DEFAULTS, QUOTA_KEYS, policy_value, push_quota, set_policy_value
 from cg_gateway.sandbox import sandbox_call
 
 COLOMBO = ZoneInfo("Asia/Colombo")
@@ -79,7 +79,7 @@ async def store_summary(application_id: str, body: SummaryIn, session: Session) 
 
 class ApproveIn(BaseModel):
     scopes: list[str] = Field(min_length=1)
-    rate_limit_per_min: int = Field(default=60, ge=1, le=6000)
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=6000)
     agent_card_url: str | None = None
     decided_by: str
 
@@ -114,7 +114,9 @@ async def approve_application(
         application.partner_id = partner.id
     partner.status = "active"
     partner.scopes = sorted(body.scopes)
-    partner.rate_limit_per_min = body.rate_limit_per_min
+    partner.rate_limit_per_min = body.rate_limit_per_min or int(
+        await policy_value(session, "partner.default_rate_limit")
+    )
     partner.agent_card_url = body.agent_card_url or application.agent_card_url
     partner.approved_by = body.decided_by
     partner.approved_at = now
@@ -260,8 +262,8 @@ async def list_partners_by_id(session: Session, partner_id: str) -> PartnerOut:
 
 
 class StateChangeIn(BaseModel):
-    service: Literal["wildlife"]
-    action: Literal["close_block", "open_block"]
+    service: Literal["wildlife", "railways"]
+    action: Literal["close_block", "open_block", "cancel_run", "restore_run"]
     target: str
     from_date: date | None = None
     to_date: date | None = None
@@ -269,10 +271,20 @@ class StateChangeIn(BaseModel):
     officer_id: str
 
 
-@router.post("/state-changes")
-async def publish_state_change(body: StateChangeIn, session: Session) -> dict[str, Any]:
+async def _affected(service: str, target: str, date_from: date, date_to: date) -> Any:
+    window = {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()}
+    if service == "railways":
+        return await sandbox_call(
+            "GET", "/railways/bookings/affected", params={"train_no": target, **window}
+        )
+    return await sandbox_call(
+        "GET", "/wildlife/permits/affected", params={"block": target, **window}
+    )
+
+
+async def _apply_wildlife(body: StateChangeIn) -> Any:
     closing = body.action == "close_block"
-    block = await sandbox_call(
+    return await sandbox_call(
         "POST",
         f"/wildlife/blocks/{body.target}/status",
         json={
@@ -282,16 +294,39 @@ async def publish_state_change(body: StateChangeIn, session: Session) -> dict[st
             "reason": body.reason if closing else None,
         },
     )
+
+
+async def _apply_railways(body: StateChangeIn) -> Any:
+    if body.from_date is None:
+        raise CGError("VALIDATION_ERROR", "A train change needs a start date")
+    return await sandbox_call(
+        "POST",
+        f"/railways/trains/{body.target}/status",
+        json={
+            "status": "cancelled" if body.action == "cancel_run" else "running",
+            "date_from": body.from_date.isoformat(),
+            "date_to": (body.to_date or body.from_date).isoformat(),
+            "reason": body.reason,
+        },
+    )
+
+
+ACTIONS_BY_SERVICE = {
+    "wildlife": {"close_block", "open_block"},
+    "railways": {"cancel_run", "restore_run"},
+}
+
+
+@router.post("/state-changes")
+async def publish_state_change(body: StateChangeIn, session: Session) -> dict[str, Any]:
+    if body.action not in ACTIONS_BY_SERVICE[body.service]:
+        raise CGError("VALIDATION_ERROR", f"{body.action} is not a {body.service} change")
+    railways = body.service == "railways"
+    result = await (_apply_railways(body) if railways else _apply_wildlife(body))
     effect = None
-    if closing and body.from_date and body.to_date:
-        effect = await sandbox_call(
-            "GET",
-            "/wildlife/permits/affected",
-            params={
-                "block": body.target,
-                "date_from": body.from_date.isoformat(),
-                "date_to": body.to_date.isoformat(),
-            },
+    if body.action in ("close_block", "cancel_run") and body.from_date:
+        effect = await _affected(
+            body.service, body.target, body.from_date, body.to_date or body.from_date
         )
     await append_audit(
         session,
@@ -317,16 +352,14 @@ async def publish_state_change(body: StateChangeIn, session: Session) -> dict[st
             "reason": body.reason,
         },
     )
-    return {"block": block, "affected": effect}
+    return {"train" if railways else "block": result, "affected": effect}
 
 
 @router.get("/state-changes/effect")
-async def state_change_effect(block: str, date_from: date, date_to: date) -> dict[str, Any]:
-    return await sandbox_call(
-        "GET",
-        "/wildlife/permits/affected",
-        params={"block": block, "date_from": date_from.isoformat(), "date_to": date_to.isoformat()},
-    )
+async def state_change_effect(
+    target: str, date_from: date, date_to: date, service: str = "wildlife"
+) -> dict[str, Any]:
+    return await _affected(service, target, date_from, date_to)
 
 
 class CapacityIn(BaseModel):
@@ -674,4 +707,34 @@ async def apply_policies(body: PolicyValuesIn, session: Session) -> dict[str, An
     for key, value in body.values.items():
         await set_policy_value(session, key, value)
     await session.commit()
+    if set(body.values) & set(QUOTA_KEYS):
+        await push_quota(session)
     return await read_policies(session)
+
+
+@router.get("/events")
+async def recent_events(after: int = 0, type: str | None = None) -> list[dict[str, Any]]:
+    events = await get_cache().recent(EVENTS_CHANNEL, after)
+    return [event for event in events if type is None or event["type"] == type]
+
+
+class StaffActionIn(BaseModel):
+    actor_id: str
+    role: str
+    action: str
+    resource: str
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/audit", status_code=201)
+async def record_staff_action(body: StaffActionIn, session: Session) -> dict[str, Any]:
+    entry = await append_audit(
+        session,
+        actor_type="officer",
+        actor_id=body.actor_id,
+        action=body.action,
+        resource=body.resource,
+        outcome="allowed",
+        details={**body.details, "role": body.role},
+    )
+    return {"seq": entry.seq, "id": entry.id}

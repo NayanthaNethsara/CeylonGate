@@ -14,11 +14,13 @@ async def main() -> int:
         AsyncClient(base_url=settings.gateway_url, timeout=60) as gateway,
         AsyncClient(base_url=settings.gov_portal_api_url, timeout=60) as portal,
         AsyncClient(base_url=settings.sovereign_agent_url, timeout=60) as sovereign,
+        AsyncClient(base_url=settings.hotel_agent_url, timeout=60) as hotel,
     ):
         clients = Clients(
             gateway=gateway,
             portal=portal,
             sovereign=sovereign,
+            hotel=hotel,
             internal_token=settings.internal_service_token,
             mcp_url=f"{settings.gateway_url.rstrip('/')}/mcp/",
         )

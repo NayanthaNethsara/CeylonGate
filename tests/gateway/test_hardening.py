@@ -1,0 +1,233 @@
+from datetime import UTC, date, datetime, timedelta
+
+from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM, consent_for
+from tests.system import RUN, Gateway, guest_token
+
+
+async def _set_credential(**values) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import PartnerCredential
+
+    async with get_database().session() as session:
+        key = await session.get(PartnerCredential, "key_hillcountry")
+        for name, value in values.items():
+            setattr(key, name, value)
+        await session.commit()
+
+
+async def test_consent_request_made_for_one_guest_cannot_be_taken_by_another(
+    gateway: Gateway,
+) -> None:
+    agent = await gateway.partner_token(*HILL)
+    anna = guest_token()
+    obo = await gateway.obo_token(anna, agent)
+    created = await gateway.client.post(
+        "/consents/requests",
+        headers={"Authorization": f"Bearer {obo}"},
+        json={"purpose": "Family trip", "items": [TRAIN_ITEM], "travellers": FAMILY},
+    )
+    assert created.status_code == 201, created.text
+    request_id = created.json()["consent_request_id"]
+    stranger = {"Authorization": f"Bearer {guest_token('mallory', 'm@example.com')}"}
+    assert (
+        await gateway.client.get(f"/consents/requests/{request_id}", headers=stranger)
+    ).status_code == 403
+    taken = await gateway.client.post(f"/consents/requests/{request_id}/approve", headers=stranger)
+    assert taken.status_code == 403
+    approved = await gateway.client.post(
+        f"/consents/requests/{request_id}/approve", headers={"Authorization": f"Bearer {anna}"}
+    )
+    assert approved.status_code == 200 and approved.json()["status"] == "approved"
+
+
+async def test_consent_refuses_expired_too_many_people_and_fee_over_limit(
+    gateway: Gateway,
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import Consent
+
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    obo = await gateway.obo_token(guest, agent)
+    two_people = {**TRAIN_ITEM, "pax": 2}
+    consent, tokens = await consent_for(gateway, agent, [two_people], FAMILY, guest)
+    crowded = await gateway.tool(
+        "railways.book_seats", obo, {"run_id": RUN, "travellers": tokens}, consent
+    )
+    assert crowded["error"] == "CONSENT_EXCEEDED"
+
+    capped = {**TRAIN_ITEM, "max_amount_lkr": 10}
+    consent, tokens = await consent_for(gateway, agent, [capped], FAMILY, guest)
+    pricey = await gateway.tool(
+        "railways.book_seats", obo, {"run_id": RUN, "travellers": tokens}, consent
+    )
+    assert pricey["error"] == "CONSENT_EXCEEDED"
+
+    consent, tokens = await consent_for(gateway, agent, [TRAIN_ITEM], FAMILY, guest)
+    async with get_database().session() as session:
+        record = await session.get(Consent, consent)
+        record.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+        await session.commit()
+    expired = await gateway.tool(
+        "railways.book_seats", obo, {"run_id": RUN, "travellers": tokens}, consent
+    )
+    assert expired["error"] == "CONSENT_INVALID"
+
+
+async def test_expired_key_and_address_outside_allow_list_are_refused(gateway: Gateway) -> None:
+    from cg_common.auth import verify_token
+    from cg_common.errors import CGError
+    from cg_gateway.invoke import invoke_tool
+
+    token = await gateway.partner_token(*HILL)
+    principal = await verify_token(token)
+    await _set_credential(ip_allowlist=["10.0.0.0/8"])
+    try:
+        await invoke_tool("wildlife.get_park_status", {}, principal, client_ip="192.168.1.5")
+        raise AssertionError("call from outside the allow-list was accepted")
+    except CGError as error:
+        assert error.code == "IP_NOT_ALLOWED"
+    inside = await invoke_tool("wildlife.get_park_status", {}, principal, client_ip="10.1.2.3")
+    assert "blocks" in inside
+    await _set_credential(ip_allowlist=[], expires_at=datetime.now(UTC) - timedelta(days=1))
+    assert (await gateway.tool("wildlife.get_park_status", token, {}))["error"] == "KEY_EXPIRED"
+
+
+async def test_partner_status_is_checked_before_scope(gateway: Gateway) -> None:
+    token = await gateway.partner_token("cl_test_agent", "test-dev-secret")
+    await gateway.internal(
+        "POST", "/internal/partners/ptr_test/revoke", json={"decided_by": "stf_admin"}
+    )
+    assert (await gateway.tool("wildlife.get_park_status", token, {}))["error"] == (
+        "PARTNER_REVOKED"
+    )
+
+
+async def test_sandbox_key_bookings_are_simulated(gateway: Gateway) -> None:
+    owner = {"Authorization": f"Bearer {guest_token('hill.owner', 'ops@hillcountry.demo')}"}
+    created = await gateway.client.post(
+        "/partner/credentials",
+        headers=owner,
+        json={"name": "Test bench", "scopes": ["railways:read"], "environment": "sandbox"},
+    )
+    key = created.json()
+    token = await gateway.partner_token(key["credential"]["client_id"], key["client_secret"])
+    delegated = await gateway.tool(
+        "railways.search_trains", token, {"origin": "Kandy"}, environment="sandbox"
+    )
+    assert delegated["fee_lkr"] == 0
+    before = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    from cg_common.auth import verify_token
+    from cg_gateway.pipeline import ACTIONS, CallContext
+    from cg_gateway.tools import simulate
+
+    ctx = CallContext(
+        principal=await verify_token(token),
+        action=ACTIONS["railways.book_seats"],
+        resource=RUN,
+        params={"run_id": RUN},
+        traveller_ids=["A", "B"],
+    )
+    result = await simulate(None, ctx)
+    assert result["pnr"].startswith("TEST-") and result["seats"] == 2
+    after = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    assert before == after
+
+
+async def test_webhook_must_stay_on_registered_agent_host(gateway: Gateway) -> None:
+    owner = {"Authorization": f"Bearer {guest_token('cinnamon.owner', 's.demel@cinnamon.demo')}"}
+    elsewhere = await gateway.client.put(
+        "/partner/webhook",
+        headers=owner,
+        json={"webhook_url": "https://collector.example.com/hook", "events": ["task.updated"]},
+    )
+    assert elsewhere.status_code == 422
+    registered = (await gateway.client.get("/partner/webhook", headers=owner)).json()
+    host = registered["agent_card_url"].split("/.well-known")[0]
+    moved = await gateway.client.put(
+        "/partner/webhook",
+        headers=owner,
+        json={"webhook_url": f"{host}/hooks/v2", "events": ["task.updated"]},
+    )
+    assert moved.status_code == 200 and moved.json()["webhook_url"] == f"{host}/hooks/v2"
+
+
+async def test_cache_outage_degrades_without_letting_revoked_partners_in() -> None:
+    from cg_common.cache import RedisCache
+
+    cache = RedisCache("redis://127.0.0.1:1/0")
+    assert await cache.revocation_get("ptr_any") is None
+    assert await cache.rate_limit_take("partner:ptr_any", 1, 1 / 60) is True
+    assert await cache.rate_limit_take("partner:ptr_any", 1, 1 / 60) is False
+    event = await cache.publish("cg.events", {"type": "test"})
+    assert event["id"] == 1
+    assert [row["type"] for row in await cache.recent("cg.events")] == ["test"]
+
+
+async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
+    published = await gateway.internal(
+        "POST",
+        "/internal/state-changes",
+        json={
+            "service": "railways",
+            "action": "cancel_run",
+            "target": "1005",
+            "from_date": "2026-12-05",
+            "to_date": "2026-12-05",
+            "reason": "Landslide",
+            "officer_id": "stf_wickramasinghe",
+        },
+    )
+    assert published.status_code == 200, published.text
+    runs = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    run = next(row for row in runs if row["run_id"] == RUN)
+    assert run["status"] == "cancelled" and run["available_citizen"] == 0
+    refused = await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/railways.book_seats",
+        json={"nic": "903450342V", "args": {"run_id": RUN, "travellers": ["903450342V"]}},
+    )
+    assert refused.json()["error"]["code"] == "RUN_CANCELLED"
+    mixed = await gateway.internal(
+        "POST",
+        "/internal/state-changes",
+        json={
+            "service": "railways",
+            "action": "close_block",
+            "target": "yala-b1",
+            "officer_id": "stf_wickramasinghe",
+        },
+    )
+    assert mixed.status_code == 422
+
+
+def test_command_box_rules_read_train_changes() -> None:
+    from cg_portal.routers.command_box import rule_parse
+
+    today = date(2026, 12, 1)
+    changes = rule_parse("Cancel train 1005 for 2 days because of a landslide", today)
+    assert [(change.action, change.target) for change in changes] == [("cancel_run", "1005")]
+    assert changes[0].to_date == date(2026, 12, 2) and changes[0].reason == "A landslide"
+    restored = rule_parse("Train 1005 runs again from today", today)
+    assert restored[0].action == "restore_run"
+
+
+async def test_mcp_tool_inputs_match_the_guide() -> None:
+    from cg_gateway.mcp_server import mcp
+
+    expected = {
+        "railways.search_trains": {"origin", "destination", "date"},
+        "railways.book_seats": {"run_id", "travellers"},
+        "railways.cancel_booking": {"booking_id"},
+        "wildlife.get_park_status": set(),
+        "wildlife.search_slots": {"date"},
+        "wildlife.book_permit": {"slot_id", "pax", "travellers"},
+        "wildlife.cancel_permit": {"permit_no"},
+    }
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    for name, required in expected.items():
+        schema = tools[name].parameters
+        assert set(schema.get("required", [])) == required, (name, schema.get("required"))
+        assert all(prop.get("description") for prop in schema["properties"].values()), (
+            f"{name} has an undocumented field"
+        )

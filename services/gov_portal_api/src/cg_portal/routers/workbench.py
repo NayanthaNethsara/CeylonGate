@@ -40,6 +40,7 @@ class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "counter_offer"]
     note: str | None = None
     start_time: str | None = None
+    travellers: list[str] | None = None
 
 
 @router.post("/cases/{case_id}/decision")

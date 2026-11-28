@@ -136,7 +136,7 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
         [
             PolicyChange(
                 id="pch_yala_quota",
-                key="citizen_quota.ratio",
+                key="citizen_quota.wildlife",
                 old_value={"v": 0.3},
                 new_value={"v": 0.35},
                 effective_from=next_year,

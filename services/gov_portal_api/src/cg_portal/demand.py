@@ -33,7 +33,7 @@ async def spare_carriages(session: AsyncSession) -> int:
 
 
 async def _ratio(session: AsyncSession) -> float:
-    row = await session.get(PolicyValue, "citizen_quota.ratio")
+    row = await session.get(PolicyValue, "citizen_quota.railways")
     return float(row.value["v"]) if row else 0.3
 
 

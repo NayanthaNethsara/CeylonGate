@@ -1,19 +1,24 @@
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import new_id
+from cg_common.structured import generate_structured
 from pydantic import BaseModel
 
 from cg_hotel import gateway_client, rooms
 from cg_hotel.signing import verify_outcome_jws
+from cg_hotel.trip import TripRequest, understand
 
+logger = logging.getLogger(__name__)
 PROMPT = (Path(__file__).parent / "prompts" / "concierge.md").read_text()
 
-DEFAULT_TRAVELLERS = [
+BLOCKS = ["yala-b1", "yala-b5", "yala-b2", "yala-b3", "yala-b4"]
+
+GUEST_PARTY = [
     {"document_no": "C01X338815", "name": "Anna Müller"},
     {"document_no": "C01X561203", "name": "Jonas Müller"},
     {"document_no": "C01X449271", "name": "Lena Müller"},
@@ -76,7 +81,9 @@ class TripStateOut(BaseModel):
 class TripSession:
     session_id: str
     user_id: str
+    request: TripRequest | None = None
     plan: list[PlanItem] = field(default_factory=list)
+    include_eta: bool = True
     hotel_ref: str | None = None
     run_id: str | None = None
     slot_id: str | None = None
@@ -149,217 +156,280 @@ def _to_out(session: TripSession, reply: str) -> TripStateOut:
     )
 
 
-async def _polish_reply(fallback: str) -> str:
-    settings = get_settings()
-    if not settings.google_api_key:
-        return fallback
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=settings.google_api_key)
-        response = await client.aio.models.generate_content(
-            model=settings.partner_model,
-            contents=(
-                "Rewrite this concise itinerary summary warmly for the guest without changing "
-                f"any dates, block numbers, train numbers, or prices:\n\n{fallback}"
-            ),
-            config=types.GenerateContentConfig(system_instruction=PROMPT, temperature=0.2),
-        )
-        return (response.text or "").strip() or fallback
-    except Exception:
-        return fallback
+class Reply(BaseModel):
+    text: str
 
 
-async def plan_trip(session: TripSession, message: str) -> TripStateOut:
-    today = date.today()
-    train_day = today + timedelta(days=1)
-    safari_day = today + timedelta(days=2)
-    departure_day = today + timedelta(days=6)
-    pax = 3
-
-    agent_tok = await gateway_client.agent_token()
-
-    park_status = await gateway_client.call_mcp(
-        "wildlife.get_park_status",
-        {"park": "yala", "date": safari_day.isoformat()},
-        agent_tok,
+async def _write_reply(facts: str) -> str:
+    written = await generate_structured(
+        "PARTNER",
+        PROMPT,
+        "Write the reply to the guest from these facts. Keep every date, block, train number "
+        f"and reference exactly as given.\n\n{facts}",
+        Reply,
     )
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="wildlife.get_park_status",
-            kind="mcp_tool",
-            detail=f"Checked Yala status for {safari_day.isoformat()}",
-        )
-    )
-    closed_blocks = {
-        block["block_id"]: block
-        for block in park_status.get("blocks", [])
-        if block.get("status") == "closed"
-    }
+    return written.text.strip() if written and written.text.strip() else facts
 
-    slots_res = await gateway_client.call_mcp(
-        "wildlife.search_slots",
-        {"park": "yala", "date": safari_day.isoformat(), "pax": pax},
-        agent_tok,
-    )
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="wildlife.search_slots",
-            kind="mcp_tool",
-            detail=f"Searched open Yala safari slots on {safari_day.isoformat()}",
-        )
-    )
-    open_slots = [
-        slot
-        for slot in slots_res.get("slots", [])
-        if slot["block_id"] not in closed_blocks and slot.get("available_for_you", 0) > 0
-    ]
-    chosen_slot = next(
+
+def _block_number(block_id: str) -> str:
+    return block_id.removeprefix("yala-b")
+
+
+def choose_slot(
+    slots: list[dict[str, Any]],
+    closed: dict[str, dict[str, Any]],
+    request: TripRequest,
+) -> tuple[dict[str, Any] | None, str | None]:
+    wanted = f"yala-b{request.preferred_block}" if request.preferred_block else BLOCKS[0]
+    order = [wanted, *[block for block in BLOCKS if block != wanted]]
+
+    def rank(slot: dict[str, Any]) -> tuple[int, int]:
+        return (slot["session"] != request.safari_session, order.index(slot["block_id"]))
+
+    open_slots = sorted(
         (
             slot
-            for slot in open_slots
-            if slot["block_id"] == "yala-b5" and slot["session"] == "morning"
+            for slot in slots
+            if slot["block_id"] in order
+            and slot["block_id"] not in closed
+            and slot["available_for_you"] > 0
+        ),
+        key=rank,
+    )
+    if not open_slots:
+        return None, None
+    chosen = open_slots[0]
+    reasons = []
+    if chosen["block_id"] != wanted:
+        if wanted in closed:
+            why = closed[wanted].get("reason") or "a closure"
+            reasons.append(f"Yala Block {_block_number(wanted)} is closed ({why})")
+        else:
+            reasons.append(f"Yala Block {_block_number(wanted)} has no jeeps left")
+    if chosen["session"] != request.safari_session:
+        reasons.append(f"the {request.safari_session} safari is full")
+    if not reasons:
+        return chosen, None
+    reason = " and ".join(reasons)
+    return chosen, (
+        f"{reason[0].upper()}{reason[1:]}, so I chose Block "
+        f"{_block_number(chosen['block_id'])} in the {chosen['session']} instead."
+    )
+
+
+def choose_run(
+    runs: list[dict[str, Any]], request: TripRequest
+) -> tuple[dict[str, Any] | None, str | None]:
+    def in_window(run: dict[str, Any]) -> bool:
+        hour = int(run["depart_time"][:2])
+        return 7 <= hour < 12 if request.train_time == "morning" else hour >= 12
+
+    ordered = sorted(runs, key=lambda run: (not in_window(run), run["depart_time"]))
+    if not ordered:
+        return None, None
+    ideal = ordered[0]
+    chosen = next(
+        (
+            run
+            for run in ordered
+            if run.get("status", "running") == "running" and run["available_for_you"] >= request.pax
         ),
         None,
-    ) or (open_slots[0] if open_slots else None)
-    if chosen_slot is None:
-        raise CGError("NO_PARTNER_AVAILABILITY", "No open Yala safari slots are available")
+    )
+    if chosen is None or chosen is ideal:
+        return chosen, None
+    problem = (
+        "is cancelled"
+        if ideal.get("status") == "cancelled"
+        else f"has no {request.travel_class} class seats left for {request.pax}"
+    )
+    return chosen, (
+        f"The {ideal['depart_time'][:5]} {ideal['name']} {problem}, so I chose the "
+        f"{chosen['depart_time'][:5]} {chosen['name']}."
+    )
 
-    trains_res = await gateway_client.call_mcp(
-        "railways.search_trains",
-        {
-            "origin": "Kandy",
-            "destination": "Ella",
-            "date": train_day.isoformat(),
-            "pax": pax,
-            "travel_class": "first",
-        },
-        agent_tok,
-    )
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="railways.search_trains",
-            kind="mcp_tool",
-            detail=f"Searched Kandy to Ella trains for {train_day.isoformat()}",
+
+def _trace(session: TripSession, name: str, kind: str, detail: str) -> None:
+    session.tool_trace.append(ProtocolTraceItem(name=name, kind=kind, detail=detail))
+
+
+async def plan_trip(
+    session: TripSession, message: str, guest_token: str, today: date | None = None
+) -> TripStateOut:
+    day = today or date.today()
+    previous = session.request or TripRequest(pax=len(GUEST_PARTY), arrival_date=day + timedelta(1))
+    request = await understand(message, previous, day)
+    notes: list[str] = []
+    if request.pax > len(GUEST_PARTY):
+        notes.append(
+            f"Your booking lists {len(GUEST_PARTY)} travellers, so I planned for "
+            f"{len(GUEST_PARTY)}."
         )
-    )
-    runs = [run for run in trains_res.get("runs", []) if run.get("available_for_you", 0) >= pax]
-    chosen_run = next((run for run in runs if run["train_no"] == "1005"), None) or (
-        runs[0] if runs else None
-    )
-    if chosen_run is None:
-        raise CGError("NO_PARTNER_AVAILABILITY", "No Kandy to Ella train seats are available")
+        request = replace(request, pax=len(GUEST_PARTY))
+    travellers = GUEST_PARTY[: request.pax]
+    agent_tok = await gateway_client.agent_token()
+
+    chosen_slot: dict[str, Any] | None = None
+    slot_note: str | None = None
+    if request.include_safari:
+        safari_day = request.safari_date.isoformat()
+        park = await gateway_client.call_mcp(
+            "wildlife.get_park_status", {"park": "yala", "date": safari_day}, agent_tok
+        )
+        _trace(session, "wildlife.get_park_status", "mcp_tool", f"Yala status for {safari_day}")
+        closed = {
+            block["block_id"]: block
+            for block in park.get("blocks", [])
+            if block.get("status") == "closed"
+        }
+        slots = await gateway_client.call_mcp(
+            "wildlife.search_slots",
+            {"park": "yala", "date": safari_day, "pax": request.pax},
+            agent_tok,
+        )
+        _trace(session, "wildlife.search_slots", "mcp_tool", f"Yala slots on {safari_day}")
+        chosen_slot, slot_note = choose_slot(slots.get("slots", []), closed, request)
+        if chosen_slot is None:
+            raise CGError("NO_PARTNER_AVAILABILITY", f"No open Yala safari jeeps on {safari_day}")
+
+    chosen_run: dict[str, Any] | None = None
+    run_note: str | None = None
+    if request.include_train:
+        train_day = request.arrival_date.isoformat()
+        trains = await gateway_client.call_mcp(
+            "railways.search_trains",
+            {
+                "origin": "Kandy",
+                "destination": "Ella",
+                "date": train_day,
+                "pax": request.pax,
+                "travel_class": request.travel_class,
+            },
+            agent_tok,
+        )
+        _trace(session, "railways.search_trains", "mcp_tool", f"Kandy to Ella on {train_day}")
+        chosen_run, run_note = choose_run(trains.get("runs", []), request)
+        if chosen_run is None:
+            raise CGError(
+                "NO_PARTNER_AVAILABILITY",
+                f"No {request.travel_class} class seats from Kandy to Ella on {train_day}",
+            )
 
     held = rooms.hold_rooms(
-        guest_name=DEFAULT_TRAVELLERS[0]["name"],
-        check_in=train_day.isoformat(),
-        check_out=departure_day.isoformat(),
-        guest_count=pax,
+        guest_name=travellers[0]["name"],
+        check_in=request.arrival_date.isoformat(),
+        check_out=request.departure_date.isoformat(),
+        guest_count=request.pax,
     )
-
-    adapted_note: str | None = None
-    if "yala-b1" in closed_blocks:
-        reason = closed_blocks["yala-b1"].get("reason") or "park closure"
-        adapted_note = (
-            f"Yala Block 1 is closed ({reason}), so {chosen_slot['block_id']} is selected instead."
-        )
-
-    seat_class = chosen_run.get("class", "first")
-    depart_hhmm = chosen_run["depart_time"][:5]
-    traveller_names = ", ".join(t["name"] for t in DEFAULT_TRAVELLERS)
-    consent_items = [
-        {
-            "action": "railways.book_seats",
-            "label": f"Book {pax} train seats",
-            "detail": (
-                f"Kandy to Ella · {train_day.isoformat()} · {depart_hhmm} · {seat_class} class"
-            ),
-            "pax": pax,
-            "run_id": chosen_run["run_id"],
-        },
-        {
-            "action": "wildlife.book_permit",
-            "label": "Book a Yala safari permit",
-            "detail": (
-                f"{chosen_slot['block_id']} · {safari_day.isoformat()} · "
-                f"{chosen_slot['session']} · {pax} people"
-            ),
-            "pax": pax,
-            "slot_id": chosen_slot["slot_id"],
-        },
-        {
-            "action": "immigration.eta_application",
-            "label": "Apply for travel authorisation (ETA)",
-            "detail": f"{traveller_names} · {train_day.isoformat()} to {departure_day.isoformat()}",
-            "pax": pax,
-        },
-    ]
-
-    consent = await gateway_client.create_consent_request(
-        purpose=f"5-day Sri Lanka trip: {message[:100]}",
-        items=consent_items,
-        travellers=DEFAULT_TRAVELLERS,
-    )
-
-    session.hotel_ref = held.booking_ref
-    session.run_id = chosen_run["run_id"]
-    session.slot_id = chosen_slot["slot_id"]
-    session.arrival_date = train_day.isoformat()
-    session.departure_date = departure_day.isoformat()
-    session.traveller_tokens = [item["token"] for item in consent["traveller_tokens"]]
-    session.consent_request_id = consent["consent_request_id"]
-    session.consent_url = consent["consent_url"]
-    session.consent_status = "pending"
-    session.consent_id = None
-    session.executed = False
-    session.bookings = []
-    session.tasks = {}
-    session.plan = [
+    names = ", ".join(traveller["name"] for traveller in travellers)
+    plan = [
         PlanItem(
             source="hotel",
             title=f"{held.property_name} · Room hold {held.booking_ref}",
-            detail=f"{held.check_in} to {held.check_out} · {pax} guests",
-        ),
-        PlanItem(
-            source="railways",
-            title=f"Train {chosen_run['train_no']} {chosen_run['name']} · Kandy to Ella",
-            detail=f"{train_day.isoformat()} at {depart_hhmm} · {pax} {seat_class} class seats",
-        ),
-        PlanItem(
-            source="wildlife",
-            title=f"Yala Safari · {chosen_slot['block_id']}",
-            detail=f"{safari_day.isoformat()} · {chosen_slot['session']} · {pax} guests",
-            adapted_note=adapted_note,
-        ),
-        PlanItem(
-            source="immigration",
-            title="Tourist ETA applications (3 travellers)",
-            detail="Anna, Jonas and Lena Müller · outcomes verified by government",
-        ),
+            detail=f"{held.check_in} to {held.check_out} · {request.pax} guests",
+        )
     ]
+    items: list[dict[str, Any]] = []
+    facts = [
+        f"Room held at {held.property_name} ({held.booking_ref}) from {held.check_in} "
+        f"to {held.check_out}.",
+        *notes,
+    ]
+    if chosen_run is not None:
+        depart = chosen_run["depart_time"][:5]
+        when = f"{request.arrival_date.isoformat()} at {depart}"
+        plan.append(
+            PlanItem(
+                source="railways",
+                title=f"Train {chosen_run['train_no']} {chosen_run['name']} · Kandy to Ella",
+                detail=f"{when} · {request.pax} {request.travel_class} class seats",
+                adapted_note=run_note,
+            )
+        )
+        items.append(
+            {
+                "action": "railways.book_seats",
+                "label": f"Book {request.pax} train seats",
+                "detail": f"Kandy to Ella · {when} · {request.travel_class} class",
+                "pax": request.pax,
+                "run_id": chosen_run["run_id"],
+            }
+        )
+        facts.append(
+            f"Train {chosen_run['train_no']} {chosen_run['name']}, Kandy to Ella, {when}."
+            + (f" {run_note}" if run_note else "")
+        )
+    if chosen_slot is not None:
+        block = f"Block {_block_number(chosen_slot['block_id'])}"
+        when = f"{request.safari_date.isoformat()} · {chosen_slot['session']}"
+        plan.append(
+            PlanItem(
+                source="wildlife",
+                title=f"Yala safari · {block}",
+                detail=f"{when} · {request.pax} guests",
+                adapted_note=slot_note,
+            )
+        )
+        items.append(
+            {
+                "action": "wildlife.book_permit",
+                "label": "Book a Yala safari permit",
+                "detail": f"{block} · {when} · {request.pax} people",
+                "pax": request.pax,
+                "slot_id": chosen_slot["slot_id"],
+            }
+        )
+        facts.append(f"Yala safari in {block}, {when}." + (f" {slot_note}" if slot_note else ""))
+    if request.include_eta:
+        window = f"{request.arrival_date.isoformat()} to {request.departure_date.isoformat()}"
+        plan.append(
+            PlanItem(
+                source="immigration",
+                title=f"Tourist ETA applications ({request.pax} travellers)",
+                detail=f"{names} · decided by the Department of Immigration",
+            )
+        )
+        items.append(
+            {
+                "action": "immigration.eta_application",
+                "label": "Apply for travel authorisation (ETA)",
+                "detail": f"{names} · {window}",
+                "pax": request.pax,
+            }
+        )
+        facts.append(f"ETA applications for {names} are ready to submit.")
 
-    summary_lines = [
-        (
-            "I prepared your 5-day Sri Lanka itinerary and held your room at "
-            f"Cinnamon Life Colombo ({held.booking_ref})."
-        ),
-        (
-            f"Railways: {chosen_run['train_no']} {chosen_run['name']} from Kandy to Ella "
-            f"on {train_day.isoformat()} at {depart_hhmm}."
-        ),
-        (
-            f"Wildlife: Yala {chosen_slot['block_id']} ({chosen_slot['session']}) "
-            f"on {safari_day.isoformat()}." + (f" {adapted_note}" if adapted_note else "")
-        ),
-        "Immigration: ETA applications for Anna, Jonas and Lena Müller are ready to submit.",
-        (
-            "Next step: open the government consent link to allow these three actions, "
-            "then click Complete bookings."
-        ),
-    ]
-    reply = await _polish_reply("\n\n".join(summary_lines))
-    return _to_out(session, reply)
+    session.request = request
+    session.plan = plan
+    session.hotel_ref = held.booking_ref
+    session.run_id = chosen_run["run_id"] if chosen_run else None
+    session.slot_id = chosen_slot["slot_id"] if chosen_slot else None
+    session.arrival_date = request.arrival_date.isoformat()
+    session.departure_date = request.departure_date.isoformat()
+    session.include_eta = request.include_eta
+    session.consent_request_id = None
+    session.consent_url = None
+    session.consent_status = "pending"
+    session.consent_id = None
+    session.traveller_tokens = []
+    session.executed = False
+    session.bookings = []
+    session.tasks = {}
+    if items:
+        consent = await gateway_client.create_consent_request(
+            purpose=f"{request.days}-day Sri Lanka trip for {request.pax}",
+            items=items,
+            travellers=travellers,
+            obo=await gateway_client.obo_token(guest_token),
+        )
+        session.traveller_tokens = [item["token"] for item in consent["traveller_tokens"]]
+        session.consent_request_id = consent["consent_request_id"]
+        session.consent_url = consent["consent_url"]
+        facts.append(
+            "Next step: approve these government items on the CeylonGate consent page, "
+            "then choose Complete bookings."
+        )
+    return _to_out(session, await _write_reply("\n".join(facts)))
 
 
 def _extract_task(rpc: dict[str, Any]) -> dict[str, Any]:
@@ -436,57 +506,69 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
             )
         )
 
-    seats = await gateway_client.call_mcp(
-        "railways.book_seats",
-        {
-            "run_id": session.run_id,
-            "travellers": session.traveller_tokens,
-            "idempotency_key": f"{session.session_id}-train",
-        },
-        obo,
-        consent_id=session.consent_id,
-    )
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="railways.book_seats",
-            kind="mcp_tool",
-            detail=f"Booked {seats['seats']} seats (PNR {seats['pnr']})",
+    done: list[str] = []
+    if session.run_id:
+        seats = await gateway_client.call_mcp(
+            "railways.book_seats",
+            {
+                "run_id": session.run_id,
+                "travellers": session.traveller_tokens,
+                "idempotency_key": f"{session.session_id}-train",
+            },
+            obo,
+            consent_id=session.consent_id,
         )
-    )
-    session.bookings.append(
-        BookingRecord(
-            source="railways",
-            reference=str(seats["pnr"]),
-            summary=f"Kandy to Ella · {seats['seats']} seats",
+        _trace(
+            session,
+            "railways.book_seats",
+            "mcp_tool",
+            f"Booked {seats['seats']} seats (PNR {seats['pnr']})",
         )
-    )
+        session.bookings.append(
+            BookingRecord(
+                source="railways",
+                reference=str(seats["pnr"]),
+                summary=f"Kandy to Ella · {seats['seats']} seats",
+            )
+        )
+        done.append(f"train ({seats['pnr']})")
 
-    permit = await gateway_client.call_mcp(
-        "wildlife.book_permit",
-        {
-            "slot_id": session.slot_id,
-            "pax": len(session.traveller_tokens),
-            "travellers": session.traveller_tokens,
-            "idempotency_key": f"{session.session_id}-safari",
-        },
-        obo,
-        consent_id=session.consent_id,
-    )
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="wildlife.book_permit",
-            kind="mcp_tool",
-            detail=f"Issued Yala safari permit {permit['permit_no']}",
+    if session.slot_id:
+        permit = await gateway_client.call_mcp(
+            "wildlife.book_permit",
+            {
+                "slot_id": session.slot_id,
+                "pax": len(session.traveller_tokens),
+                "travellers": session.traveller_tokens,
+                "idempotency_key": f"{session.session_id}-safari",
+            },
+            obo,
+            consent_id=session.consent_id,
         )
-    )
-    session.bookings.append(
-        BookingRecord(
-            source="wildlife",
-            reference=str(permit["permit_no"]),
-            summary=f"Yala safari · {len(session.traveller_tokens)} guests",
+        _trace(
+            session,
+            "wildlife.book_permit",
+            "mcp_tool",
+            f"Issued Yala safari permit {permit['permit_no']}",
         )
-    )
+        session.bookings.append(
+            BookingRecord(
+                source="wildlife",
+                reference=str(permit["permit_no"]),
+                summary=f"Yala safari · {len(session.traveller_tokens)} guests",
+            )
+        )
+        done.append(f"Yala permit ({permit['permit_no']})")
 
+    if session.include_eta:
+        task = await _submit_eta(session, obo)
+        done.append(f"ETA applications ({_status_text(task) or 'in progress'})")
+
+    session.executed = True
+    return _to_out(session, f"Done: {', '.join(done)}.")
+
+
+async def _submit_eta(session: TripSession, obo: str) -> dict[str, Any]:
     submitted = await gateway_client.a2a_send(
         {
             "skill": "eta_application",
@@ -499,31 +581,9 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
         consent_id=session.consent_id,
     )
     task = _extract_task(submitted)
-    session.tool_trace.append(
-        ProtocolTraceItem(
-            name="eta_application",
-            kind="a2a",
-            detail=f"Submitted ETA task {task['id']}",
-        )
-    )
-
+    _trace(session, "eta_application", "a2a", f"Submitted ETA task {task['id']}")
     if task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED":
-        proof = rooms.find_booking_for_query(session.hotel_ref)
-        answered = await gateway_client.a2a_send(
-            proof,
-            obo,
-            task_id=task["id"],
-            context_id=task.get("contextId"),
-        )
-        task = _extract_task(answered)
-        session.tool_trace.append(
-            ProtocolTraceItem(
-                name="proof_of_accommodation",
-                kind="a2a",
-                detail=f"Answered accommodation check automatically with {proof['booking_ref']}",
-            )
-        )
-
+        task = await answer_government_request(session, task, obo)
     session.tasks[task["id"]] = TaskStatusView(
         task_id=task["id"],
         skill="eta_application",
@@ -531,13 +591,33 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
         status_message=_status_text(task),
         travellers=await _parse_travellers(task),
     )
-    session.executed = True
-    status_msg = _status_text(task) or "in progress"
-    return _to_out(
-        session,
-        f"Booked train ({seats['pnr']}), Yala permit ({permit['permit_no']}), "
-        f"and submitted ETA applications ({status_msg}).",
+    return task
+
+
+def _requested(task: dict[str, Any]) -> str | None:
+    for part in task.get("status", {}).get("message", {}).get("parts", []):
+        data = part.get("data")
+        if isinstance(data, dict) and data.get("request"):
+            return str(data["request"])
+    return None
+
+
+async def answer_government_request(
+    session: TripSession, task: dict[str, Any], obo: str
+) -> dict[str, Any]:
+    if _requested(task) != "proof_of_accommodation":
+        return task
+    proof = rooms.find_booking_for_query(session.hotel_ref)
+    answered = await gateway_client.a2a_send(
+        proof, obo, task_id=task["id"], context_id=task.get("contextId")
     )
+    _trace(
+        session,
+        "proof_of_accommodation",
+        "a2a",
+        f"Answered the accommodation check from hotel records ({proof['booking_ref']})",
+    )
+    return _extract_task(answered)
 
 
 async def refresh_session_status(session: TripSession, guest_token: str) -> TripStateOut:
@@ -548,8 +628,8 @@ async def refresh_session_status(session: TripSession, guest_token: str) -> Trip
             )
             session.consent_status = str(view["status"])
             session.consent_id = view.get("consent_id")
-        except CGError:
-            pass
+        except CGError as error:
+            logger.warning("consent status refresh failed: %s", error.code)
     if session.tasks:
         obo = await gateway_client.obo_token(guest_token)
         for task_id in list(session.tasks):

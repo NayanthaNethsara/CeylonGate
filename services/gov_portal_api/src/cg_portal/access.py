@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.catalogue import Permission
-from cg_portal.db import session_dependency
+from cg_portal.db import Session
 from cg_portal.models import RolePermission, Staff
 
 NIC_PATTERN = re.compile(r"^(\d{9}[VX]|\d{12})$")
@@ -53,7 +53,7 @@ async def permissions_for(session: AsyncSession, staff: Staff) -> list[RolePermi
 def requires(permission: Permission) -> Callable[..., Awaitable[Grant]]:
     async def dependency(
         principal: Annotated[Principal, Depends(current_principal)],
-        session: Annotated[AsyncSession, Depends(session_dependency)],
+        session: Session,
     ) -> Grant:
         staff = await staff_for(session, principal)
         grant = await session.get(RolePermission, (staff.role, permission))
@@ -66,7 +66,7 @@ def requires(permission: Permission) -> Callable[..., Awaitable[Grant]]:
 
 async def current_staff(
     principal: Annotated[Principal, Depends(current_principal)],
-    session: Annotated[AsyncSession, Depends(session_dependency)],
+    session: Session,
 ) -> Staff:
     return await staff_for(session, principal)
 

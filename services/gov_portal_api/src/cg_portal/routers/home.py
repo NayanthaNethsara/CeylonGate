@@ -1,14 +1,16 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
+from cg_common.errors import CGError
+from cg_common.events import publish_event
 from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from cg_portal.access import CurrentStaff
-from cg_portal.clients import gateway, sovereign
+from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
-from cg_portal.models import PolicyChange, Staff, Suggestion
+from cg_portal.models import Office, PolicyChange, Staff, Suggestion, TaskDone
 
 router = APIRouter(tags=["home"])
 
@@ -22,7 +24,14 @@ class TaskItem(BaseModel):
     link: str
 
 
+class TeamMember(BaseModel):
+    name: str
+    role: str
+    office: str
+
+
 class Summary(BaseModel):
+    team: list[TeamMember]
     open_tasks: int
     decided_by_policy_today: int
     active_closures: int
@@ -97,7 +106,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
             if block["closed_to"]:
                 items.append(
                     TaskItem(
-                        id=f"closure-{block['block_id']}",
+                        id=f"closure-{block['block_id']}-{block['closed_to']}",
                         type="closure_review",
                         title=(
                             f"{block['name']} closure ends {block['closed_to']}: "
@@ -170,11 +179,24 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/admin/policies",
                 )
             )
-    return sorted(items, key=_due_key)
+    done = set(await session.scalars(select(TaskDone.id)))
+    return sorted((item for item in items if item.id not in done), key=_due_key)
 
 
 @router.get("/tasks", response_model=list[TaskItem])
 async def my_tasks(staff: CurrentStaff, session: Session) -> list[TaskItem]:
+    return await tasks_for(session, staff)
+
+
+@router.post("/tasks/{task_id}/done", response_model=list[TaskItem])
+async def mark_done(task_id: str, staff: CurrentStaff, session: Session) -> list[TaskItem]:
+    task = next((item for item in await tasks_for(session, staff) if item.id == task_id), None)
+    if task is None:
+        raise CGError("NOT_FOUND", "This task is not in your inbox")
+    session.add(TaskDone(id=task.id, type=task.type, done_by=staff.id))
+    await session.commit()
+    await audit(staff, "task.done", task.id, {"type": task.type})
+    await publish_event("task.done", {"task_id": task.id, "type": task.type, "by": staff.id})
     return await tasks_for(session, staff)
 
 
@@ -198,7 +220,21 @@ async def summary(staff: CurrentStaff, session: Session) -> Summary:
             select(PolicyChange).where(PolicyChange.status == "pending")
         )
     ]
+    team = await session.execute(
+        select(Staff, Office.name)
+        .join(Office, Office.id == Staff.office_id)
+        .where(
+            Staff.department_id == staff.department_id,
+            Staff.status == "active",
+            Staff.id != staff.id,
+        )
+        .order_by(Staff.name)
+    )
     return Summary(
+        team=[
+            TeamMember(name=member.name, role=member.role, office=office)
+            for member, office in team.all()
+        ],
         open_tasks=len(tasks),
         decided_by_policy_today=stats["auto_approved_today"],
         active_closures=sum(1 for block in await _closures() if block["status"] == "closed"),

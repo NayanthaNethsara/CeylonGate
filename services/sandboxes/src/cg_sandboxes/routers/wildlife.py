@@ -14,6 +14,7 @@ from cg_sandboxes.common import (
     departure_at,
     ensure_capacity,
     now_colombo,
+    quota_policy,
     reference,
 )
 from cg_sandboxes.db import Session
@@ -143,7 +144,7 @@ def _allocation(slot: Slot) -> Allocation:
     return Allocation(slot.capacity, slot.citizen_quota, slot.booked_partner, slot.booked_citizen)
 
 
-def _slot_out(slot: Slot, block: Block) -> SlotOut:
+def _slot_out(slot: Slot, block: Block, release_hours: int) -> SlotOut:
     departure = departure_at(slot.date, SESSION_START[slot.session])
     allocation = _allocation(slot)
     return SlotOut(
@@ -157,8 +158,8 @@ def _slot_out(slot: Slot, block: Block) -> SlotOut:
         citizen_quota=slot.citizen_quota,
         booked_partner=slot.booked_partner,
         booked_citizen=slot.booked_citizen,
-        available_partner=available(allocation, "partner", departure),
-        available_citizen=available(allocation, "citizen", departure),
+        available_partner=available(allocation, "partner", departure, release_hours),
+        available_citizen=available(allocation, "citizen", departure, release_hours),
     )
 
 
@@ -181,7 +182,11 @@ async def _issue_permit(session: Session, body: PermitIn) -> Permit:
     if status_on(block, slot.date) == "closed":
         raise CGError("BLOCK_CLOSED", f"{block.name} is closed on {slot.date.isoformat()}")
     ensure_capacity(
-        _allocation(slot), body.channel, departure_at(slot.date, SESSION_START[slot.session]), 1
+        _allocation(slot),
+        body.channel,
+        departure_at(slot.date, SESSION_START[slot.session]),
+        1,
+        (await quota_policy(session)).release_hours,
     )
     if body.channel == "partner":
         slot.booked_partner += 1
@@ -231,7 +236,8 @@ async def search_slots(
     if block:
         query = query.where(Slot.block_id == block)
     rows = await session.execute(query.order_by(Slot.date, Slot.block_id, Slot.session))
-    return [_slot_out(slot, block_row) for slot, block_row in rows.all()]
+    release_hours = (await quota_policy(session)).release_hours
+    return [_slot_out(slot, block_row, release_hours) for slot, block_row in rows.all()]
 
 
 @router.post("/permits", response_model=PermitOut, status_code=201)

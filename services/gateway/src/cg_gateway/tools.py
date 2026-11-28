@@ -36,6 +36,7 @@ async def search_trains(_session: AsyncSession, ctx: CallContext) -> dict[str, A
                 "depart_time": run["depart_time"],
                 "arrive_time": run["arrive_time"],
                 "class": run["travel_class"],
+                "status": run["status"],
                 "available_for_you": run[key],
                 "enough_for_party": run[key] >= pax,
             }
@@ -188,6 +189,21 @@ async def cancel_permit(session: AsyncSession, ctx: CallContext) -> dict[str, An
         select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
     )
     return await _cancel(session, await _owned_booking(session, ctx, booking))
+
+
+async def simulate(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    reference = f"TEST-{new_id('sim')[-8:].upper()}"
+    result: dict[str, Any] = {"ref": reference, "status": "simulated", "environment": "sandbox"}
+    if ctx.action.name == "railways.book_seats":
+        result |= {
+            "pnr": reference,
+            "run_id": ctx.params["run_id"],
+            "seats": len(ctx.traveller_ids),
+        }
+    if ctx.action.name == "wildlife.book_permit":
+        pax = int(ctx.params.get("pax") or len(ctx.traveller_ids))
+        result |= {"permit_no": reference, "slot_id": ctx.params["slot_id"], "pax": pax}
+    return result
 
 
 TOOL_EXECUTORS = {

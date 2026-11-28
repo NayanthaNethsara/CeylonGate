@@ -11,8 +11,11 @@ from a2a.types import (
     AgentCard,
     AgentInterface,
     AgentSkill,
+    HTTPAuthSecurityScheme,
     ListTasksRequest,
     ListTasksResponse,
+    SecurityRequirement,
+    SecurityScheme,
     Task,
 )
 from cg_common.config import get_settings
@@ -36,6 +39,16 @@ def agent_card() -> AgentCard:
             )
         ],
         capabilities=AgentCapabilities(streaming=False, push_notifications=True),
+        security_schemes={
+            "bearer": SecurityScheme(
+                http_auth_security_scheme=HTTPAuthSecurityScheme(
+                    scheme="bearer",
+                    bearer_format="JWT",
+                    description="WSO2 on-behalf-of token for the guest, plus X-CG-Consent",
+                )
+            )
+        },
+        security_requirements=[SecurityRequirement(schemes={"bearer": {}})],
         default_input_modes=["application/json"],
         default_output_modes=["application/json", "text/plain"],
         skills=[

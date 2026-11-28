@@ -16,8 +16,6 @@ TRANSITIONS: dict[str | None, set[str]] = {
     "rejected": set(),
 }
 
-TERMINAL = {"completed", "rejected"}
-
 
 def can_move(current: str | None, target: str) -> bool:
     return target in TRANSITIONS.get(current, set())

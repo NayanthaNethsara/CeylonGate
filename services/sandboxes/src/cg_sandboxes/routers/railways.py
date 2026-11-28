@@ -1,7 +1,6 @@
 from datetime import date, time
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.quota import Allocation, split_added_capacity
 from cg_common.web import InternalOnly
@@ -9,7 +8,14 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from cg_sandboxes.common import Channel, available, departure_at, ensure_capacity, reference
+from cg_sandboxes.common import (
+    Channel,
+    available,
+    departure_at,
+    ensure_capacity,
+    quota_policy,
+    reference,
+)
 from cg_sandboxes.db import Session
 from cg_sandboxes.models import RailBooking, Run, Train
 
@@ -34,6 +40,8 @@ class RunOut(BaseModel):
     available_partner: int
     available_citizen: int
     load_factor: float
+    status: str
+    cancel_reason: str | None
 
 
 class BookingIn(BaseModel):
@@ -54,14 +62,37 @@ class CarriageIn(BaseModel):
     seats: int = Field(gt=0, le=200)
 
 
+class TrainStatusIn(BaseModel):
+    status: Literal["running", "cancelled"]
+    date_from: date
+    date_to: date
+    reason: str | None = None
+
+
+class TrainStatusOut(BaseModel):
+    train_no: str
+    status: str
+    date_from: date
+    date_to: date
+    runs: int
+
+
+class AffectedBookings(BaseModel):
+    total: int
+    partner: int
+    citizen: int
+    pnrs: list[str]
+
+
 def _allocation(run: Run) -> Allocation:
     return Allocation(run.capacity, run.citizen_quota, run.booked_partner, run.booked_citizen)
 
 
-def _run_out(run: Run, train: Train) -> RunOut:
+def _run_out(run: Run, train: Train, release_hours: int) -> RunOut:
     departure = departure_at(run.date, train.depart_time)
     allocation = _allocation(run)
     booked = run.booked_partner + run.booked_citizen
+    running = run.status == "running"
     return RunOut(
         run_id=run.run_id,
         train_no=train.train_no,
@@ -77,9 +108,15 @@ def _run_out(run: Run, train: Train) -> RunOut:
         citizen_quota=run.citizen_quota,
         booked_partner=run.booked_partner,
         booked_citizen=run.booked_citizen,
-        available_partner=available(allocation, "partner", departure),
-        available_citizen=available(allocation, "citizen", departure),
+        available_partner=available(allocation, "partner", departure, release_hours)
+        if running
+        else 0,
+        available_citizen=available(allocation, "citizen", departure, release_hours)
+        if running
+        else 0,
         load_factor=round(booked / run.capacity, 3) if run.capacity else 1.0,
+        status=run.status,
+        cancel_reason=run.cancel_reason,
     )
 
 
@@ -111,20 +148,28 @@ async def search_trains(
     if travel_class:
         query = query.where(Run.travel_class == travel_class)
     rows = await session.execute(query.order_by(Run.date, Train.depart_time, Run.travel_class))
-    return [_run_out(run, train) for run, train in rows.all()]
+    release_hours = (await quota_policy(session)).release_hours
+    return [_run_out(run, train, release_hours) for run, train in rows.all()]
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def read_run(run_id: str, session: Session) -> RunOut:
-    return _run_out(*await _load_run(session, run_id))
+    run, train = await _load_run(session, run_id)
+    return _run_out(run, train, (await quota_policy(session)).release_hours)
 
 
 @router.post("/bookings", response_model=BookingOut, status_code=201)
 async def create_booking(body: BookingIn, session: Session) -> BookingOut:
     run, train = await _load_run(session, body.run_id, lock=True)
+    if run.status == "cancelled":
+        raise CGError("RUN_CANCELLED", f"Train {train.train_no} on {run.date} is cancelled")
     seats = len(body.travellers)
     ensure_capacity(
-        _allocation(run), body.channel, departure_at(run.date, train.depart_time), seats
+        _allocation(run),
+        body.channel,
+        departure_at(run.date, train.depart_time),
+        seats,
+        (await quota_policy(session)).release_hours,
     )
     if body.channel == "partner":
         run.booked_partner += seats
@@ -169,9 +214,55 @@ async def cancel_booking(pnr: str, session: Session) -> BookingOut:
 @router.post("/runs/{run_id}/carriages", response_model=RunOut)
 async def add_carriage(run_id: str, body: CarriageIn, session: Session) -> RunOut:
     run, train = await _load_run(session, run_id, lock=True)
-    reserved, _ = split_added_capacity(body.seats, get_settings().citizen_quota_ratio)
+    policy = await quota_policy(session)
+    reserved, _ = split_added_capacity(body.seats, policy.railways_ratio)
     run.capacity += body.seats
     run.citizen_quota += reserved
     run.carriages += 1
     await session.commit()
-    return _run_out(run, train)
+    return _run_out(run, train, policy.release_hours)
+
+
+def _run_window(train_no: str, date_from: date, date_to: date) -> Any:
+    return select(Run).where(Run.train_no == train_no, Run.date >= date_from, Run.date <= date_to)
+
+
+@router.post("/trains/{train_no}/status", response_model=TrainStatusOut)
+async def set_train_status(train_no: str, body: TrainStatusIn, session: Session) -> TrainStatusOut:
+    if await session.get(Train, train_no) is None:
+        raise CGError("NOT_FOUND", f"Train {train_no} not found")
+    runs = list(await session.scalars(_run_window(train_no, body.date_from, body.date_to)))
+    for run in runs:
+        run.status = body.status
+        run.cancel_reason = body.reason if body.status == "cancelled" else None
+    await session.commit()
+    return TrainStatusOut(
+        train_no=train_no,
+        status=body.status,
+        date_from=body.date_from,
+        date_to=body.date_to,
+        runs=len(runs),
+    )
+
+
+@router.get("/bookings/affected", response_model=AffectedBookings)
+async def affected_bookings(
+    session: Session, train_no: str, date_from: date, date_to: date
+) -> AffectedBookings:
+    run_ids = select(Run.run_id).where(
+        Run.train_no == train_no, Run.date >= date_from, Run.date <= date_to
+    )
+    bookings = list(
+        await session.scalars(
+            select(RailBooking).where(
+                RailBooking.run_id.in_(run_ids), RailBooking.status == "booked"
+            )
+        )
+    )
+    partner = sum(1 for booking in bookings if booking.channel == "partner")
+    return AffectedBookings(
+        total=len(bookings),
+        partner=partner,
+        citizen=len(bookings) - partner,
+        pnrs=[booking.pnr for booking in bookings],
+    )

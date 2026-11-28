@@ -5,11 +5,13 @@ import yaml
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.models import PolicyValue
+from cg_gateway.sandbox import sandbox_call
 
 FEES = yaml.safe_load((Path(__file__).parent / "fees.yaml").read_text())
 
 DEFAULTS: dict[str, Any] = {
-    "citizen_quota.ratio": 0.3,
+    "citizen_quota.railways": 0.3,
+    "citizen_quota.wildlife": 0.3,
     "quota.release_hours": 48,
     "consent.lifetime_minutes": 30,
     "partner.default_rate_limit": 60,
@@ -35,3 +37,18 @@ async def set_policy_value(session: AsyncSession, key: str, value: Any) -> None:
         session.add(PolicyValue(key=key, value={"v": value}))
     else:
         row.value = {"v": value}
+
+
+QUOTA_KEYS = ("citizen_quota.railways", "citizen_quota.wildlife", "quota.release_hours")
+
+
+async def push_quota(session: AsyncSession) -> None:
+    await sandbox_call(
+        "PUT",
+        "/admin/quota",
+        json={
+            "railways_ratio": await policy_value(session, "citizen_quota.railways"),
+            "wildlife_ratio": await policy_value(session, "citizen_quota.wildlife"),
+            "release_hours": await policy_value(session, "quota.release_hours"),
+        },
+    )

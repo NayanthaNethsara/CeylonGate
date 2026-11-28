@@ -11,6 +11,7 @@ ceylongate-core = { workspace = true }
 cg-common = { workspace = true }
 cg-sandboxes = { workspace = true }
 cg-gateway = { workspace = true }
+cg-sovereign = { workspace = true }
 
 [dependency-groups]
 dev = [

@@ -2,8 +2,7 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Annotated
 
-from cg_common.config import get_settings
-from cg_common.db import Database
+from cg_common.db import Database, service_database
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +11,7 @@ from cg_gateway.models import SCHEMA
 
 @lru_cache
 def get_database() -> Database:
-    return Database(get_settings().database_url, [SCHEMA])
+    return service_database(SCHEMA)
 
 
 async def session_dependency() -> AsyncIterator[AsyncSession]:

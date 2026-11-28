@@ -7,7 +7,15 @@ from fastapi import FastAPI
 from cg_gateway.db import get_database
 from cg_gateway.mcp_server import mcp
 from cg_gateway.models import Base
-from cg_gateway.routers import consents, events, internal, local_oauth, partner_portal, wellknown
+from cg_gateway.routers import (
+    a2a_proxy,
+    consents,
+    events,
+    internal,
+    local_oauth,
+    partner_portal,
+    wellknown,
+)
 from cg_gateway.seed import is_seeded, reset_and_seed
 
 mcp_app = mcp.http_app(path="/")
@@ -27,6 +35,6 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = create_service_app("gateway", lifespan=lifespan)
-for module in (consents, partner_portal, internal, events, wellknown, local_oauth):
+for module in (consents, partner_portal, internal, events, wellknown, local_oauth, a2a_proxy):
     app.include_router(module.router)
 app.mount("/mcp", mcp_app)

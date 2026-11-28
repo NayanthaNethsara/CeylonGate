@@ -162,7 +162,7 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
 
             approved_consent = await gateway.client.post(
                 f"/consents/requests/{consent_req_id}/approve",
-                headers=guest_headers,
+                headers=await gateway.staff("anna@example.de"),
             )
             assert approved_consent.status_code == 200, approved_consent.text
 

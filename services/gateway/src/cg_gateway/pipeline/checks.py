@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 
 from cg_common.auth import Principal
 from cg_common.cache import get_cache
+from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
 from cg_common.sealing import unseal
@@ -35,12 +36,20 @@ async def resolve_partner_id(session: AsyncSession, principal: Principal) -> str
     return principal.partner_id
 
 
+def require_resource_audience(principal: Principal) -> None:
+    settings = get_settings()
+    if settings.auth_provider == "local" or settings.wso2_mcp_audience_check:
+        principal.require_app(settings.wso2_mcp_resource)
+
+
 async def authenticate(session: AsyncSession, ctx: CallContext) -> None:
     if ctx.principal is None:
         raise CGError("UNAUTHENTICATED", "Bearer token required")
     await resolve_partner_id(session, ctx.principal)
-    if ctx.channel == "partner" and not ctx.principal.partner_id:
-        raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
+    if ctx.channel == "partner":
+        if not ctx.principal.partner_id:
+            raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
+        require_resource_audience(ctx.principal)
 
 
 async def partner_status(session: AsyncSession, ctx: CallContext) -> None:
@@ -60,22 +69,27 @@ async def partner_status(session: AsyncSession, ctx: CallContext) -> None:
     ctx.partner = partner
 
 
-async def credential(session: AsyncSession, ctx: CallContext) -> None:
-    if ctx.channel != "partner" or ctx.principal is None:
-        return
+async def live_key(session: AsyncSession, principal: Principal) -> PartnerCredential:
     key = await session.scalar(
         select(PartnerCredential).where(
-            PartnerCredential.client_id == ctx.principal.agent_client_id,
-            PartnerCredential.partner_id == ctx.partner_id,
+            PartnerCredential.client_id == principal.agent_client_id,
+            PartnerCredential.partner_id == principal.partner_id,
         )
     )
     if key is None:
         raise CGError("KEY_REVOKED", "This agent key is not registered for the partner")
-    now = datetime.now(UTC)
     if key.revoked_at is not None:
         raise CGError("KEY_REVOKED", "This agent key has been revoked")
-    if _aware(key.expires_at) <= now:
+    if _aware(key.expires_at) <= datetime.now(UTC):
         raise CGError("KEY_EXPIRED", "This agent key has expired")
+    return key
+
+
+async def credential(session: AsyncSession, ctx: CallContext) -> None:
+    if ctx.channel != "partner" or ctx.principal is None:
+        return
+    key = await live_key(session, ctx.principal)
+    now = datetime.now(UTC)
     if key.environment != ctx.environment:
         raise CGError(
             "WRONG_ENVIRONMENT",

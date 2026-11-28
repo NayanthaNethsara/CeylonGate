@@ -67,7 +67,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await database.dispose()
 
 
-app = create_service_app("gov-portal-api", lifespan=lifespan)
+app = create_service_app(
+    "gov-portal-api",
+    accepted_apps=lambda settings: (settings.wso2_ceylongate_client_id,),
+    lifespan=lifespan,
+)
 for module in (
     me,
     home,

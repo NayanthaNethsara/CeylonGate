@@ -33,6 +33,7 @@ from cg_gateway.models import (
 router = APIRouter(tags=["partners"])
 
 KEY_MANAGERS = {"owner", "developer"}
+BILLING_VIEWERS = {"owner", "finance"}
 
 
 class ApplicationIn(BaseModel):
@@ -58,8 +59,11 @@ async def apply(body: ApplicationIn, session: Session) -> ApplicationOut:
 
 
 async def _portal_user(session: Session, principal: Any) -> tuple[PartnerUser, Partner]:
-    if not principal.email:
+    if principal.kind != "user":
         raise CGError("FORBIDDEN", "Sign in with your partner portal account")
+    principal.require_app(get_settings().wso2_ceylongate_client_id)
+    if not principal.email or not principal.email_verified:
+        raise CGError("FORBIDDEN", "Sign in with your verified partner portal account")
     user = await session.scalar(select(PartnerUser).where(PartnerUser.email == principal.email))
     if user is None:
         raise CGError("FORBIDDEN", "This account is not a partner portal user")
@@ -146,7 +150,8 @@ class BillingLine(BaseModel):
 
 @router.get("/partner/billing", response_model=list[BillingLine])
 async def billing(principal: CurrentPrincipal, session: Session) -> list[BillingLine]:
-    _, partner = await _portal_user(session, principal)
+    user, partner = await _portal_user(session, principal)
+    _require_role(user, BILLING_VIEWERS, "see billing")
     rows = await session.execute(
         select(
             MeterEvent.action,
@@ -228,9 +233,13 @@ class CredentialSecret(BaseModel):
     client_secret: str
 
 
+def _require_role(user: PartnerUser, roles: set[str], action: str) -> None:
+    if user.role not in roles:
+        raise CGError("FORBIDDEN", f"Your partner portal role cannot {action}")
+
+
 def _require_key_manager(user: PartnerUser) -> None:
-    if user.role not in KEY_MANAGERS:
-        raise CGError("FORBIDDEN", "Only owners and developers manage agent keys")
+    _require_role(user, KEY_MANAGERS, "manage agent keys")
     if get_settings().auth_provider != "local":
         raise CGError(
             "UPSTREAM_ERROR", "Agent keys are managed through the identity server admin API"
@@ -371,7 +380,7 @@ async def update_webhook(
     body: WebhookIn, principal: CurrentPrincipal, session: Session
 ) -> WebhookOut:
     user, partner = await _portal_user(session, principal)
-    _require_key_manager(user)
+    _require_role(user, KEY_MANAGERS, "change the webhook")
     registered = urlsplit(partner.agent_card_url or "")
     wanted = urlsplit(body.webhook_url)
     if not registered.netloc or (wanted.scheme, wanted.netloc) != (
@@ -430,14 +439,16 @@ class DeliveryOut(BaseModel):
 
 @router.post("/partner/webhook/test", response_model=DeliveryOut)
 async def test_webhook(principal: CurrentPrincipal, session: Session) -> DeliveryOut:
-    _, partner = await _portal_user(session, principal)
+    user, partner = await _portal_user(session, principal)
+    _require_role(user, KEY_MANAGERS, "send test events")
     delivery = await deliver_signed(session, partner, "test.event", {"partner_id": partner.id})
     return DeliveryOut.model_validate(delivery, from_attributes=True)
 
 
 @router.get("/partner/webhook/deliveries", response_model=list[DeliveryOut])
 async def deliveries(principal: CurrentPrincipal, session: Session) -> list[DeliveryOut]:
-    _, partner = await _portal_user(session, principal)
+    user, partner = await _portal_user(session, principal)
+    _require_role(user, KEY_MANAGERS, "see webhook deliveries")
     rows = await session.scalars(
         select(WebhookDelivery)
         .where(WebhookDelivery.partner_id == partner.id)

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from cg_portal.access import CurrentStaff
+from cg_portal.catalogue import PARK_OFFICES
 from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
 from cg_portal.models import Office, PolicyChange, Staff, Suggestion, TaskDone
@@ -71,7 +72,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link=f"/staff/workbench?case={case['id']}",
                 )
             )
-    if staff.role == "warden":
+    if staff.role == "warden" and staff.office_id == PARK_OFFICES["yala"]:
         for case in await sovereign(
             "GET",
             "/internal/cases",

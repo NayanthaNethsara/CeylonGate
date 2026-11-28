@@ -139,3 +139,10 @@ ETA_RULES = [
     ("R5_ACCOMMODATION", "No accommodation for the first night (asks the partner)"),
     ("R6_STAY_LENGTH", "Stay over the day limit"),
 ]
+
+
+PARK_OFFICES = {"yala": "off_yala"}
+
+
+def park_office(target: str) -> str:
+    return PARK_OFFICES[target.split("-")[0]]

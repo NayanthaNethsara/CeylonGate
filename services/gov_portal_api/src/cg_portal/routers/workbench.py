@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from cg_portal.access import Grant, requires
+from cg_portal.catalogue import PARK_OFFICES, park_office
 from cg_portal.clients import gateway, sovereign
 
 router = APIRouter(prefix="/workbench", tags=["workbench"])
@@ -20,6 +21,8 @@ async def _case(grant: Grant, case_id: str) -> dict[str, Any]:
     case = await sovereign("GET", f"/internal/cases/{case_id}")
     if case["summary"]["skill"] != _skill(grant):
         raise CGError("FORBIDDEN", "This case belongs to another department")
+    if case["summary"]["skill"] == "group_permit_request":
+        grant.require_office(park_office(str(case["request"]["block"])))
     return case
 
 
@@ -75,6 +78,7 @@ async def stats(_grant: Decide) -> dict[str, Any]:
 def _require_warden(grant: Grant) -> None:
     if grant.qualifier != "permits":
         raise CGError("FORBIDDEN", "Refunds are decided by wardens")
+    grant.require_office(PARK_OFFICES["yala"])
 
 
 @router.get("/refunds")

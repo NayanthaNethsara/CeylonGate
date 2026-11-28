@@ -5,6 +5,7 @@ from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_gateway.db import get_database
+from cg_gateway.mcp_auth import RequireAgentToken
 from cg_gateway.mcp_server import mcp
 from cg_gateway.models import Base
 from cg_gateway.routers import (
@@ -37,4 +38,4 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = create_service_app("gateway", lifespan=lifespan)
 for module in (consents, partner_portal, internal, events, wellknown, local_oauth, a2a_proxy):
     app.include_router(module.router)
-app.mount("/mcp", mcp_app)
+app.mount("/mcp", RequireAgentToken(mcp_app))

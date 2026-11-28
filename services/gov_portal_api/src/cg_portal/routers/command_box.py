@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
+from cg_portal.catalogue import park_office
 from cg_portal.clients import gateway
 from cg_portal.db import Session
 from cg_portal.models import StateChange
@@ -260,6 +261,9 @@ async def confirm(
         raise CGError("VALIDATION_ERROR", NOT_UNDERSTOOD)
     if any(change.service != grant.staff.department_id for change in changes):
         raise CGError("FORBIDDEN", "You can only publish changes for your own department")
+    for change in changes:
+        if change.service == "wildlife":
+            grant.require_office(park_office(change.target))
     published: list[dict[str, Any]] = []
     for change in changes:
         if change.action == "no_change":

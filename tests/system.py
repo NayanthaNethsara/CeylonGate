@@ -74,7 +74,13 @@ class Gateway:
 
 
 def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -> str:
-    return issue_local_token(subject, email=email, name="Anna Müller")
+    return issue_local_token(
+        subject,
+        email=email,
+        name="Anna Müller",
+        azp=get_settings().wso2_ceylongate_client_id,
+        email_verified=True,
+    )
 
 
 async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:

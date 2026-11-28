@@ -17,9 +17,16 @@ async def jwks() -> dict[str, Any]:
 @router.get("/oauth-protected-resource")
 async def oauth_protected_resource() -> dict[str, Any]:
     settings = get_settings()
+    issuer = (
+        settings.resolved_wso2_issuer
+        if settings.auth_provider == "wso2"
+        else f"{settings.public_gateway_url.rstrip('/')}/local/oauth2"
+    )
     return {
         "resource": settings.wso2_mcp_resource,
-        "authorization_servers": [settings.wso2_base_url] if settings.wso2_base_url else [],
+        "resource_name": "CeylonGate government services",
+        "authorization_servers": [issuer] if issuer else [],
         "scopes_supported": ALL_SCOPES,
         "bearer_methods_supported": ["header"],
+        "resource_documentation": f"{settings.public_gateway_url.rstrip('/')}/docs",
     }

@@ -26,9 +26,19 @@ class Principal(BaseModel):
     scopes: set[str]
     channel: Channel
     token_id: str
+    issued_for: frozenset[str] = frozenset()
+    auth_methods: frozenset[str] = frozenset()
+    email_verified: bool = False
 
     def has_scope(self, scope: str) -> bool:
         return scope in self.scopes
+
+    def issued_to(self, *apps: str) -> bool:
+        return any(app and app in self.issued_for for app in apps)
+
+    def require_app(self, *apps: str) -> None:
+        if not self.issued_to(*apps):
+            raise CGError("UNAUTHENTICATED", "This token was issued for another application")
 
 
 class _JwksCache:
@@ -81,6 +91,14 @@ def _scopes(payload: dict[str, Any]) -> set[str]:
     return set()
 
 
+def _as_set(raw: Any) -> frozenset[str]:
+    if isinstance(raw, str):
+        return frozenset(item for item in raw.split() if item)
+    if isinstance(raw, list):
+        return frozenset(str(item) for item in raw if item)
+    return frozenset()
+
+
 def principal_from_claims(payload: dict[str, Any]) -> Principal:
     subject = str(payload["sub"])
     scopes = _scopes(payload)
@@ -96,12 +114,19 @@ def principal_from_claims(payload: dict[str, Any]) -> Principal:
     raw_nic = payload.get("nic")
     nic = str(raw_nic).strip().upper() if raw_nic else None
     aut = str(payload.get("aut") or "").upper()
+    issued_for = _as_set(payload.get("aud")) | {
+        str(value) for value in (payload.get("azp"), payload.get("client_id")) if value
+    }
+    methods = _as_set(payload.get("amr")) | _as_set(payload.get("acr"))
     common: dict[str, Any] = {
         "subject": subject,
         "scopes": scopes,
         "token_id": token_id,
-        "email": str(email) if email else None,
+        "email": str(email).lower() if email else None,
         "display_name": str(name) if name else None,
+        "issued_for": issued_for,
+        "auth_methods": frozenset(method.lower() for method in methods),
+        "email_verified": payload.get("email_verified") in (True, "true"),
     }
 
     if isinstance(act, dict) and act.get("sub"):

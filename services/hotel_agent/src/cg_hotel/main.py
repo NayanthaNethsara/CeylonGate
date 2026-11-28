@@ -33,7 +33,7 @@ class DemoLoginOut(BaseModel):
 async def demo_login(body: DemoLoginIn) -> DemoLoginOut:
     if get_settings().auth_provider != "local":
         raise CGError("NOT_FOUND", "Demo sign-in is only available with AUTH_PROVIDER=local")
-    subject = "anna.mueller" if body.email == "anna@example.de" else body.email.split("@")[0]
+    subject = body.email.strip().lower()
     token = issue_local_token(
         subject,
         scopes=[
@@ -44,8 +44,10 @@ async def demo_login(body: DemoLoginIn) -> DemoLoginOut:
             "immigration:eta.submit",
         ],
         lifetime_seconds=3600,
-        email=body.email,
+        email=subject,
         name=body.name,
+        azp=get_settings().wso2_cinnamon_client_id,
+        email_verified=True,
     )
     return DemoLoginOut(access_token=token, subject=subject, name=body.name)
 
@@ -91,7 +93,9 @@ async def session_status(
     return await refresh_session_status(session, bearer_token(authorization))
 
 
-app = create_service_app("hotel-agent")
+app = create_service_app(
+    "hotel-agent", accepted_apps=lambda settings: (settings.wso2_cinnamon_client_id,)
+)
 app.include_router(api_router)
 app.include_router(webhook.router)
 app.include_router(a2a_server.router)

@@ -1,9 +1,12 @@
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway, sovereign
+from cg_portal.db import Session
+from cg_portal.models import Staff
 
 router = APIRouter(prefix="/auditor", tags=["auditor"])
 ReadAudit = Annotated[Grant, Depends(requires("read_audit"))]
@@ -11,6 +14,15 @@ ReadAudit = Annotated[Grant, Depends(requires("read_audit"))]
 
 def _all(grant: Grant) -> bool:
     return grant.scope_rule == "all"
+
+
+async def _actors(grant: Grant, session: Session) -> dict[str, Any]:
+    if grant.scope_rule == "own_department":
+        staff = await session.scalars(
+            select(Staff.id).where(Staff.department_id == grant.staff.department_id)
+        )
+        return {"actor_ids": ",".join(staff)}
+    return {"actor_id": grant.staff.id}
 
 
 @router.get("/metrics")
@@ -25,18 +37,18 @@ async def metrics(
 
 
 @router.get("/audit")
-async def audit(grant: ReadAudit, limit: int = 50) -> list[dict[str, Any]]:
+async def audit(grant: ReadAudit, session: Session, limit: int = 50) -> list[dict[str, Any]]:
     params: dict[str, Any] = {"limit": limit}
     if not _all(grant):
-        params["actor_id"] = grant.staff.id
+        params |= await _actors(grant, session)
     return await gateway("GET", "/internal/audit", params=params)
 
 
 @router.get("/refusals")
-async def refusals(grant: ReadAudit, limit: int = 20) -> list[dict[str, Any]]:
+async def refusals(grant: ReadAudit, session: Session, limit: int = 20) -> list[dict[str, Any]]:
     params: dict[str, Any] = {"limit": limit, "refused_only": True}
     if not _all(grant):
-        params["actor_id"] = grant.staff.id
+        params |= await _actors(grant, session)
     return await gateway("GET", "/internal/audit", params=params)
 
 

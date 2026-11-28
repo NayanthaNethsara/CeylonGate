@@ -1,0 +1,199 @@
+from datetime import timedelta
+
+from tests.system import RUN, TODAY, Gateway
+
+WARDEN = "k.perera@wildlife.gov.lk"
+OFFICER = "r.jayasinghe@immigration.gov.lk"
+SUPERVISOR = "n.wickramasinghe@railway.gov.lk"
+ADMIN = "a.rajapaksha@ceylongate.gov.lk"
+WILDLIFE_ADMIN = "m.fernando@wildlife.gov.lk"
+AUDITOR = "d.silva@ceylongate.gov.lk"
+
+
+async def test_me_and_menus_follow_role(gateway: Gateway) -> None:
+    me = (await gateway.portal.get("/me", headers=await gateway.staff(WARDEN))).json()
+    assert me["kind"] == "staff" and me["staff"]["role"] == "warden"
+    assert "command_box" in me["tools"] and "partners" not in me["tools"]
+    assert {grant["permission"] for grant in me["permissions"]} == {
+        "publish_field_update",
+        "decide_case",
+        "read_audit",
+    }
+    citizen = (await gateway.portal.get("/me", headers=await gateway.citizen())).json()
+    assert citizen == {**citizen, "kind": "citizen", "name": "Nimal Perera"}
+
+
+async def test_routes_refuse_roles_without_permission(gateway: Gateway) -> None:
+    officer = await gateway.staff(OFFICER)
+    refused = await gateway.portal.post(
+        "/command-box/interpret", headers=officer, json={"text": "Close Block 1"}
+    )
+    assert refused.json()["error"]["code"] == "FORBIDDEN"
+    warden = await gateway.staff(WARDEN)
+    assert (await gateway.portal.get("/admin/partners", headers=warden)).status_code == 403
+    unknown = await gateway.staff("someone@example.com")
+    assert (await gateway.portal.get("/tasks", headers=unknown)).status_code == 403
+
+
+async def test_department_admin_only_sees_own_department(gateway: Gateway) -> None:
+    rows = (
+        await gateway.portal.get("/admin/staff", headers=await gateway.staff(WILDLIFE_ADMIN))
+    ).json()
+    assert {row["department_id"] for row in rows} == {"wildlife"}
+    refused = await gateway.portal.post(
+        "/admin/staff",
+        headers=await gateway.staff(WILDLIFE_ADMIN),
+        json={
+            "name": "New Officer",
+            "email": "new@immigration.gov.lk",
+            "office_id": "off_imm_kandy",
+            "role": "immigration_officer",
+        },
+    )
+    assert refused.json()["error"]["code"] == "FORBIDDEN"
+
+
+async def test_two_person_rule_and_effective_date(gateway: Gateway) -> None:
+    admin = await gateway.staff(ADMIN)
+    own = await gateway.portal.post(
+        "/admin/policies/changes",
+        headers=admin,
+        json={
+            "key": "consent.lifetime_minutes",
+            "new_value": 20,
+            "effective_from": (TODAY + timedelta(days=400)).isoformat(),
+            "reason": "Shorter consents",
+        },
+    )
+    assert own.status_code == 201
+    self_approval = await gateway.portal.post(
+        f"/admin/policies/changes/{own.json()['id']}/approve", headers=admin
+    )
+    assert self_approval.json()["error"]["code"] == "SELF_APPROVAL"
+    wildlife_admin = await gateway.staff(WILDLIFE_ADMIN)
+    cannot = await gateway.portal.post(
+        "/admin/policies/changes/pch_stay_length/approve", headers=wildlife_admin
+    )
+    assert cannot.status_code == 403
+
+    approved = await gateway.portal.post(
+        "/admin/policies/changes/pch_stay_length/approve", headers=admin
+    )
+    assert approved.json()["status"] == "approved" and approved.json()["applied"] is False
+    assert (await gateway.sovereign.get("/internal/rules")).json()["R6_STAY_LENGTH.max_days"] == 30
+
+    from cg_portal.db import get_database
+    from cg_portal.policies import apply_due_changes
+
+    async with get_database().session() as session:
+        applied = await apply_due_changes(session, today=TODAY + timedelta(days=7))
+    assert applied == ["pch_stay_length"]
+    assert (await gateway.sovereign.get("/internal/rules")).json()["R6_STAY_LENGTH.max_days"] == 60
+
+
+async def test_command_box_interprets_then_publishes_on_confirm(gateway: Gateway) -> None:
+    warden = await gateway.staff(WARDEN)
+    draft = (
+        await gateway.portal.post(
+            "/command-box/interpret",
+            headers=warden,
+            json={"text": "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open."},
+        )
+    ).json()
+    assert [change["action"] for change in draft["changes"]] == ["close_block", "no_change"]
+    assert draft["status"] == "draft" and draft["source"] == "rules"
+    status = (await gateway.portal.get("/command-box/park-status", headers=warden)).json()
+    assert all(block["closed_to"] is None for block in status)
+
+    published = (
+        await gateway.portal.post(f"/command-box/{draft['id']}/confirm", headers=warden, json={})
+    ).json()
+    assert published["status"] == "confirmed"
+    status = (await gateway.portal.get("/command-box/park-status", headers=warden)).json()
+    block_one = next(block for block in status if block["block_id"] == "yala-b1")
+    assert block_one["status"] == "closed" and block_one["reason"] == "Flooding"
+    tasks = (await gateway.portal.get("/tasks", headers=warden)).json()
+    assert any(task["type"] == "closure_review" for task in tasks)
+
+
+async def test_unclear_command_is_not_understood(gateway: Gateway) -> None:
+    warden = await gateway.staff(WARDEN)
+    draft = (
+        await gateway.portal.post(
+            "/command-box/interpret", headers=warden, json={"text": "Elephants near the gate"}
+        )
+    ).json()
+    assert draft["changes"] == [] and draft["message"].startswith("I could not understand")
+
+
+async def test_capacity_suggestion_and_split(gateway: Gateway) -> None:
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/railways.book_seats",
+        json={
+            "nic": "198845601234",
+            "args": {"run_id": RUN, "travellers": ["198845601234", "C2", "C3", "C4", "C5", "C6"]},
+        },
+    )
+    from cg_portal.db import get_database
+    from cg_portal.demand import scan
+
+    async with get_database().session() as session:
+        created = await scan(session, today=TODAY)
+    assert created
+    supervisor = await gateway.staff(SUPERVISOR)
+    suggestions = (
+        await gateway.portal.get("/supervisor/suggestions?status=open", headers=supervisor)
+    ).json()
+    target = next(item for item in suggestions if item["target"] == RUN)
+    assert target["evidence"]["seats_for_citizens"] == 18
+    approved = (
+        await gateway.portal.post(
+            f"/supervisor/suggestions/{target['id']}/approve", headers=supervisor
+        )
+    ).json()
+    assert approved["run"]["capacity"] == 180
+    assert approved["run"]["citizen_quota"] == 54
+
+
+async def test_partner_onboarding_from_admin(gateway: Gateway) -> None:
+    admin = await gateway.staff(ADMIN)
+    applications = (await gateway.portal.get("/admin/applications", headers=admin)).json()
+    cinnamon = next(item for item in applications if item["partner_name"] == "Cinnamon Life")
+    assert cinnamon["ai_summary"]["source"] == "rules"
+    approved = await gateway.portal.post(
+        f"/admin/applications/{cinnamon['id']}/approve",
+        headers=admin,
+        json={"scopes": ["railways:read", "wildlife:read"], "rate_limit_per_min": 60},
+    )
+    assert approved.json()["status"] == "approved"
+    partners = (await gateway.portal.get("/admin/partners", headers=admin)).json()
+    assert next(row for row in partners if row["id"] == "ptr_cinnamon")["status"] == "active"
+
+
+async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
+    citizen = await gateway.citizen()
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/wildlife.book_permit",
+        json={"nic": "903450342V", "args": {"slot_id": "yala-b5-2026-12-06-morning", "pax": 4}},
+    )
+    bookings = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()
+    assert bookings[0]["service"] == "wildlife" and bookings[0]["channel"] == "citizen"
+    log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()
+    assert log[0]["what"] == "Wildlife issued your safari permit"
+    assert (await gateway.portal.get("/citizen/consents", headers=citizen)).json() == []
+    reply = (
+        await gateway.portal.post("/citizen/turn", headers=citizen, json={"message": "hi"})
+    ).json()
+    assert "not available" in reply["reply"]
+
+
+async def test_auditor_sees_metrics_and_chain(gateway: Gateway) -> None:
+    auditor = await gateway.staff(AUDITOR)
+    verify = (await gateway.portal.get("/auditor/verify", headers=auditor)).json()
+    assert verify["ok"]
+    metrics = (await gateway.portal.get("/auditor/metrics", headers=auditor)).json()
+    assert "revenue_lkr" in metrics and "cases" in metrics
+    warden = await gateway.staff(WARDEN)
+    assert (await gateway.portal.get("/auditor/consents", headers=warden)).json() == []

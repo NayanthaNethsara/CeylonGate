@@ -1,0 +1,125 @@
+from datetime import datetime
+from typing import Any, Literal
+
+from cg_common.errors import CGError
+from cg_common.ids import user_ref
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from cg_portal.access import CurrentCitizen
+from cg_portal.citizen_agent import citizen_turn
+from cg_portal.clients import gateway
+
+router = APIRouter(prefix="/citizen", tags=["citizen"])
+
+PLAIN_ACTIONS = {
+    "railways.book_seats": "Railways booked train seats for you",
+    "railways.cancel_booking": "Railways cancelled a train booking",
+    "wildlife.book_permit": "Wildlife issued your safari permit",
+    "wildlife.cancel_permit": "Wildlife cancelled a permit",
+    "consent.granted": "You allowed a business to act for you",
+    "consent.withdrawn": "You withdrew a business's permission",
+    "consent.denied": "You declined a business's request",
+}
+
+
+class TurnIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    language: Literal["si", "ta", "en"] = "si"
+    session_id: str | None = None
+
+
+class TurnOut(BaseModel):
+    reply: str
+    session_id: str
+    tool_trace: list[dict[str, str]]
+
+
+@router.post("/turn", response_model=TurnOut)
+async def turn(body: TurnIn, nic: CurrentCitizen) -> TurnOut:
+    reply, session_id, trace = await citizen_turn(nic, body.message, body.language, body.session_id)
+    return TurnOut(reply=reply, session_id=session_id, tool_trace=trace)
+
+
+@router.get("/me")
+async def me(nic: CurrentCitizen) -> dict[str, Any]:
+    citizen = await gateway("GET", f"/internal/citizens/{nic}")
+    return {
+        "nic": nic,
+        "name": citizen["name"],
+        "preferred_language": citizen["preferred_language"],
+    }
+
+
+@router.get("/bookings")
+async def bookings(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await gateway("GET", "/internal/bookings", params={"user_ref": user_ref(nic)})
+
+
+async def _own_booking(nic: str, booking_id: str) -> dict[str, Any]:
+    for booking in await bookings(nic):
+        if booking["id"] == booking_id:
+            return booking
+    raise CGError("NOT_FOUND", "Booking not found")
+
+
+@router.post("/bookings/{booking_id}/cancel")
+async def cancel(booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    booking = await _own_booking(nic, booking_id)
+    tool, args = (
+        ("railways.cancel_booking", {"booking_id": booking_id})
+        if booking["service"] == "railways"
+        else ("wildlife.cancel_permit", {"permit_no": booking["sandbox_ref"]})
+    )
+    return await gateway("POST", f"/internal/citizen/tools/{tool}", json={"nic": nic, "args": args})
+
+
+@router.post("/bookings/{booking_id}/decline-alternative")
+async def decline_alternative(booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    booking = await _own_booking(nic, booking_id)
+    if booking["service"] != "wildlife":
+        raise CGError("VALIDATION_ERROR", "Only safari permits can be refunded after a closure")
+    return await gateway(
+        "POST",
+        "/internal/wildlife/refunds",
+        json={
+            "body": {
+                "permit_no": booking["sandbox_ref"],
+                "reason": "Declined the alternative block",
+            },
+            "officer_id": "citizen",
+        },
+    )
+
+
+class DataLogEntry(BaseModel):
+    ts: datetime
+    what: str
+    outcome: str
+
+
+@router.get("/data-log", response_model=list[DataLogEntry])
+async def data_log(nic: CurrentCitizen) -> list[DataLogEntry]:
+    rows = await gateway(
+        "GET", "/internal/audit", params={"on_behalf_of": user_ref(nic), "limit": 100}
+    )
+    return [
+        DataLogEntry(
+            ts=row["ts"],
+            what=PLAIN_ACTIONS.get(row["action"], row["action"]),
+            outcome="done" if row["outcome"] == "allowed" else "refused",
+        )
+        for row in rows
+    ]
+
+
+@router.get("/consents")
+async def consents(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await gateway("GET", "/internal/consents", params={"user_ref": user_ref(nic)})
+
+
+@router.post("/consents/{consent_id}/withdraw")
+async def withdraw(consent_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    return await gateway(
+        "POST", f"/internal/consents/{consent_id}/withdraw", json={"user_ref": user_ref(nic)}
+    )

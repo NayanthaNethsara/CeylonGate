@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down seed scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint clean up down
+.PHONY: sync infra-up infra-down seed scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint clean clean-build up down
 
 sync:
 	uv sync --all-packages
@@ -73,6 +73,10 @@ up:
 
 down:
 	docker compose down --remove-orphans
+
+clean-build:
+	docker compose down -v --remove-orphans
+	docker compose up --build -d --remove-orphans
 
 clean:
 	find . -name ".DS_Store" -delete && rm -rf .pytest_cache .ruff_cache

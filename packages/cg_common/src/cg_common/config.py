@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     wso2_base_url: str = ""
     wso2_jwks_url: str = ""
     wso2_issuer: str = ""
+    wso2_mcp_resource: str = "http://localhost:8000/mcp"
     wso2_jwks_cache_ttl_seconds: int = 300
     local_jwt_secret: str = "local-development-secret-change-me-0123456789"
     local_jwt_issuer: str = "ceylongate-local"
@@ -33,6 +34,13 @@ class Settings(BaseSettings):
     gov_portal_api_url: str = "http://localhost:8030"
     public_gateway_url: str = "http://localhost:8000"
     gov_web_url: str = "http://localhost:3000"
+    hotel_agent_url: str = "http://localhost:8100"
+    public_hotel_agent_url: str = "http://localhost:8100"
+    hotel_client_id: str = "cl_cinnamon_concierge_01"
+    hotel_client_secret: str = "cinnamon-dev-secret"
+    hotel_agent_id: str = ""
+    hotel_agent_secret: str = ""
+    hotel_agent_redirect_uri: str = "http://localhost:8100/callback"
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"

@@ -72,7 +72,7 @@ async def current_staff(
 
 
 def citizen_nic(principal: Principal) -> str:
-    nic = principal.subject.strip().upper()
+    nic = (principal.nic or principal.subject).strip().upper()
     if principal.kind != "user" or not NIC_PATTERN.match(nic):
         raise CGError("FORBIDDEN", "Sign in with your NIC to use citizen services")
     return nic

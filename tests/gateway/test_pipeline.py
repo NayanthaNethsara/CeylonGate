@@ -240,3 +240,21 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
     await gateway.tool("wildlife.get_park_status", token, {})
     metrics = (await gateway.internal("GET", "/internal/metrics")).json()
     assert metrics["partner_calls"] == 1 and metrics["revenue_lkr"] == 1
+
+
+async def test_partner_id_resolved_from_client_id_claim(gateway: Gateway) -> None:
+    from cg_common.auth import issue_local_token
+
+    token = issue_local_token(
+        "agent-uuid-hill",
+        ["railways:read"],
+        aut="AGENT",
+        client_id="cl_hillcountry_agent",
+    )
+    # Without explicit cg_partner_id, gateway resolves partner_id via PartnerCredential.client_id
+    token_by_sub = issue_local_token("cl_hillcountry_agent", ["railways:read"], aut="AGENT")
+    res = await gateway.tool("railways.search_trains", token_by_sub, {"origin": "Kandy"})
+    assert "runs" in res
+    assert (await gateway.tool("railways.search_trains", token, {"origin": "Kandy"}))["error"] == (
+        "FORBIDDEN"
+    )

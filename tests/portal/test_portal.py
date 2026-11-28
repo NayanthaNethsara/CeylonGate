@@ -173,6 +173,8 @@ async def test_partner_onboarding_from_admin(gateway: Gateway) -> None:
 
 async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
     citizen = await gateway.citizen()
+    blocks = await gateway.portal.get("/citizen/park-status", headers=citizen)
+    assert blocks.status_code == 200 and len(blocks.json()) == 5
     await gateway.internal(
         "POST",
         "/internal/citizen/tools/wildlife.book_permit",

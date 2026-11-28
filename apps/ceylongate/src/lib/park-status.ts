@@ -1,25 +1,18 @@
 import type { KeyValue } from "@/components/section-card";
 import type { ParkBlock } from "@/lib/api";
 
-function describeReopening(reopensAt: string | null): string {
-  if (!reopensAt) {
-    return "";
-  }
-  const date = new Date(reopensAt);
-  return Number.isNaN(date.getTime())
-    ? ` · reopens ${reopensAt}`
-    : ` until ${date.toLocaleDateString()}`;
-}
-
 export function parkBlockRows(blocks: ParkBlock[]): KeyValue[] {
   return blocks.map((block) => {
-    const open = block.status.toUpperCase() === "OPEN";
+    const open = block.status === "open";
+    const scheduled = open && block.closed_to;
     return {
-      label: block.block_code.replace("-", " block "),
+      label: block.name,
       value: open
-        ? "Open"
-        : `Closed${block.reason ? ` · ${block.reason}` : ""}${describeReopening(block.reopens_at)}`,
-      tone: open ? "primary" : "problem",
+        ? scheduled
+          ? `Open · closure planned ${block.closed_from} to ${block.closed_to}`
+          : "Open"
+        : `Closed until ${block.closed_to ?? "further notice"}${block.reason ? ` · ${block.reason}` : ""}`,
+      tone: open && !scheduled ? "primary" : "problem",
     };
   });
 }

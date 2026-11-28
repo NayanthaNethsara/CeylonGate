@@ -1,30 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { GovernmentLine } from "@/components/brand";
 import { ChoiceToggle } from "@/components/choice-toggle";
+import { navFor } from "@/components/gov-nav";
+import { Persona, Portal } from "@/components/portal-layout";
 import { SignOutButton } from "@/components/sign-out-button";
-import { Persona, Portal, type PortalNav } from "@/components/portal-layout";
-
-type StaffRole = "warden" | "immigration" | "supervisor";
-
-const myWork = { label: "My work", to: "/staff" };
-
-const staff: Record<StaffRole, { role: string; name: string; tools: PortalNav["items"] }> = {
-  warden: {
-    role: "Wildlife warden",
-    name: "K. Perera · Yala",
-    tools: [myWork, { label: "Command Box", to: "/staff/command" }],
-  },
-  immigration: {
-    role: "Immigration officer",
-    name: "R. Jayasinghe · Battaramulla",
-    tools: [myWork, { label: "Workbench", to: "/staff/workbench" }],
-  },
-  supervisor: {
-    role: "Railways supervisor",
-    name: "N. Wickramasinghe · Kandy",
-    tools: [myWork, { label: "Capacity", to: "/staff/capacity" }],
-  },
-};
+import { useMe, usePortalEvents } from "@/lib/queries";
 
 const languages = [
   { value: "si", label: "සිං", lang: "si" },
@@ -33,35 +13,41 @@ const languages = [
 ];
 
 export function StaffPortal({
-  role,
   footer,
+  actions,
   children,
 }: {
-  role: StaffRole;
   footer?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const [language, setLanguage] = useState("en");
-  const member = staff[role];
+  const me = useMe().data;
+  const staff = me?.staff;
+  usePortalEvents(Boolean(staff));
 
   return (
     <Portal
       nav={{
         label: "Your tools",
-        items: member.tools,
+        items: navFor(me?.kind === "staff" ? me.tools : []),
         note: "You see the tools your role allows. Roles are set by your department admin.",
       }}
       footer={footer}
       subtitle={<GovernmentLine prefix="Officer workspace" />}
       actions={
         <>
+          {actions}
           <ChoiceToggle
             label="Interface language"
             choices={languages}
             value={language}
             onChange={setLanguage}
           />
-          <Persona role={member.role} name={member.name} />
+          <Persona
+            role={staff?.role_label}
+            name={staff ? `${staff.name} · ${staff.office}` : "Signing in…"}
+          />
           <SignOutButton />
         </>
       }

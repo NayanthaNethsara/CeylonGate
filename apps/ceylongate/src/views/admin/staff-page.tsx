@@ -1,9 +1,11 @@
-import { useState } from "react";
-import { PageHeader } from "@/components/typography";
+import { useState, type FormEvent } from "react";
+import { DataSourceBadge } from "@/components/data-source-badge";
+import { Note, PageHeader } from "@/components/typography";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -27,124 +29,32 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatColomboDateTime } from "@/lib/format";
+import { useInviteStaff, useMe, useRoles, useStaffList, useUpdateStaff } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
 type Option = { value: string; label: string };
 
-const departments: Option[] = [
-  { value: "all", label: "All departments" },
-  { value: "wildlife", label: "Wildlife Conservation" },
-  { value: "immigration", label: "Immigration and Emigration" },
-  { value: "railways", label: "Sri Lanka Railways" },
-];
-
-const offices: Option[] = [
-  { value: "immigration-kandy", label: "Immigration · Kandy" },
-  { value: "immigration-battaramulla", label: "Immigration · Battaramulla" },
-  { value: "wildlife-yala", label: "Wildlife · Yala" },
-  { value: "railways-kandy", label: "Railways · Kandy" },
-];
-
-const roles: Option[] = [
-  { value: "immigration-officer", label: "Immigration officer" },
-  { value: "wildlife-warden", label: "Wildlife warden" },
-  { value: "railways-supervisor", label: "Railways supervisor" },
-  { value: "dept-admin", label: "Department admin" },
-  { value: "auditor", label: "Auditor" },
-];
-
-const staffMembers = [
-  {
-    name: "K. Perera",
-    department: "wildlife",
-    office: "Wildlife · Yala",
-    role: "Wildlife warden",
-    mfa: true,
-    lastActive: "Today 07:42",
-  },
-  {
-    name: "R. Jayasinghe",
-    department: "immigration",
-    office: "Immigration · Battaramulla",
-    role: "Immigration officer",
-    mfa: true,
-    lastActive: "Today 13:58",
-  },
-  {
-    name: "N. Wickramasinghe",
-    department: "railways",
-    office: "Railways · Kandy",
-    role: "Railways supervisor",
-    mfa: true,
-    lastActive: "Today 11:20",
-  },
-  {
-    name: "D. Silva",
-    department: "platform",
-    office: "Platform office",
-    role: "Auditor",
-    mfa: true,
-    lastActive: "Today 14:05",
-  },
-  {
-    name: "P. Kumar",
-    department: "immigration",
-    office: "Immigration · Kandy",
-    role: "Immigration officer",
-    mfa: false,
-    lastActive: "Invited 1 Dec",
-  },
-];
-
-const roleColumns = [
-  "Warden",
-  "Immigration",
-  "Railways sup.",
-  "Dept admin",
-  "Platform admin",
-  "Auditor",
-];
-
-const permissions: { name: string; grants: (string | null)[] }[] = [
-  { name: "Publish field updates", grants: ["Yes", null, "Yes", null, null, null] },
-  { name: "Decide flagged cases", grants: ["Permits", "ETA", null, null, null, null] },
-  { name: "Approve capacity changes", grants: [null, null, "Yes", null, null, null] },
-  { name: "Manage staff in own department", grants: [null, null, null, "Yes", "Yes", null] },
-  { name: "Propose policy changes", grants: [null, null, null, "Own dept", "Yes", null] },
-  { name: "Approve partners and revoke", grants: [null, null, null, null, "Yes", null] },
-  {
-    name: "Read audit and consent logs",
-    grants: ["Own actions", "Own actions", "Own actions", "Dept", null, "All"],
-  },
-];
-
-const scopedGrants = ["Own actions", "Dept"];
+const ADMIN_ONLY_ROLES = new Set(["platform_admin", "auditor", "dept_admin"]);
 
 function SelectField({
   id,
   label,
   items,
   value,
-  defaultValue,
   onChange,
 }: {
   id: string;
   label: string;
   items: Option[];
-  value?: string;
-  defaultValue?: string;
-  onChange?: (value: string) => void;
+  value: string;
+  onChange: (value: string) => void;
 }) {
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select
-        items={items}
-        value={value}
-        defaultValue={defaultValue}
-        onValueChange={(next) => next && onChange?.(next)}
-      >
+      <Select items={items} value={value} onValueChange={(next) => next && onChange(next)}>
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
@@ -161,20 +71,91 @@ function SelectField({
 }
 
 export function StaffPage() {
-  const [search, setSearch] = useState("");
-  const [department, setDepartment] = useState("all");
-  const [invited, setInvited] = useState(false);
+  const me = useMe().data;
+  const isPlatformAdmin = me?.staff?.role === "platform_admin";
+  const myDepartment = me?.staff?.department_id ?? "";
 
-  const visible = staffMembers.filter(
-    (member) =>
-      (department === "all" || member.department === department) &&
-      member.name.toLowerCase().includes(search.toLowerCase()),
+  const [search, setSearch] = useState("");
+  const [selectedDept, setSelectedDept] = useState("all");
+  const effectiveDepartment = isPlatformAdmin ? selectedDept : myDepartment || "all";
+
+  const staffList = useStaffList(effectiveDepartment, search);
+  const rolesQuery = useRoles();
+  const inviteStaff = useInviteStaff();
+  const updateStaff = useUpdateStaff();
+
+  const rolesData = rolesQuery.data;
+  const departmentOptions: Option[] = [
+    ...(isPlatformAdmin ? [{ value: "all", label: "All departments" }] : []),
+    ...(rolesData?.departments
+      .filter((dept) => isPlatformAdmin || dept.id === myDepartment)
+      .map((dept) => ({ value: dept.id, label: dept.name })) ?? []),
+  ];
+
+  const availableOffices: Option[] =
+    rolesData?.offices
+      .filter((office) => isPlatformAdmin || office.department_id === myDepartment)
+      .map((office) => ({
+        value: office.id,
+        label: `${office.department_id} · ${office.name}`,
+      })) ?? [];
+
+  const availableRoles: Option[] =
+    rolesData?.roles
+      .filter((role) => isPlatformAdmin || !ADMIN_ONLY_ROLES.has(role.role))
+      .map((role) => ({ value: role.role, label: role.label })) ?? [];
+
+  const [inviteName, setInviteName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteOffice, setInviteOffice] = useState("");
+  const [inviteRole, setInviteRole] = useState("");
+
+  const resolvedOffice = inviteOffice || availableOffices[0]?.value || "";
+  const resolvedRole = inviteRole || availableRoles[0]?.value || "";
+
+  function handleInvite(event: FormEvent) {
+    event.preventDefault();
+    if (!resolvedOffice || !resolvedRole) return;
+    inviteStaff.mutate(
+      {
+        name: inviteName.trim(),
+        email: inviteEmail.trim(),
+        office_id: resolvedOffice,
+        role: resolvedRole,
+      },
+      {
+        onSuccess: () => {
+          setInviteName("");
+          setInviteEmail("");
+        },
+      },
+    );
+  }
+
+  const allRoles = rolesData?.roles ?? [];
+  const permissionNames = Array.from(
+    new Set(rolesData?.permissions.map((row) => row.permission) ?? []),
   );
+
+  function grantText(role: string, permission: string): string | null {
+    const match = rolesData?.permissions.find(
+      (row) => row.role === role && row.permission === permission,
+    );
+    if (!match) return null;
+    if (match.qualifier) return match.qualifier;
+    if (match.scope_rule === "own_department") return "Own dept";
+    if (match.scope_rule === "own_actions") return "Own actions";
+    return "All";
+  }
 
   return (
     <AdminPortal>
       <PageHeader
-        eyebrow="Staff accounts · 3 departments"
+        eyebrow={
+          isPlatformAdmin
+            ? "Staff accounts · all departments"
+            : `Staff accounts · ${me?.staff?.department ?? "department"}`
+        }
         title="Who can do what"
         description="Each officer gets one role. The role decides which tools they see and what they can approve."
         action={
@@ -187,8 +168,16 @@ export function StaffPage() {
       <Card>
         <CardHeader>
           <CardTitle>Staff</CardTitle>
+          <CardAction>
+            <DataSourceBadge live={Boolean(staffList.data)} />
+          </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          {updateStaff.error && (
+            <Alert variant="destructive">
+              <AlertDescription>{updateStaff.error.message}</AlertDescription>
+            </Alert>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
             <Field>
               <FieldLabel htmlFor="staff-search">Search</FieldLabel>
@@ -200,42 +189,81 @@ export function StaffPage() {
                 onChange={(event) => setSearch(event.target.value)}
               />
             </Field>
-            <SelectField
-              id="staff-department"
-              label="Department"
-              items={departments}
-              value={department}
-              onChange={setDepartment}
-            />
+            {departmentOptions.length > 0 && (
+              <SelectField
+                id="staff-department"
+                label="Department"
+                items={departmentOptions}
+                value={effectiveDepartment}
+                onChange={setSelectedDept}
+              />
+            )}
           </div>
-          <Table className="min-w-180">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Department · office</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Two-step sign-in</TableHead>
-                <TableHead>Last active</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((member) => (
-                <TableRow key={member.name}>
-                  <TableCell className="text-foreground">{member.name}</TableCell>
-                  <TableCell>{member.office}</TableCell>
-                  <TableCell>{member.role}</TableCell>
-                  <TableCell className={member.mfa ? "text-primary" : "text-destructive"}>
-                    {member.mfa ? "On" : "Not set up"}
-                  </TableCell>
-                  <TableCell>{member.lastActive}</TableCell>
-                  <TableCell>
-                    <a href="#add">{member.mfa ? "Active · edit" : "Pending · resend"}</a>
-                  </TableCell>
+          {(staffList.data?.length ?? 0) > 0 ? (
+            <Table className="min-w-180">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Office</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Two-step sign-in</TableHead>
+                  <TableHead>Last active</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {staffList.data?.map((member) => {
+                  const isSelf = member.id === me?.staff?.id;
+                  const suspended = member.status === "suspended";
+                  return (
+                    <TableRow key={member.id}>
+                      <TableCell className="text-foreground">
+                        <div>{member.name}</div>
+                        <div className="text-xs text-muted-foreground">{member.email}</div>
+                      </TableCell>
+                      <TableCell>{member.office}</TableCell>
+                      <TableCell>{member.role_label}</TableCell>
+                      <TableCell
+                        className={member.mfa_enabled ? "text-primary" : "text-destructive"}
+                      >
+                        {member.mfa_enabled ? "On" : "Not set up"}
+                      </TableCell>
+                      <TableCell>
+                        {member.last_active_at
+                          ? formatColomboDateTime(member.last_active_at)
+                          : `Invited ${formatColomboDateTime(member.invited_at)}`}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <span className={cn(suspended && "text-destructive")}>
+                            {member.status}
+                          </span>
+                          {!isSelf && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={updateStaff.isPending}
+                              onClick={() =>
+                                updateStaff.mutate({
+                                  id: member.id,
+                                  status: suspended ? "active" : "suspended",
+                                })
+                              }
+                            >
+                              {suspended ? "Activate" : "Suspend"}
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          ) : (
+            <Note>{staffList.isPending ? "Loading staff…" : "No matching staff accounts."}</Note>
+          )}
         </CardContent>
       </Card>
 
@@ -249,34 +277,46 @@ export function StaffPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Table className="min-w-160">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Permission</TableHead>
-                  {roleColumns.map((role) => (
-                    <TableHead key={role}>{role}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {permissions.map((permission) => (
-                  <TableRow key={permission.name}>
-                    <TableCell className="text-foreground">{permission.name}</TableCell>
-                    {permission.grants.map((grant, index) => (
-                      <TableCell
-                        key={roleColumns[index]}
-                        className={cn(
-                          grant && !scopedGrants.includes(grant) && "font-semibold text-primary",
-                          !grant && "text-muted-foreground",
-                        )}
-                      >
-                        {grant ?? "—"}
-                      </TableCell>
+            {allRoles.length > 0 ? (
+              <Table className="min-w-160">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Permission</TableHead>
+                    {allRoles.map((role) => (
+                      <TableHead key={role.role}>{role.label}</TableHead>
                     ))}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {permissionNames.map((permission) => (
+                    <TableRow key={permission}>
+                      <TableCell className="text-foreground">
+                        {permission.replace(/_/g, " ")}
+                      </TableCell>
+                      {allRoles.map((role) => {
+                        const grant = grantText(role.role, permission);
+                        return (
+                          <TableCell
+                            key={role.role}
+                            className={cn(
+                              grant &&
+                                grant !== "Own actions" &&
+                                grant !== "Own dept" &&
+                                "font-semibold text-primary",
+                              !grant && "text-muted-foreground",
+                            )}
+                          >
+                            {grant ?? "—"}
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <Note>{rolesQuery.isPending ? "Loading roles…" : "Role matrix unavailable."}</Note>
+            )}
           </CardContent>
         </Card>
 
@@ -288,44 +328,80 @@ export function StaffPage() {
               use.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="new-name">Full name</FieldLabel>
-                <Input id="new-name" defaultValue="P. Kumar" />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="new-email">Official email</FieldLabel>
-                <Input id="new-email" type="email" defaultValue="p.kumar@immigration.gov.lk" />
-                <FieldDescription>Must be a gov.lk address.</FieldDescription>
-              </Field>
-              <SelectField
-                id="new-office"
-                label="Department and office"
-                items={offices}
-                defaultValue="immigration-kandy"
-              />
-              <SelectField
-                id="new-role"
-                label="Role"
-                items={roles}
-                defaultValue="immigration-officer"
-              />
-            </FieldGroup>
-          </CardContent>
-          <CardFooter>
-            {invited ? (
-              <Alert>
-                <AlertDescription>
-                  Invitation sent. The account stays pending until two-step sign-in is set up.
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <Button size="lg" onClick={() => setInvited(true)}>
-                Send invitation
+          <form onSubmit={handleInvite} className="contents">
+            <CardContent>
+              <FieldGroup>
+                {inviteStaff.error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{inviteStaff.error.message}</AlertDescription>
+                  </Alert>
+                )}
+                {inviteStaff.data && (
+                  <Alert role="status">
+                    <AlertDescription>
+                      Invitation sent to {inviteStaff.data.email}. Status stays pending until first
+                      sign-in.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <Field>
+                  <FieldLabel htmlFor="new-name">Full name</FieldLabel>
+                  <Input
+                    id="new-name"
+                    name="name"
+                    required
+                    minLength={2}
+                    value={inviteName}
+                    onChange={(event) => setInviteName(event.target.value)}
+                    placeholder="e.g. T. Gunasekara"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="new-email">Official email</FieldLabel>
+                  <Input
+                    id="new-email"
+                    name="email"
+                    type="email"
+                    required
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.target.value)}
+                    placeholder="t.gunasekara@wildlife.gov.lk"
+                  />
+                  <FieldDescription>Must be a gov.lk address.</FieldDescription>
+                </Field>
+                {availableOffices.length > 0 && (
+                  <SelectField
+                    id="new-office"
+                    label="Department and office"
+                    items={availableOffices}
+                    value={resolvedOffice}
+                    onChange={setInviteOffice}
+                  />
+                )}
+                {availableRoles.length > 0 && (
+                  <SelectField
+                    id="new-role"
+                    label="Role"
+                    items={availableRoles}
+                    value={resolvedRole}
+                    onChange={setInviteRole}
+                  />
+                )}
+              </FieldGroup>
+            </CardContent>
+            <CardFooter>
+              <Button
+                type="submit"
+                size="lg"
+                disabled={inviteStaff.isPending || !resolvedOffice || !resolvedRole}
+              >
+                {inviteStaff.isPending ? "Sending…" : "Send invitation"}
               </Button>
-            )}
-          </CardFooter>
+            </CardFooter>
+          </form>
         </Card>
       </div>
     </AdminPortal>

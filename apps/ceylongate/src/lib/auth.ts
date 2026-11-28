@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { portal } from "@/lib/api";
 
 export interface StoredAuth {
   accessToken: string;
@@ -74,13 +75,13 @@ const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 const WSO2_SCOPES = [
   "openid",
   "profile",
-  "mcp:read_wildlife",
-  "mcp:read_trains",
-  "mcp:book_train",
-  "mcp:issue_permit",
-  "mcp:update_park_status",
-  "mcp:check_eta",
-  "gov:read_audit",
+  "email",
+  "railways:read",
+  "railways:book",
+  "wildlife:read",
+  "wildlife:book",
+  "immigration:eta.submit",
+  "wildlife:group.request",
 ].join(" ");
 
 function getWso2Config() {
@@ -240,6 +241,10 @@ function subscribeAuth(callback: () => void): () => void {
 
 function getRawAuthSnapshot(): string | null {
   return window.sessionStorage.getItem(AUTH_KEY);
+}
+
+export function getStoredAccessToken(): string | null {
+  return parseRawAuth(getRawAuthSnapshot())?.accessToken ?? null;
 }
 
 export function useStoredAuth(): StoredAuth | null {
@@ -405,4 +410,13 @@ export async function submitAuthenticator(
     }),
   });
   return toFlowResult(await readFlow(response), step.authnUrl);
+}
+
+export async function signInDemo(identity: { email?: string; nic?: string }): Promise<StoredAuth> {
+  const result = await portal<{ access_token: string; name: string }>("/auth/demo-login", {
+    body: identity,
+  });
+  const auth = buildAuthFromToken(result.access_token);
+  saveStoredAuth({ ...auth, displayName: result.name });
+  return auth;
 }

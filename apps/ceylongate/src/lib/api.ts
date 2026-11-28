@@ -1,215 +1,466 @@
-export interface ParkBlock {
-  park_name: string;
-  block_code: string;
-  status: string;
-  reason: string | null;
-  reopens_at: string | null;
-  updated_by: string;
-  updated_at: string;
-}
-
-export interface TrainSchedule {
-  train_code: string;
-  train_name: string;
-  origin: string;
-  destination: string;
-  departure_time: string;
-  arrival_time: string;
-  available_seats: number;
-  fare_lkr: number;
-}
-
-export interface AuditLogEntry {
-  id: number;
-  timestamp: string;
-  subject: string;
-  actor_agent_id: string | null;
-  actor_type: string;
-  client_id: string | null;
-  action: string;
-  resource: string;
-  scope_used: string;
-  fee_lkr: number;
-  status: string;
-  detail: string | null;
-}
-
-export interface IssuedPermit {
-  permit_number: string;
-  block_code: string;
-  visit_date: string;
-  visitor_name: string;
-  visitor_id_hash: string;
-  visitor_count: number;
-  subject_id: string;
-  actor_agent_id: string | null;
-  created_at: string;
-}
-
-export interface IssuedTrainBooking {
-  pnr: string;
-  train_code: string;
-  travel_date: string;
-  passenger_name: string;
-  passenger_id_hash: string;
-  seat_count: number;
-  total_fare_lkr: number;
-  subject_id: string;
-  actor_agent_id: string | null;
-  created_at: string;
-}
-
-export interface IssuedRecordsResponse {
-  permits: IssuedPermit[];
-  train_bookings: IssuedTrainBooking[];
-}
-
-export interface GovernanceMetrics {
-  total_calls: number;
-  allowed_calls: number;
-  denied_calls: number;
-  commercial_calls: number;
-  free_calls: number;
-  total_revenue_lkr: number;
-}
-
-export interface ProtocolTraceItem {
-  name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool";
-  detail: string;
-  status?: "ok" | "error";
-}
-
-export interface AgentReply {
-  reply: string;
-  session_id: string;
-  actor: {
-    subject: string;
-    actor_agent_id: string | null;
-    actor_type: string;
-  };
-  tool_trace?: ProtocolTraceItem[];
-}
-
-export interface ServiceHealth {
-  status: string;
-  service: string;
-  llm_provider?: string;
-  llm_model?: string;
-}
-
 export class ApiError extends Error {
   readonly status: number;
+  readonly code: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
+export const PORTAL_URL = (
+  import.meta.env.NEXT_PUBLIC_GOV_PORTAL_API_URL ?? "http://localhost:8030"
+).replace(/\/+$/, "");
 export const GATEWAY_URL = (
   import.meta.env.NEXT_PUBLIC_GOV_MCP_GATEWAY_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
-export const AGENTS_GOV_URL = (
-  import.meta.env.NEXT_PUBLIC_AGENTS_GOV_URL ?? "http://localhost:8001"
-).replace(/\/+$/, "");
 
-function parseJsonBody(text: string): unknown {
-  if (!text) {
-    return null;
-  }
+type Options = { method?: string; body?: unknown; token?: string | null };
+
+async function request<T>(base: string, path: string, options: Options = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  let response: Response;
   try {
-    return JSON.parse(text) as unknown;
+    response = await fetch(`${base}${path}`, {
+      method: options.method ?? (options.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
   } catch {
-    return null;
+    throw new ApiError(0, "UNREACHABLE", "The service is not reachable. Is it running?");
   }
-}
-
-function resolveErrorDetail(payload: unknown, text: string, status: number): string {
-  if (payload && typeof payload === "object" && "detail" in payload) {
-    const detail = (payload as { detail?: unknown }).detail;
-    if (typeof detail === "string" && detail) {
-      return detail;
-    }
-  }
-  const trimmed = text.trim();
-  if (trimmed && !trimmed.startsWith("<") && trimmed.length <= 240) {
-    return trimmed;
-  }
-  return `HTTP ${status}`;
-}
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
   const text = await response.text();
-  const payload = parseJsonBody(text);
-  if (!response.ok) {
-    throw new ApiError(response.status, resolveErrorDetail(payload, text, response.status));
+  let payload: unknown = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
   }
-  return (payload ?? {}) as T;
+  if (!response.ok) {
+    const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(
+      response.status,
+      error?.code ?? "HTTP_ERROR",
+      error?.message ?? `Request failed with ${response.status}`,
+    );
+  }
+  return payload as T;
 }
 
-export function fetchServiceHealth(baseUrl: string): Promise<ServiceHealth> {
-  return requestJson<ServiceHealth>(`${baseUrl}/health`);
-}
+export const portal = <T>(path: string, options?: Options) => request<T>(PORTAL_URL, path, options);
+export const gatewayApi = <T>(path: string, options?: Options) =>
+  request<T>(GATEWAY_URL, path, options);
 
-export function fetchYalaBlocks(): Promise<ParkBlock[]> {
-  return requestJson<ParkBlock[]>(`${GATEWAY_URL}/api/parks/yala`);
-}
+export type StaffInfo = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  role_label: string;
+  department_id: string;
+  department: string;
+  office: string;
+};
 
-export function fetchTrains(): Promise<TrainSchedule[]> {
-  return requestJson<TrainSchedule[]>(`${GATEWAY_URL}/api/trains`);
-}
+export type Me = {
+  kind: "staff" | "citizen";
+  staff: StaffInfo | null;
+  nic: string | null;
+  name: string | null;
+  permissions: { permission: string; scope_rule: string; qualifier: string | null }[];
+  tools: string[];
+};
 
-export function publishOfficerUpdate(
-  token: string,
-  message: string,
-  sessionId?: string,
-): Promise<AgentReply> {
-  return requestJson<AgentReply>(`${AGENTS_GOV_URL}/api/officer/publish`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ message, session_id: sessionId }),
-  });
-}
+export type TaskItem = {
+  id: string;
+  type: string;
+  title: string;
+  detail: string;
+  due_at: string | null;
+  link: string;
+};
 
-export function sendCitizenAssist(
-  token: string,
-  payload: {
-    message: string;
-    session_id?: string;
-    image_base64?: string;
-    image_mime_type?: string;
-  },
-): Promise<AgentReply> {
-  return requestJson<AgentReply>(`${AGENTS_GOV_URL}/api/citizen/assist`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(payload),
-  });
-}
+export type HomeSummary = {
+  open_tasks: number;
+  decided_by_policy_today: number;
+  active_closures: number;
+  bookings_today: number;
+  notices: string[];
+};
 
-export function fetchAuditLogs(token: string, limit = 50): Promise<AuditLogEntry[]> {
-  return requestJson<AuditLogEntry[]>(`${GATEWAY_URL}/api/audit?limit=${limit}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-}
+export type ParkBlock = {
+  block_id: string;
+  name: string;
+  status: "open" | "closed";
+  closed_from: string | null;
+  closed_to: string | null;
+  reason: string | null;
+};
 
-export function fetchGovernanceMetrics(token: string): Promise<GovernanceMetrics> {
-  return requestJson<GovernanceMetrics>(`${GATEWAY_URL}/api/metrics`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-}
+export type ParsedChange = {
+  service: "wildlife";
+  action: "close_block" | "open_block" | "no_change";
+  target: string;
+  from_date: string | null;
+  to_date: string | null;
+  reason: string | null;
+  interpretation: string;
+};
 
-export function fetchIssuedRecords(token: string, limit = 25): Promise<IssuedRecordsResponse> {
-  return requestJson<IssuedRecordsResponse>(`${GATEWAY_URL}/api/records/bookings?limit=${limit}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-}
+export type StateChangeRecord = {
+  id: string;
+  raw_text: string;
+  status: "draft" | "confirmed" | "cancelled";
+  changes: ParsedChange[];
+  effects: { target: string; total: number; partner: number; citizen: number }[];
+  source: string;
+  message: string | null;
+  created_at: string;
+  published_at: string | null;
+};
+
+export type CaseSummary = {
+  id: string;
+  a2a_task_id: string;
+  skill: string;
+  state: string;
+  partner_id: string;
+  partner_name: string;
+  travellers: number;
+  flagged: number;
+  first_flag: string | null;
+  recommendation: string | null;
+  override: boolean | null;
+  sla_due_at: string | null;
+  created_at: string;
+};
+
+export type CaseDetail = {
+  summary: CaseSummary;
+  request: Record<string, unknown>;
+  brief: {
+    summary?: string;
+    recommendation?: string;
+    reasoning?: string;
+    confidence?: string;
+    suggested_start_time?: string;
+    suggested_question?: string | null;
+    flags?: { rule_id: string; finding: string; why_it_matters: string }[];
+    evidence_checked?: string[];
+  };
+  decision: string | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  override: boolean | null;
+  officer_question: string | null;
+  trace_id: string | null;
+  timeline: {
+    ts: string;
+    from_state: string | null;
+    to_state: string;
+    actor: string;
+    note: string;
+  }[];
+  travellers: {
+    token: string;
+    label: string;
+    flags: { rule_id: string; severity: string; evidence: string }[];
+    decision: string | null;
+    eta_no: string | null;
+    record: {
+      name: string;
+      nationality: string;
+      passport: string;
+      passport_valid_until: string;
+      previous_records: { name: string; entry_date: string; compliant: boolean }[];
+    };
+  }[];
+};
+
+export type Suggestion = {
+  id: string;
+  target: string;
+  evidence: {
+    run_id: string;
+    train: string;
+    date: string;
+    depart_time: string;
+    class: string;
+    load_factor: number;
+    capacity: number;
+    seats_for_citizens: number;
+    seats_for_partners: number;
+    carriage_seats: number;
+  };
+  ai_text: string;
+  status: string;
+  created_at: string;
+};
+
+export type LoadPoint = {
+  date: string;
+  run_id: string;
+  load_factor: number;
+  available_partner: number;
+  available_citizen: number;
+};
+
+export type Application = {
+  id: string;
+  partner_name: string;
+  requested_scopes: string[];
+  contact: string;
+  purpose: string;
+  agent_card_url: string | null;
+  ai_summary: {
+    summary?: string;
+    suggested_scopes?: string[];
+    suggested_rate_limit?: number;
+    risk_notes?: string[];
+    source?: string;
+  };
+  status: string;
+};
+
+export type PartnerRow = {
+  id: string;
+  name: string;
+  status: string;
+  scopes: string[];
+  rate_limit_per_min: number;
+  calls_today: number;
+  fees_month_lkr: number;
+};
+
+export type StaffRow = {
+  id: string;
+  name: string;
+  email: string;
+  department_id: string;
+  office_id: string;
+  office: string;
+  role: string;
+  role_label: string;
+  mfa_enabled: boolean;
+  status: string;
+  last_active_at: string | null;
+  invited_at: string;
+};
+
+export type RoleTable = {
+  roles: { role: string; label: string; description: string }[];
+  permissions: { role: string; permission: string; scope_rule: string; qualifier: string | null }[];
+  departments: { id: string; name: string }[];
+  offices: { id: string; department_id: string; name: string }[];
+};
+
+export type PolicyChange = {
+  id: string;
+  key: string;
+  label: string;
+  old_value: number;
+  new_value: number;
+  effective_from: string;
+  reason: string;
+  proposed_by: string;
+  status: string;
+  applied: boolean;
+  decided_by: string | null;
+};
+
+export type Policies = {
+  values: {
+    key: string;
+    label: string;
+    unit: string;
+    department: string;
+    value: number;
+    effective_from: string | null;
+    scheduled: { change_id: string; value: number; effective_from: string }[];
+  }[];
+  changes: PolicyChange[];
+  eta_rules: { rule_id: string; text: string }[];
+};
+
+export type ServiceEntry = {
+  service_id: string;
+  name: string;
+  owner_department: string;
+  exposure: string;
+  scopes: string[];
+  human_decision_rule: string;
+  fee_note: string;
+  enabled: boolean;
+  disabled_reason: string | null;
+};
+
+export type AuditRow = {
+  seq: number;
+  ts: string;
+  actor_type: string;
+  actor_id: string;
+  on_behalf_of: string | null;
+  action: string;
+  resource: string;
+  outcome: string;
+  details: Record<string, unknown>;
+  trace_id: string | null;
+};
+
+export type AuditorMetrics = {
+  revenue_lkr: number;
+  partner_calls: number;
+  citizen_requests: number;
+  refused_calls: number;
+  revenue_by_service: Record<string, number>;
+  traffic_by_hour: { hour: number; partner: number; citizen: number }[];
+  audit_entries: number;
+  cases: {
+    awaiting_officer: number;
+    auto_approved_today: number;
+    officer_decisions: number;
+    overrides: number;
+  };
+};
+
+export type ChainReport = {
+  ok: boolean;
+  entries: number;
+  last_hash: string;
+  first_broken_seq: number | null;
+};
+
+export type ConsentLogRow = {
+  id: string;
+  created_at: string;
+  user_ref: string;
+  partner_id: string;
+  partner_name: string;
+  purpose: string;
+  items: string[];
+  status: string;
+};
+
+export type Booking = {
+  id: string;
+  service: "railways" | "wildlife";
+  sandbox_ref: string;
+  target: string;
+  service_date: string;
+  partner_id: string | null;
+  channel: string;
+  units: number;
+  status: string;
+  created_at: string;
+};
+
+export type ProtocolTraceItem = {
+  name: string;
+  kind: "a2a" | "mcp_resource" | "mcp_tool";
+  status?: "ok" | "error";
+};
+
+export type CitizenReply = {
+  reply: string;
+  session_id: string;
+  tool_trace: ProtocolTraceItem[];
+};
+
+export type DataLogEntry = { ts: string; what: string; outcome: string };
+
+export type PartnerMe = {
+  partner_id: string;
+  partner_name: string;
+  status: string;
+  scopes: string[];
+  user_name: string;
+  role: string;
+};
+
+export type PartnerUsage = {
+  bookings: number;
+  tasks_completed: number;
+  tasks_open: number;
+  fees_lkr: number;
+};
+
+export type BillingLine = {
+  action: string;
+  count: number;
+  unit_fee_lkr: number;
+  total_lkr: number;
+};
+
+export type PartnerTask = {
+  task_id: string;
+  skill: string;
+  status: string;
+  status_message: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type Credential = {
+  id: string;
+  name: string;
+  client_id: string;
+  environment: string;
+  scopes: string[];
+  ip_allowlist: string[];
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+export type Webhook = {
+  webhook_url: string | null;
+  events: string[];
+  agent_card_url: string | null;
+  jwks_url: string;
+};
+
+export type ConsentView = {
+  id: string;
+  status: string;
+  partner_name: string;
+  partner_since: string | null;
+  purpose: string;
+  lifetime_minutes: number;
+  items: { label: string; detail: string; owner: string }[];
+  travellers: string[] | null;
+  consent_id: string | null;
+  expires_at: string | null;
+};
+
+export type PartnerServiceEntry = {
+  service_id: string;
+  name: string;
+  exposure: string;
+  scopes: string[];
+  fee_note: string;
+  enabled: boolean;
+};
+
+export type WebhookDelivery = {
+  id: string;
+  event_type: string;
+  status_code: number | null;
+  delivered_at: string;
+};
+
+export type PartnerApplicationIn = {
+  partner_name: string;
+  contact: string;
+  requested_scopes: string[];
+  purpose: string;
+  agent_card_url?: string;
+};
+
+export type PartnerApplicationOut = {
+  id: string;
+  status: string;
+};

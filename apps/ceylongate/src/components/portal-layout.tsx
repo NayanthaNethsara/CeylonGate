@@ -102,7 +102,7 @@ export function Persona({ role, name }: { role?: string; name: string }) {
           {role}
         </Badge>
       )}
-      <span className="text-xs text-foreground">{auth?.displayName ?? name}</span>
+      <span className="text-xs text-foreground">{name || auth?.displayName}</span>
     </>
   );
 }

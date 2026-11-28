@@ -21,21 +21,24 @@ import {
 import { REQUESTED_PUBLIC_SCOPES } from "@/lib/auth";
 
 const scopeDescriptions: Record<string, string> = {
-  "mcp:read_wildlife": "Read live Yala National Park block openings and alerts",
-  "mcp:read_trains": "Search Sri Lanka Railways seat availability and schedules",
-  "mcp:book_train": "Book railway seats for you, with your consent",
-  "mcp:issue_permit": "Book Yala safari permits for you, with your consent",
+  "railways:read": "Search Sri Lanka Railways seat availability and schedules",
+  "railways:book": "Book railway seats for you, with your consent",
+  "wildlife:read": "Read live Yala National Park block openings and alerts",
+  "wildlife:book": "Book Yala safari permits for you, with your consent",
+  "immigration:eta.submit": "Submit ETA applications via the Sovereign Agent (outcome only)",
 };
 
 export function ConsentDialog({
   open,
   onOpenChange,
   onConfirm,
+  onDemoSignIn,
   identityServerReady,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
+  onDemoSignIn: () => void;
   identityServerReady: boolean;
 }) {
   return (
@@ -44,9 +47,8 @@ export function ConsentDialog({
         <DialogHeader>
           <DialogTitle>Allow Cinnamon Life to use government services for you</DialogTitle>
           <DialogDescription>
-            You sign in with the Government of Sri Lanka, not with the hotel. The hotel gets
-            short-lived access to these services only, and every booking is recorded with your
-            identity and our agent's identity.
+            You sign in with the Government of Sri Lanka, not with the hotel. Every booking uses
+            single-purpose consent and is recorded with your identity and our agent's identity.
           </DialogDescription>
         </DialogHeader>
 
@@ -70,23 +72,21 @@ export function ConsentDialog({
           <InfoIcon aria-hidden="true" />
           <AlertDescription>
             Ministry records stay with the government. The hotel receives booking numbers and
-            outcomes only. Each confirmed booking costs the hotel LKR 50, not you.
+            outcomes only.
           </AlertDescription>
         </Alert>
 
-        {!identityServerReady && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              The identity server is not configured. Set the WSO2 values in .env to sign in.
-            </AlertDescription>
-          </Alert>
-        )}
-
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-          <Button onClick={onConfirm} disabled={!identityServerReady}>
-            Continue to government sign-in
-          </Button>
+          {identityServerReady ? (
+            <Button type="button" onClick={onConfirm}>
+              Continue to government sign-in
+            </Button>
+          ) : (
+            <Button type="button" onClick={onDemoSignIn}>
+              Continue as demo guest (Anna Müller)
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

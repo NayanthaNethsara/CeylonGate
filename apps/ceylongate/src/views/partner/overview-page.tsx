@@ -1,10 +1,12 @@
+import { DataSourceBadge } from "@/components/data-source-badge";
 import { Persona } from "@/components/portal-layout";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { PageHeader } from "@/components/typography";
+import { Note, PageHeader } from "@/components/typography";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -27,71 +29,67 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { GATEWAY_URL } from "@/lib/api";
+import { formatColomboDateTime } from "@/lib/format";
+import {
+  usePartnerBilling,
+  usePartnerMe,
+  usePartnerServices,
+  usePartnerTasks,
+  usePartnerUsage,
+  useWebhook,
+} from "@/lib/queries";
 import { PartnerPortal } from "@/views/partner/partner-portal";
 
-const services = [
-  {
-    name: "Railways · search and book",
-    exposure: "MCP",
-    usage: "direct tools, instant",
-    consent: "For bookings",
-    fee: "LKR 1 search · 50 booking",
-  },
-  {
-    name: "Wildlife · Yala status and permits",
-    exposure: "MCP",
-    usage: "direct tools, instant",
-    consent: "For permits",
-    fee: "LKR 1 status · 50 permit",
-  },
-  {
-    name: "Immigration · ETA application",
-    exposure: "A2A",
-    usage: "hand over, get outcome later",
-    consent: "Always",
-    fee: "LKR 50 on completion",
-  },
-];
-
-const tasks = [
-  {
-    id: "case_0412",
-    summary: "ETA · 3 travellers · 2 approved, 1 with an immigration officer",
-    state: "Working",
-    variant: "default" as const,
-    next: "Decision due by 16:12",
-  },
-  {
-    id: "case_0407",
-    summary: "ETA · 2 travellers · government asked for the return date",
-    state: "Input required",
-    variant: "destructive" as const,
-    next: "Waiting for your guest",
-  },
-  {
-    id: "case_0398",
-    summary: "ETA · 4 travellers · all approved · signed outcome sent",
-    state: "Completed",
-    variant: "outline" as const,
-    next: "Billed LKR 50",
-  },
-];
+function taskBadgeVariant(status: string): "default" | "destructive" | "outline" {
+  if (status === "input-required") return "destructive";
+  if (status === "completed") return "outline";
+  return "default";
+}
 
 export function PartnerOverviewPage() {
+  const partnerMe = usePartnerMe();
+  const usage = usePartnerUsage();
+  const services = usePartnerServices();
+  const tasks = usePartnerTasks();
+  const billing = usePartnerBilling();
+  const webhook = useWebhook();
+
+  const me = partnerMe.data;
+  const totalFee =
+    billing.data?.reduce((sum, line) => sum + line.total_lkr, 0) ?? usage.data?.fees_lkr ?? 0;
+
   return (
-    <PartnerPortal actions={<Persona role="Active partner" name="Cinnamon Life · Colombo" />}>
+    <PartnerPortal
+      footer="Prototype. Ministry systems are sandboxed."
+      actions={
+        <Persona
+          role={me ? `${me.status} · ${me.role}` : "Partner"}
+          name={me ? `${me.partner_name} · ${me.user_name}` : "Loading…"}
+        />
+      }
+    >
       <PageHeader
-        eyebrow="December 2026 · so far"
-        title="Your guests used four government services"
+        eyebrow={me ? `${me.partner_name} · this month` : "Partner overview"}
+        title={
+          me
+            ? `${me.partner_name} has access to ${services.data?.length ?? 0} government services`
+            : "Partner overview"
+        }
         description="Everything your agent did through CeylonGate, what it cost, and what is still with the government."
+        action={<DataSourceBadge live={Boolean(me)} />}
       />
 
       <StatRow
         stats={[
-          { value: "186", label: "Train and safari bookings" },
-          { value: "64", label: "ETA tasks completed" },
-          { value: "2", label: "Tasks still with the government" },
-          { value: "LKR 14,960", label: "Fees so far this month", tone: "primary" },
+          { value: String(usage.data?.bookings ?? 0), label: "Train and safari bookings" },
+          { value: String(usage.data?.tasks_completed ?? 0), label: "Delegated tasks completed" },
+          { value: String(usage.data?.tasks_open ?? 0), label: "Tasks still with government" },
+          {
+            value: `LKR ${(usage.data?.fees_lkr ?? 0).toLocaleString()}`,
+            label: "Fees so far this month",
+            tone: "primary",
+          },
         ]}
       />
 
@@ -101,92 +99,122 @@ export function PartnerOverviewPage() {
           <CardDescription>
             Part of every train and park is kept for citizens and cannot be booked by partners.
           </CardDescription>
+          <CardAction>
+            <DataSourceBadge live={Boolean(services.data)} />
+          </CardAction>
         </CardHeader>
         <CardContent>
-          <Table className="min-w-160">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Service</TableHead>
-                <TableHead>How your agent uses it</TableHead>
-                <TableHead>Needs guest consent</TableHead>
-                <TableHead>Fee</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {services.map((service) => (
-                <TableRow key={service.name}>
-                  <TableCell className="text-foreground">{service.name}</TableCell>
-                  <TableCell>
-                    <Badge variant={service.exposure === "MCP" ? "secondary" : "outline"}>
-                      {service.exposure}
-                    </Badge>{" "}
-                    {service.usage}
-                  </TableCell>
-                  <TableCell>{service.consent}</TableCell>
-                  <TableCell>{service.fee}</TableCell>
+          {(services.data?.length ?? 0) > 0 ? (
+            <Table className="min-w-160">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Service</TableHead>
+                  <TableHead>Exposed as</TableHead>
+                  <TableHead>Scopes</TableHead>
+                  <TableHead>Fee</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {services.data?.map((service) => (
+                  <TableRow key={service.service_id}>
+                    <TableCell className="text-foreground">{service.name}</TableCell>
+                    <TableCell>
+                      <Badge variant={service.exposure === "mcp" ? "secondary" : "outline"}>
+                        {service.exposure.toUpperCase()}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{service.scopes.join(" · ")}</TableCell>
+                    <TableCell>{service.fee_note}</TableCell>
+                    <TableCell>
+                      <Badge variant={service.enabled ? "secondary" : "destructive"}>
+                        {service.enabled ? "Enabled" : "Paused"}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <Note>
+              {services.isPending
+                ? "Loading granted services…"
+                : "No services granted to this partner yet."}
+            </Note>
+          )}
         </CardContent>
       </Card>
 
-      <SectionCard title="Delegated tasks">
-        <ItemGroup className="gap-2">
-          {tasks.map((task) => (
-            <Item key={task.id} variant="outline" size="sm">
-              <ItemContent className="min-w-55">
-                <ItemTitle>{task.id}</ItemTitle>
-                <ItemDescription>{task.summary}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <span className="text-muted-foreground">{task.next}</span>
-                <Badge variant={task.variant}>{task.state}</Badge>
-              </ItemActions>
-            </Item>
-          ))}
-        </ItemGroup>
+      <SectionCard title="Delegated tasks" action={<DataSourceBadge live={Boolean(tasks.data)} />}>
+        {(tasks.data?.length ?? 0) > 0 ? (
+          <ItemGroup className="gap-2">
+            {tasks.data?.map((task) => (
+              <Item key={task.task_id} variant="outline" size="sm">
+                <ItemContent className="min-w-55">
+                  <ItemTitle>
+                    {task.task_id} · {task.skill}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {task.status_message ?? "Submitted"} · {formatColomboDateTime(task.created_at)}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Badge variant={taskBadgeVariant(task.status)}>{task.status}</Badge>
+                </ItemActions>
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : (
+          <Note>{tasks.isPending ? "Loading delegated tasks…" : "No delegated tasks yet."}</Note>
+        )}
       </SectionCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card id="billing">
           <CardHeader>
             <CardTitle>Billing</CardTitle>
-            <CardDescription>December so far</CardDescription>
+            <CardDescription>This month so far</CardDescription>
           </CardHeader>
           <CardContent>
-            <KeyValueList
-              items={[
-                { label: "Railways bookings · 121 × 50", value: "LKR 6,050" },
-                { label: "Safari permits · 65 × 50", value: "LKR 3,250" },
-                { label: "ETA completions · 64 × 50", value: "LKR 3,200" },
-                { label: "Searches and status · 2,460 × 1", value: "LKR 2,460" },
-              ]}
-            />
+            {(billing.data?.length ?? 0) > 0 ? (
+              <KeyValueList
+                items={
+                  billing.data?.map((line) => ({
+                    label: `${line.action} · ${line.count} × ${line.unit_fee_lkr}`,
+                    value: `LKR ${line.total_lkr.toLocaleString()}`,
+                  })) ?? []
+                }
+              />
+            ) : (
+              <Note>No billable events recorded this month yet.</Note>
+            )}
           </CardContent>
           <CardFooter className="justify-between border-t">
             <span className="font-semibold text-foreground">Total</span>
-            <span className="text-lg font-bold text-foreground">LKR 14,960</span>
+            <span className="text-lg font-bold text-foreground">
+              LKR {totalFee.toLocaleString()}
+            </span>
           </CardFooter>
         </Card>
 
         <SectionCard title="Connect your agent">
           <KeyValueList
             items={[
-              { label: "MCP endpoint", value: "https://gate.gov.lk.demo/mcp", mono: true },
+              { label: "MCP endpoint", value: `${GATEWAY_URL}/mcp`, mono: true },
               {
                 label: "Government agent card (A2A)",
-                value: "https://gate.gov.lk.demo/.well-known/agent-card.json",
+                value: `${GATEWAY_URL}/.well-known/agent-card.json`,
                 mono: true,
               },
               {
                 label: "Your webhook for updates",
-                value: "https://concierge.cinnamon.demo/webhooks/ceylongate",
+                value: webhook.data?.webhook_url ?? "Not configured",
                 mono: true,
               },
               {
-                label: "Sign-in for your agent",
-                value: "Client credentials from the government identity server",
+                label: "JWKS for signature verification",
+                value: webhook.data?.jwks_url ?? `${GATEWAY_URL}/.well-known/jwks.json`,
+                mono: true,
               },
             ]}
           />

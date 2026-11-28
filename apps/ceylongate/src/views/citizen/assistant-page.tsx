@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { MicIcon, SendIcon, Volume2Icon } from "lucide-react";
+import { DataSourceBadge } from "@/components/data-source-badge";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
-import { Eyebrow, Note, StepIndex } from "@/components/typography";
+import { KeyValueList } from "@/components/section-card";
+import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,49 +23,77 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
 import type { ProtocolTraceItem } from "@/lib/api";
-import { useAccessToken, useCitizenAssist } from "@/lib/queries";
-import { padIndex } from "@/lib/format";
+import { parkBlockRows } from "@/lib/park-status";
+import { useAccessToken, useCitizenParkStatus, useCitizenTurn } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CitizenLayout } from "@/views/citizen/citizen-layout";
-
-const planItems = [
-  {
-    title: "මහනුවර → ඇල්ල දුම්රිය",
-    detail: "Sat 5 Dec · 08:45 → 15:10 · 2nd class · 4 seats",
-    note: "From seats kept for citizens",
-  },
-  { title: "යාල 5 කලාපය · සෆාරිය", detail: "Sun 6 Dec · morning · 4 people" },
-];
+import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
 
 type Turn = { question: string; reply: string; trace: ProtocolTraceItem[] };
 
+type SpeechRecognitionResultEvent = {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+};
+
+type BrowserSpeechRecognition = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+const SPEECH_LANG: Record<CitizenLanguage, string> = {
+  si: "si-LK",
+  ta: "ta-IN",
+  en: "en-US",
+};
+
+const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] = [
+  {
+    language: "si",
+    label: "සිංහල · ඇල්ල සහ යාල",
+    prompt: "ලබන සති අන්තයේ අපි 4 දෙනාට මහනුවර සිට ඇල්ලට දුම්රිය ආසන සහ යාල සෆාරියක් බලන්න.",
+  },
+  {
+    language: "ta",
+    label: "தமிழ் · எல்லா & யால",
+    prompt: "அடுத்த வாரம் கண்டி முதல் எல்லா ரயில் மற்றும் யால சஃபாரி கிடைக்குமா?",
+  },
+  {
+    language: "en",
+    label: "English · Train & Yala",
+    prompt:
+      "Find Kandy to Ella train seats for 4 citizens tomorrow and check which Yala blocks are open.",
+  },
+];
+
 export function AssistantPage() {
   const navigate = useNavigate();
+  const [language, setLanguage] = useState<CitizenLanguage>("si");
   const [listening, setListening] = useState(false);
-  const [readingAloud, setReadingAloud] = useState(true);
+  const [speechNote, setSpeechNote] = useState<string | null>(null);
+  const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sessionId, setSessionId] = useState<string>();
-  const token = useAccessToken();
-  const assist = useCitizenAssist();
 
-  function send(event: FormEvent) {
-    event.preventDefault();
-    const message = draft.trim();
-    if (!message || !token) {
-      return;
-    }
-    assist.mutate(
-      { message, session_id: sessionId },
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const token = useAccessToken();
+  const turnMutation = useCitizenTurn();
+  const parkStatus = useCitizenParkStatus();
+
+  const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
+  const latestReply = turns.at(-1)?.reply ?? "";
+
+  function submitMessage(raw: string) {
+    const message = raw.trim();
+    if (!message || !token || turnMutation.isPending) return;
+    turnMutation.mutate(
+      { message, language, session_id: sessionId },
       {
         onSuccess: (reply) => {
           setSessionId(reply.session_id);
@@ -77,8 +107,77 @@ export function AssistantPage() {
     );
   }
 
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    submitMessage(draft);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+        return;
+      }
+      submitMessage(draft);
+    }
+  }
+
+  function toggleListening() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setSpeechNote("Voice recognition is not supported in this browser. Type your request below.");
+      return;
+    }
+    setSpeechNote(null);
+    const recognition = new SpeechRec();
+    recognition.lang = SPEECH_LANG[language];
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setSpeechNote("Could not capture voice audio. Type your request below.");
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  }
+
+  function toggleReadAloud() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || !latestReply) return;
+    if (readingAloud) {
+      window.speechSynthesis.cancel();
+      setReadingAloud(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(latestReply);
+    utterance.lang = SPEECH_LANG[language];
+    utterance.onend = () => setReadingAloud(false);
+    utterance.onerror = () => setReadingAloud(false);
+    setReadingAloud(true);
+    window.speechSynthesis.speak(utterance);
+  }
+
   return (
     <CitizenLayout
+      language={language}
+      onLanguageChange={setLanguage}
       footer={
         <>
           <span lang="en">Free for citizens. Your voice is not stored.</span>
@@ -88,85 +187,97 @@ export function AssistantPage() {
     >
       <main className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_400px]">
         <section aria-label="Conversation" className="flex min-w-0 flex-col gap-6">
-          <div className="flex max-w-3xl flex-col gap-2">
-            <Eyebrow>ඔබ කීවේ · You said (voice)</Eyebrow>
-            <p className="text-lg leading-relaxed text-foreground">
-              "ලබන සෙනසුරාදා අපි හතර දෙනා දුම්රියෙන් ඇල්ලට යන්න ඕනේ. ඉරිදා යාල බලන්නත් ඕනේ."
-            </p>
-            <p lang="en" className="text-xs text-muted-foreground">
-              "Next Saturday the four of us want to go to Ella by train. On Sunday we also want to
-              see Yala."
-            </p>
-          </div>
-
-          <Card className="max-w-3xl border-l-2 border-l-primary">
-            <CardHeader>
-              <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <p className="text-base leading-relaxed text-foreground">
-                සෙනසුරාදා උදේ 08:45 දුම්රියේ ඔබ හතර දෙනාට ආසන තියෙනවා. යාල 1 කලාපය දෙසැම්බර් 4–6 ගංවතුර නිසා
-                වසා ඇති නිසා, ඉරිදා උදේ 5 කලාපය තෝරා ගත්තා. සැලැස්ම දකුණු පැත්තේ තියෙනවා. හරි නම් "ඔව්" කියන්න.
-              </p>
-              <p lang="en" className="text-xs leading-relaxed text-muted-foreground">
-                There are seats for four on the 08:45 on Saturday. Yala Block 1 is closed 4–6 Dec
-                because of flooding, so I chose Block 5 on Sunday morning. The plan is on the right.
-                Say "yes" if it is right.
-              </p>
-            </CardContent>
-            <CardFooter lang="en" className="gap-2 text-primary">
-              <Volume2Icon className="size-4" aria-hidden="true" />
-              {readingAloud ? "Reading aloud in Sinhala" : "Finished reading"}
-              <Button variant="link" size="sm" onClick={() => setReadingAloud(!readingAloud)}>
-                {readingAloud ? "Stop" : "Read aloud again"}
-              </Button>
-            </CardFooter>
-          </Card>
-
-          {turns.map((turn, index) => (
-            <div key={index} className="flex max-w-3xl flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Eyebrow>ඔබ කීවේ · You said</Eyebrow>
-                <p className="text-base text-foreground">{turn.question}</p>
-              </div>
-              <Card className="border-l-2 border-l-primary">
-                <CardHeader>
-                  <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                    {turn.reply}
-                  </p>
-                  {turn.trace.length > 0 && (
-                    <div lang="en" className="flex flex-wrap gap-1.5">
-                      {turn.trace.map((item, traceIndex) => (
-                        <Badge
-                          key={`${item.name}-${traceIndex}`}
-                          variant={item.status === "error" ? "destructive" : "outline"}
-                        >
-                          {item.kind === "a2a" ? "A2A" : "MCP"} · {item.name}
-                        </Badge>
-                      ))}
-                    </div>
+          {turns.length === 0 ? (
+            <Card className="max-w-3xl">
+              <CardHeader>
+                <Eyebrow>පුරවැසි සේවා · Citizen services</Eyebrow>
+                <CardTitle className="text-xl">
+                  Ask in Sinhala, Tamil or English to check trains, Yala blocks, or book seats
+                </CardTitle>
+                <CardDescription lang="en">
+                  Uses your protected citizen quota at LKR 0 platform fee. Always confirms with you
+                  before booking.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {STARTERS.map((starter) => (
+                  <Button
+                    key={starter.language}
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setLanguage(starter.language);
+                      setDraft(starter.prompt);
+                    }}
+                  >
+                    {starter.label}
+                  </Button>
+                ))}
+              </CardContent>
+            </Card>
+          ) : (
+            turns.map((turn, index) => (
+              <div key={index} className="flex max-w-3xl flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <Eyebrow>ඔබ · You</Eyebrow>
+                  <p className="text-base text-foreground">{turn.question}</p>
+                </div>
+                <Card className="border-l-2 border-l-primary">
+                  <CardHeader>
+                    <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                      {turn.reply}
+                    </p>
+                    {turn.trace.length > 0 && (
+                      <div lang="en" className="flex flex-wrap gap-1.5">
+                        {turn.trace.map((item, traceIndex) => (
+                          <Badge
+                            key={`${item.name}-${traceIndex}`}
+                            variant={item.status === "error" ? "destructive" : "outline"}
+                          >
+                            {item.kind === "a2a" ? "A2A" : "MCP"} · {item.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                  {index === turns.length - 1 && (
+                    <CardFooter lang="en" className="gap-2 text-primary">
+                      <Volume2Icon className="size-4" aria-hidden="true" />
+                      <Button type="button" variant="link" size="sm" onClick={toggleReadAloud}>
+                        {readingAloud ? "Stop reading" : "Read aloud"}
+                      </Button>
+                    </CardFooter>
                   )}
-                </CardContent>
-              </Card>
-            </div>
-          ))}
+                </Card>
+              </div>
+            ))
+          )}
 
-          {assist.error && (
+          {turnMutation.error && (
             <Alert variant="destructive" lang="en" className="max-w-3xl">
               <AlertTitle>The assistant could not answer</AlertTitle>
-              <AlertDescription>{assist.error.message}</AlertDescription>
+              <AlertDescription>{turnMutation.error.message}</AlertDescription>
             </Alert>
           )}
 
-          <form onSubmit={send} className="mt-auto flex flex-wrap items-end gap-4 border-t pt-6">
+          {speechNote && (
+            <Alert lang="en" className="max-w-3xl">
+              <AlertDescription>{speechNote}</AlertDescription>
+            </Alert>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="mt-auto flex flex-wrap items-end gap-4 border-t pt-6"
+          >
             <Button
               type="button"
               aria-label={listening ? "Stop listening" : "Tap and speak"}
               aria-pressed={listening}
-              onClick={() => setListening(!listening)}
+              onClick={toggleListening}
               className={cn("size-20", listening && "bg-destructive hover:bg-destructive/80")}
             >
               <MicIcon className="size-8" strokeWidth={1.6} />
@@ -178,82 +289,80 @@ export function AssistantPage() {
               <InputGroup className="h-11">
                 <InputGroupInput
                   id="ask"
+                  name="message"
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder="උදා: ඉරිදා හවස් වෙලාවට වෙනස් කරන්න"
+                  onKeyDown={handleKeyDown}
+                  placeholder="උදා: හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන බලන්න"
                   className="text-sm"
                 />
                 <InputGroupAddon align="inline-end">
                   <InputGroupButton
                     type="submit"
                     variant="secondary"
-                    disabled={!token || assist.isPending}
+                    disabled={!token || turnMutation.isPending}
                   >
                     <SendIcon aria-hidden="true" />
                     යවන්න
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
-              {!token && (
+              {turnMutation.isPending && (
                 <FieldDescription lang="en">
-                  Demo mode: sign in with your NIC to ask the live assistant.
-                </FieldDescription>
-              )}
-              {assist.isPending && (
-                <FieldDescription lang="en">
-                  The assistant is checking live services…
+                  Checking live services through the gateway…
                 </FieldDescription>
               )}
             </Field>
           </form>
         </section>
 
-        <Card aria-label="Your plan">
+        <Card aria-label="Live service summary">
           <CardHeader>
-            <CardDescription>ඔබේ සැලැස්ම · Your plan</CardDescription>
-            <CardTitle className="text-lg">ඇල්ල සහ යාල · 5–6 දෙසැම්බර්</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardDescription>සජීවී තත්ත්වය · Live truth</CardDescription>
+              <DataSourceBadge live={Boolean(parkStatus.data)} />
+            </div>
+            <CardTitle className="text-lg">Yala & Railways · Citizen channel</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            <Alert variant="destructive">
-              <AlertTitle>වෙනස් කළා · Changed</AlertTitle>
-              <AlertDescription>යාල 1 කලාපය වසා ඇත. 5 කලාපය තෝරා ගත්තා.</AlertDescription>
-            </Alert>
+            {closedBlocks.length > 0 && (
+              <Alert variant="destructive">
+                <AlertTitle>වසා ඇති කලාප · Closed blocks</AlertTitle>
+                <AlertDescription>
+                  {closedBlocks
+                    .map(
+                      (block) =>
+                        `${block.name} closed until ${block.closed_to ?? "notice"}${block.reason ? ` (${block.reason})` : ""}`,
+                    )
+                    .join(" · ")}
+                </AlertDescription>
+              </Alert>
+            )}
 
-            <ItemGroup>
-              {planItems.map((item, index) => (
-                <Item key={item.title} variant="outline">
-                  <ItemMedia>
-                    <StepIndex>{padIndex(index)}</StepIndex>
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle className="text-sm">{item.title}</ItemTitle>
-                    <ItemDescription lang="en">{item.detail}</ItemDescription>
-                    {item.note && (
-                      <ItemDescription lang="en" className="text-primary">
-                        {item.note}
-                      </ItemDescription>
-                    )}
-                  </ItemContent>
-                </Item>
-              ))}
-            </ItemGroup>
+            {parkStatus.data ? (
+              <KeyValueList items={parkBlockRows(parkStatus.data)} />
+            ) : (
+              <Note lang="en">
+                {parkStatus.isPending ? "Loading Yala status…" : "Park status unavailable."}
+              </Note>
+            )}
 
             <div className="flex items-baseline justify-between border-t pt-4">
-              <span className="text-sm">සේවා ගාස්තුව · Service fee</span>
+              <span className="text-sm">සේවා ගාස්තුව · Platform fee</span>
               <span className="text-3xl font-bold tracking-tight text-foreground">රු. 0</span>
             </div>
-            <Note lang="en">Ticket and permit prices are paid at the counter.</Note>
+            <Note lang="en">
+              Citizen bookings use the protected local quota and are logged at zero fee.
+            </Note>
           </CardContent>
           <CardFooter className="mt-auto flex-col gap-2">
             <Button
+              type="button"
               size="lg"
               className="h-12 w-full text-sm"
               onClick={() => navigate("/citizen/bookings")}
             >
-              ඔව්, වෙන් කරන්න
-            </Button>
-            <Button size="lg" variant="outline" className="w-full">
-              යමක් වෙනස් කරන්න
+              මගේ වෙන්කිරීම් බලන්න · View my bookings
             </Button>
           </CardFooter>
         </Card>

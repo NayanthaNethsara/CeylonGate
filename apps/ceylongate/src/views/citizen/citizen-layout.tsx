@@ -2,24 +2,47 @@ import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
+import { SignOutButton } from "@/components/sign-out-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
+import { maskNic } from "@/lib/format";
+import { useMe } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
+export type CitizenLanguage = "si" | "ta" | "en";
+
 const citizenNav = [
-  { label: "සහායක", to: "/citizen" },
-  { label: "මගේ වෙන්කිරීම්", to: "/citizen/bookings" },
+  { label: "සහායක · Assistant", to: "/citizen" },
+  { label: "මගේ වෙන්කිරීම් · Bookings", to: "/citizen/bookings" },
 ];
 
-const languages = [
+const languages: { value: CitizenLanguage; label: string; lang: string }[] = [
   { value: "si", label: "සිංහල", lang: "si" },
   { value: "ta", label: "தமிழ்", lang: "ta" },
   { value: "en", label: "EN", lang: "en" },
 ];
 
-export function CitizenLayout({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
-  const [language, setLanguage] = useState("si");
+export function CitizenLayout({
+  language,
+  onLanguageChange,
+  footer,
+  children,
+}: {
+  language?: CitizenLanguage;
+  onLanguageChange?: (language: CitizenLanguage) => void;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const [internalLanguage, setInternalLanguage] = useState<CitizenLanguage>("si");
   const [largeText, setLargeText] = useState(false);
+  const me = useMe().data;
+
+  const activeLanguage = language ?? internalLanguage;
+  const setLanguage = (next: string) => {
+    const chosen = next as CitizenLanguage;
+    setInternalLanguage(chosen);
+    onLanguageChange?.(chosen);
+  };
 
   return (
     <PortalShell
@@ -34,7 +57,7 @@ export function CitizenLayout({ footer, children }: { footer?: ReactNode; childr
         >
           <nav
             aria-label="Citizen"
-            lang="si"
+            lang={activeLanguage}
             className="order-last flex w-full gap-1 overflow-x-auto lg:order-none lg:mr-auto lg:w-auto"
           >
             {citizenNav.map((item) => (
@@ -49,14 +72,11 @@ export function CitizenLayout({ footer, children }: { footer?: ReactNode; childr
                 {item.label}
               </NavLink>
             ))}
-            <a href="#help" className={cn(buttonVariants({ variant: "ghost" }), "shrink-0")}>
-              උදව්
-            </a>
           </nav>
           <ChoiceToggle
             label="Language"
             choices={languages}
-            value={language}
+            value={activeLanguage}
             onChange={setLanguage}
           />
           <Toggle
@@ -68,13 +88,16 @@ export function CitizenLayout({ footer, children }: { footer?: ReactNode; childr
           >
             A+
           </Toggle>
-          <span className="hidden text-xs text-foreground sm:inline">
-            Nimal Perera · NIC ••••342V
-          </span>
+          {me?.name && (
+            <span className="hidden text-xs text-foreground sm:inline">
+              {me.name} · NIC {maskNic(me.nic)}
+            </span>
+          )}
+          <SignOutButton />
         </GovHeader>
       }
     >
-      <div lang="si" className={cn("flex flex-1 flex-col", largeText && "[zoom:1.2]")}>
+      <div lang={activeLanguage} className={cn("flex flex-1 flex-col", largeText && "[zoom:1.2]")}>
         {children}
       </div>
     </PortalShell>

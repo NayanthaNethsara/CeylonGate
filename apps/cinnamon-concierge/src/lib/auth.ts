@@ -17,10 +17,11 @@ const AUTH_EVENT = "cinnamon-auth-change";
 const pendingExchanges = new Map<string, Promise<StoredAuth>>();
 
 export const REQUESTED_PUBLIC_SCOPES = [
-  "mcp:read_wildlife",
-  "mcp:read_trains",
-  "mcp:book_train",
-  "mcp:issue_permit",
+  "railways:read",
+  "railways:book",
+  "wildlife:read",
+  "wildlife:book",
+  "immigration:eta.submit",
 ] as const;
 
 const WSO2_SCOPES = ["openid", "profile", ...REQUESTED_PUBLIC_SCOPES].join(" ");
@@ -267,4 +268,25 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
 
   pendingExchanges.set(code, exchangePromise);
   return exchangePromise;
+}
+
+export async function signInDemoGuest(): Promise<StoredAuth> {
+  const hotelUrl = (
+    import.meta.env.NEXT_PUBLIC_HOTEL_AGENT_URL ??
+    import.meta.env.NEXT_PUBLIC_AGENT_B2B_URL ??
+    "http://localhost:8100"
+  ).replace(/\/+$/, "");
+  const response = await fetch(`${hotelUrl}/api/concierge/demo-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "anna@example.de", name: "Anna Müller" }),
+  });
+  if (!response.ok) {
+    throw new Error(`Demo sign-in failed (${response.status})`);
+  }
+  const data = (await response.json()) as { access_token: string; name: string };
+  const auth = buildAuthFromToken(data.access_token);
+  const stored = { ...auth, displayName: data.name };
+  saveStoredAuth(stored);
+  return stored;
 }

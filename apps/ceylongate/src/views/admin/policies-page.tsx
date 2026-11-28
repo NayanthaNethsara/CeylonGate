@@ -1,8 +1,20 @@
-import { useState, type ReactNode } from "react";
-import { PageHeader } from "@/components/typography";
+import { useState, type FormEvent } from "react";
+import { DataSourceBadge } from "@/components/data-source-badge";
+import { Note, PageHeader } from "@/components/typography";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -11,6 +23,13 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -20,102 +39,106 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { ServiceEntry } from "@/lib/api";
+import { formatColomboDate } from "@/lib/format";
+import {
+  useDecideChange,
+  useMe,
+  usePolicies,
+  useProposeChange,
+  useServices,
+  useSwitchService,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
-type ChangeOutcome = "waiting" | "approved" | "sent_back";
-
-const pendingChanges: { id: string; title: ReactNode; detail: string }[] = [
-  {
-    id: "quota",
-    title: (
-      <>
-        Yala citizen quota: <span className="text-muted-foreground line-through">30%</span> →{" "}
-        <strong>35%</strong> from 1 Jan 2027
-      </>
-    ),
-    detail:
-      "Proposed by Wildlife department admin · reason: citizen requests refused on 9 weekends in November",
-  },
-  {
-    id: "stay",
-    title: (
-      <>
-        ETA rule R6_STAY_LENGTH: flag stays over{" "}
-        <span className="text-muted-foreground line-through">30</span> → <strong>60</strong> days
-      </>
-    ),
-    detail:
-      "Proposed by Immigration department admin · effect: about 40 fewer cases a week sent to officers",
-  },
-];
-
-const initialServices = [
-  {
-    name: "Train search and booking",
-    owner: "Railways",
-    exposure: "MCP",
-    mode: "direct",
-    decides: "Capacity changes",
-    fee: "1 / 50",
-    live: true,
-  },
-  {
-    name: "Yala status and permits",
-    owner: "Wildlife",
-    exposure: "MCP",
-    mode: "direct",
-    decides: "Closures, group permits, refunds",
-    fee: "1 / 50",
-    live: true,
-  },
-  {
-    name: "Group permit requests",
-    owner: "Wildlife",
-    exposure: "A2A",
-    mode: "delegated",
-    decides: "Always (warden)",
-    fee: "200 on completion",
-    live: true,
-  },
-  {
-    name: "ETA application",
-    owner: "Immigration",
-    exposure: "A2A",
-    mode: "delegated",
-    decides: "Any rule flags a traveller",
-    fee: "50 on completion",
-    live: true,
-  },
-];
-
-const platformRules = [
-  { name: "Seats and permits kept for citizens", value: "30%" },
-  { name: "Unused citizen share opens to partners", value: "48 h before" },
-  { name: "Consent lasts", value: "30 min" },
-  { name: "Default partner rate limit", value: "60 / min" },
-  { name: "Train bookings per person per day", value: "2" },
-];
-
-const etaRules = [
-  { code: "R1_PASSPORT_VALIDITY", text: "Passport valid under 6 months after arrival" },
-  { code: "R2_NAME_MISMATCH", text: "Name differs from an earlier visit" },
-  { code: "R3_PRIOR_OVERSTAY", text: "Any earlier overstay" },
-  { code: "R4_WATCHLIST", text: "On the watchlist (high priority)" },
-  { code: "R6_STAY_LENGTH", text: "Stay over 30 days", pending: true },
-];
+function formatPolicyValue(value: number, unit: string): string {
+  if (unit === "ratio") return `${Math.round(value * 100)}%`;
+  return `${value} ${unit}`;
+}
 
 export function PoliciesPage() {
-  const [outcomes, setOutcomes] = useState<Record<string, ChangeOutcome>>({});
-  const [services, setServices] = useState(initialServices);
+  const me = useMe().data;
+  const policies = usePolicies();
+  const services = useServices();
+  const proposeChange = useProposeChange();
+  const decideChange = useDecideChange();
+  const switchService = useSwitchService();
 
-  function decide(id: string, outcome: ChangeOutcome) {
-    setOutcomes({ ...outcomes, [id]: outcome });
+  const permissions = new Set(me?.permissions.map((item) => item.permission) ?? []);
+  const proposeGrant = me?.permissions.find((item) => item.permission === "propose_policy_change");
+  const canPropose = Boolean(proposeGrant);
+  const canApprove = permissions.has("approve_policy_change");
+  const canManagePartners = permissions.has("manage_partners");
+  const myStaffId = me?.staff?.id;
+  const myDepartment = me?.staff?.department_id;
+
+  const allValues = policies.data?.values ?? [];
+  const allChanges = policies.data?.changes ?? [];
+  const pendingChanges = allChanges.filter((item) => item.status === "pending");
+  const historyChanges = allChanges.filter((item) => item.status !== "pending");
+  const proposableKeys = allValues.filter(
+    (item) => proposeGrant?.scope_rule === "all" || item.department === myDepartment,
+  );
+
+  const [selectedKey, setSelectedKey] = useState("");
+  const [newValue, setNewValue] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState(() =>
+    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+  );
+  const [reason, setReason] = useState("");
+
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    service: ServiceEntry;
+    nextState: "enable" | "disable";
+  } | null>(null);
+  const [switchReason, setSwitchReason] = useState("");
+
+  const activeKey = selectedKey || proposableKeys[0]?.key || "";
+  const pendingRuleIds = new Set(
+    pendingChanges.map((item) => item.key.split(".")[1]).filter(Boolean),
+  );
+
+  function startProposalFor(key: string, currentValue: number) {
+    setSelectedKey(key);
+    setNewValue(String(currentValue));
+    document.getElementById("propose")?.scrollIntoView({ behavior: "smooth" });
   }
 
-  function setLive(name: string, live: boolean) {
-    setServices(
-      services.map((service) => (service.name === name ? { ...service, live } : service)),
+  function submitProposal(event: FormEvent) {
+    event.preventDefault();
+    if (!activeKey) return;
+    proposeChange.mutate(
+      {
+        key: activeKey,
+        new_value: Number(newValue),
+        effective_from: effectiveFrom,
+        reason: reason.trim(),
+      },
+      {
+        onSuccess: () => {
+          setReason("");
+          setNewValue("");
+        },
+      },
+    );
+  }
+
+  function submitServiceSwitch(event: FormEvent) {
+    event.preventDefault();
+    if (!pendingSwitch) return;
+    switchService.mutate(
+      {
+        id: pendingSwitch.service.service_id,
+        state: pendingSwitch.nextState,
+        reason: switchReason.trim(),
+      },
+      {
+        onSuccess: () => {
+          setPendingSwitch(null);
+          setSwitchReason("");
+        },
+      },
     );
   }
 
@@ -125,41 +148,75 @@ export function PoliciesPage() {
         eyebrow="Rules the gateway enforces"
         title="Services and policies"
         description="Every change needs a second person to approve it, and takes effect on a set date. Nothing here is decided by AI."
+        action={<DataSourceBadge live={Boolean(policies.data)} />}
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>Waiting for your approval</CardTitle>
+          <CardTitle>Waiting for approval</CardTitle>
           <CardDescription>You cannot approve a change you proposed.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <ItemGroup>
-            {pendingChanges.map((change) => {
-              const outcome = outcomes[change.id] ?? "waiting";
-              return (
-                <Item key={change.id} variant="outline">
-                  <ItemContent className="min-w-65">
-                    <ItemTitle className="text-sm font-normal">{change.title}</ItemTitle>
-                    <ItemDescription>{change.detail}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    {outcome === "waiting" ? (
-                      <>
-                        <Button onClick={() => decide(change.id, "approved")}>Approve</Button>
-                        <Button variant="outline" onClick={() => decide(change.id, "sent_back")}>
-                          Send back
-                        </Button>
-                      </>
-                    ) : (
-                      <Badge variant={outcome === "approved" ? "default" : "outline"}>
-                        {outcome === "approved" ? "Approved · scheduled" : "Sent back"}
-                      </Badge>
-                    )}
-                  </ItemActions>
-                </Item>
-              );
-            })}
-          </ItemGroup>
+        <CardContent className="flex flex-col gap-3">
+          {decideChange.error && (
+            <Alert variant="destructive">
+              <AlertDescription>{decideChange.error.message}</AlertDescription>
+            </Alert>
+          )}
+          {pendingChanges.length > 0 ? (
+            <ItemGroup>
+              {pendingChanges.map((change) => {
+                const isOwnProposal = change.proposed_by === myStaffId;
+                return (
+                  <Item key={change.id} variant="outline">
+                    <ItemContent className="min-w-65">
+                      <ItemTitle className="text-sm font-normal">
+                        {change.label}:{" "}
+                        <span className="text-muted-foreground line-through">
+                          {change.old_value}
+                        </span>{" "}
+                        → <strong>{change.new_value}</strong> from{" "}
+                        {formatColomboDate(change.effective_from)}
+                      </ItemTitle>
+                      <ItemDescription>{change.reason}</ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      {canApprove && !isOwnProposal ? (
+                        <>
+                          <Button
+                            type="button"
+                            disabled={decideChange.isPending}
+                            onClick={() =>
+                              decideChange.mutate({ id: change.id, decision: "approve" })
+                            }
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={decideChange.isPending}
+                            onClick={() =>
+                              decideChange.mutate({ id: change.id, decision: "send-back" })
+                            }
+                          >
+                            Send back
+                          </Button>
+                        </>
+                      ) : (
+                        <Badge variant="outline">
+                          {isOwnProposal
+                            ? "Proposed by you · needs second approver"
+                            : "Awaiting platform admin"}
+                        </Badge>
+                      )}
+                    </ItemActions>
+                  </Item>
+                );
+              })}
+            </ItemGroup>
+          ) : (
+            <Note>{policies.isPending ? "Loading proposals…" : "No pending policy changes."}</Note>
+          )}
         </CardContent>
       </Card>
 
@@ -170,51 +227,113 @@ export function PoliciesPage() {
             Switching a service off stops partner and citizen access at once. Use it for outages or
             emergencies; it is logged.
           </CardDescription>
+          <CardAction>
+            <DataSourceBadge live={Boolean(services.data)} />
+          </CardAction>
         </CardHeader>
-        <CardContent>
-          <Table className="min-w-190">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Service</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Exposed as</TableHead>
-                <TableHead>Person must decide when</TableHead>
-                <TableHead>Partner fee</TableHead>
-                <TableHead>Live</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {services.map((service) => (
-                <TableRow key={service.name}>
-                  <TableCell className="text-foreground">{service.name}</TableCell>
-                  <TableCell>{service.owner}</TableCell>
-                  <TableCell>
-                    <Badge variant={service.exposure === "MCP" ? "secondary" : "outline"}>
-                      {service.exposure}
-                    </Badge>{" "}
-                    {service.mode}
-                  </TableCell>
-                  <TableCell>{service.decides}</TableCell>
-                  <TableCell>{service.fee}</TableCell>
-                  <TableCell>
-                    <label
-                      className={cn(
-                        "inline-flex items-center gap-2",
-                        !service.live && "text-destructive",
-                      )}
-                    >
-                      <Switch
-                        checked={service.live}
-                        onCheckedChange={(live) => setLive(service.name, live)}
-                        aria-label={`${service.name} live`}
-                      />
-                      {service.live ? "On" : "Off"}
-                    </label>
-                  </TableCell>
+        <CardContent className="flex flex-col gap-4">
+          {switchService.error && (
+            <Alert variant="destructive">
+              <AlertDescription>{switchService.error.message}</AlertDescription>
+            </Alert>
+          )}
+          {pendingSwitch && (
+            <form onSubmit={submitServiceSwitch} className="border bg-muted/40 p-4">
+              <FieldGroup className="gap-3">
+                <Field>
+                  <FieldLabel htmlFor="switch-reason">
+                    Reason to {pendingSwitch.nextState} {pendingSwitch.service.name}
+                  </FieldLabel>
+                  <Input
+                    id="switch-reason"
+                    name="reason"
+                    required
+                    minLength={3}
+                    value={switchReason}
+                    onChange={(event) => setSwitchReason(event.target.value)}
+                    placeholder="e.g. Flood emergency"
+                  />
+                </Field>
+                <div className="flex gap-2">
+                  <Button
+                    type="submit"
+                    variant={pendingSwitch.nextState === "disable" ? "destructive" : "default"}
+                    disabled={switchService.isPending}
+                  >
+                    {switchService.isPending ? "Applying…" : `Confirm ${pendingSwitch.nextState}`}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPendingSwitch(null);
+                      setSwitchReason("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </FieldGroup>
+            </form>
+          )}
+          {(services.data?.length ?? 0) > 0 ? (
+            <Table className="min-w-190">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Service</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead>Exposed as</TableHead>
+                  <TableHead>Person must decide when</TableHead>
+                  <TableHead>Partner fee</TableHead>
+                  <TableHead>Live</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {services.data?.map((service) => (
+                  <TableRow key={service.service_id}>
+                    <TableCell className="text-foreground">
+                      <div>{service.name}</div>
+                      {service.disabled_reason && (
+                        <div className="text-xs text-destructive">{service.disabled_reason}</div>
+                      )}
+                    </TableCell>
+                    <TableCell>{service.owner_department}</TableCell>
+                    <TableCell>
+                      <Badge variant={service.exposure === "mcp" ? "secondary" : "outline"}>
+                        {service.exposure.toUpperCase()}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{service.human_decision_rule}</TableCell>
+                    <TableCell>{service.fee_note}</TableCell>
+                    <TableCell>
+                      <label
+                        className={cn(
+                          "inline-flex items-center gap-2",
+                          !service.enabled && "text-destructive",
+                        )}
+                      >
+                        <Switch
+                          checked={service.enabled}
+                          disabled={!canManagePartners || switchService.isPending}
+                          onCheckedChange={(checked) => {
+                            setPendingSwitch({
+                              service,
+                              nextState: checked ? "enable" : "disable",
+                            });
+                            setSwitchReason("");
+                          }}
+                          aria-label={`${service.name} live`}
+                        />
+                        {service.enabled ? "On" : "Off"}
+                      </label>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <Note>{services.isPending ? "Loading services…" : "No services registered."}</Note>
+          )}
         </CardContent>
       </Card>
 
@@ -225,22 +344,42 @@ export function PoliciesPage() {
           </CardHeader>
           <CardContent>
             <ItemGroup className="gap-2">
-              {platformRules.map((rule) => (
-                <Item key={rule.name} variant="muted" size="sm">
-                  <ItemContent>
-                    <ItemDescription>{rule.name}</ItemDescription>
-                    <ItemTitle>{rule.value}</ItemTitle>
-                  </ItemContent>
-                  <ItemActions>
-                    <a
-                      href="#propose"
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
-                    >
-                      Propose change
-                    </a>
-                  </ItemActions>
-                </Item>
-              ))}
+              {allValues.map((rule) => {
+                const allowed =
+                  canPropose &&
+                  (proposeGrant?.scope_rule === "all" || rule.department === myDepartment);
+                return (
+                  <Item key={rule.key} variant="muted" size="sm">
+                    <ItemContent>
+                      <ItemDescription>{rule.label}</ItemDescription>
+                      <ItemTitle>{formatPolicyValue(rule.value, rule.unit)}</ItemTitle>
+                      {rule.scheduled.length > 0 && (
+                        <ItemDescription className="text-primary">
+                          Scheduled:{" "}
+                          {rule.scheduled
+                            .map(
+                              (item) =>
+                                `${formatPolicyValue(item.value, rule.unit)} on ${formatColomboDate(item.effective_from)}`,
+                            )
+                            .join(", ")}
+                        </ItemDescription>
+                      )}
+                    </ItemContent>
+                    {allowed && (
+                      <ItemActions>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => startProposalFor(rule.key, rule.value)}
+                        >
+                          Propose change
+                        </Button>
+                      </ItemActions>
+                    )}
+                  </Item>
+                );
+              })}
             </ItemGroup>
           </CardContent>
         </Card>
@@ -252,13 +391,13 @@ export function PoliciesPage() {
           </CardHeader>
           <CardContent>
             <ItemGroup className="gap-2">
-              {etaRules.map((rule) => (
-                <Item key={rule.code} variant="muted" size="sm">
+              {(policies.data?.eta_rules ?? []).map((rule) => (
+                <Item key={rule.rule_id} variant="muted" size="sm">
                   <ItemContent>
-                    <ItemTitle>{rule.code}</ItemTitle>
+                    <ItemTitle>{rule.rule_id}</ItemTitle>
                     <ItemDescription>{rule.text}</ItemDescription>
                   </ItemContent>
-                  {rule.pending && (
+                  {pendingRuleIds.has(rule.rule_id) && (
                     <ItemActions>
                       <Badge variant="destructive">Change pending</Badge>
                     </ItemActions>
@@ -270,19 +409,123 @@ export function PoliciesPage() {
         </Card>
       </div>
 
+      {canPropose && proposableKeys.length > 0 && (
+        <Card id="propose">
+          <CardHeader>
+            <CardTitle>Propose a policy change</CardTitle>
+            <CardDescription>
+              Another platform admin must approve before the effective date.
+            </CardDescription>
+          </CardHeader>
+          <form onSubmit={submitProposal} className="contents">
+            <CardContent>
+              <FieldGroup className="grid gap-4 sm:grid-cols-2">
+                {proposeChange.error && (
+                  <Alert variant="destructive" className="sm:col-span-2">
+                    <AlertDescription>{proposeChange.error.message}</AlertDescription>
+                  </Alert>
+                )}
+                {proposeChange.data && (
+                  <Alert role="status" className="sm:col-span-2">
+                    <AlertDescription>
+                      Proposal {proposeChange.data.id} submitted for second approval.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <Field>
+                  <FieldLabel htmlFor="propose-key">Policy</FieldLabel>
+                  <Select
+                    items={proposableKeys.map((item) => ({ value: item.key, label: item.label }))}
+                    value={activeKey}
+                    onValueChange={(next) => next && setSelectedKey(next)}
+                  >
+                    <SelectTrigger id="propose-key" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {proposableKeys.map((item) => (
+                        <SelectItem key={item.key} value={item.key}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="propose-value">New value</FieldLabel>
+                  <Input
+                    id="propose-value"
+                    name="new_value"
+                    type="number"
+                    step="any"
+                    required
+                    value={newValue}
+                    onChange={(event) => setNewValue(event.target.value)}
+                    placeholder="e.g. 0.35 or 250"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="propose-date">Effective from</FieldLabel>
+                  <Input
+                    id="propose-date"
+                    name="effective_from"
+                    type="date"
+                    required
+                    value={effectiveFrom}
+                    onChange={(event) => setEffectiveFrom(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="propose-reason">Reason</FieldLabel>
+                  <Input
+                    id="propose-reason"
+                    name="reason"
+                    required
+                    minLength={5}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="Explain why this change is needed"
+                  />
+                </Field>
+              </FieldGroup>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" disabled={proposeChange.isPending}>
+                {proposeChange.isPending ? "Submitting…" : "Submit proposal"}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>Change history</CardTitle>
         </CardHeader>
         <CardContent>
-          <Item variant="outline" size="sm">
-            <ItemContent>
-              <ItemTitle>Group permit fee set to LKR 200</ItemTitle>
-              <ItemDescription>
-                20 Nov · proposed by Wildlife admin · approved by A. Rajapaksha
-              </ItemDescription>
-            </ItemContent>
-          </Item>
+          {historyChanges.length > 0 ? (
+            <ItemGroup className="gap-2">
+              {historyChanges.map((change) => (
+                <Item key={change.id} variant="outline" size="sm">
+                  <ItemContent>
+                    <ItemTitle>
+                      {change.label}: {change.old_value} → {change.new_value}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {formatColomboDate(change.effective_from)} · {change.reason}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Badge variant={change.status === "approved" ? "secondary" : "outline"}>
+                      {change.applied ? "applied" : change.status.replace("_", " ")}
+                    </Badge>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          ) : (
+            <Note>No completed policy changes yet.</Note>
+          )}
         </CardContent>
       </Card>
     </AdminPortal>

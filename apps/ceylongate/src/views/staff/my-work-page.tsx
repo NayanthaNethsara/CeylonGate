@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { DataSourceBadge } from "@/components/data-source-badge";
-import { KeyValueList, SectionCard, type KeyValue } from "@/components/section-card";
+import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
-import { PageHeader, StepIndex } from "@/components/typography";
-import { buttonVariants } from "@/components/ui/button";
+import { Note, PageHeader, StepIndex } from "@/components/typography";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -13,101 +15,174 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { formatColomboDate, formatRelativeDue, padIndex } from "@/lib/format";
 import { parkBlockRows } from "@/lib/park-status";
-import { useYalaBlocks } from "@/lib/queries";
+import {
+  useApproveRefunds,
+  useHomeSummary,
+  useMe,
+  useParkStatus,
+  useRefunds,
+  useTasks,
+} from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
-import { padIndex } from "@/lib/format";
-
-const demoParkStatus: KeyValue[] = [
-  { label: "Block 1", value: "Closed until 6 Dec · flooding", tone: "problem" },
-  { label: "Blocks 2–5", value: "Open", tone: "primary" },
-];
-
-const tasks = [
-  {
-    title: "Group permit: 12 jeeps, Block 5, Sat 12 Dec",
-    detail:
-      "Hill Country Tours · delegated task · AI suggests approve with a 06:30 start to spread traffic",
-    due: "due in 3 h",
-    to: "/staff#group-permit",
-  },
-  {
-    title: "Refunds for the Block 1 closure: 6 permit holders declined Block 5",
-    detail: "Policy allows full refund · approve all in one step",
-    due: "due today",
-    to: "/staff#refunds",
-  },
-  {
-    title: "Block 1 closure ends Sat 6 Dec: confirm reopening or extend",
-    detail: "Reminder set when you published the closure",
-    due: "by 6 Dec",
-    to: "/staff/command",
-  },
-];
 
 export function MyWorkPage() {
-  const blocks = useYalaBlocks();
+  const [todayLabel] = useState(() => formatColomboDate(new Date().toISOString()));
+  const me = useMe().data;
+  const staff = me?.staff;
+  const isWildlife = staff?.department_id === "wildlife";
+  const isWarden = staff?.role === "warden";
+
+  const summary = useHomeSummary();
+  const tasks = useTasks();
+  const blocks = useParkStatus(isWildlife);
+  const refunds = useRefunds(isWarden);
+  const approveRefunds = useApproveRefunds();
+
+  const openTasks = tasks.data ?? [];
+  const pendingRefunds = refunds.data ?? [];
+  const taskCount = summary.data?.open_tasks ?? openTasks.length;
 
   return (
-    <StaffPortal role="warden" footer="Prototype. Ministry systems are sandboxed. Demo data.">
+    <StaffPortal>
       <PageHeader
-        eyebrow="Department of Wildlife Conservation · Yala office · Wed 2 Dec"
-        title="Good morning. Three things need you today."
+        eyebrow={
+          staff ? `${staff.department} · ${staff.office} · ${todayLabel}` : "Loading workspace…"
+        }
+        title={
+          taskCount === 0
+            ? "All caught up. Nothing waiting for you."
+            : `${taskCount} ${taskCount === 1 ? "thing needs" : "things need"} you today.`
+        }
       />
 
       <StatRow
         stats={[
-          { value: "3", label: "Tasks waiting for you" },
-          { value: "214", label: "Permits issued today" },
-          { value: "0", label: "Routine questions sent to staff" },
-          { value: "1", label: "Active closure", tone: "problem" },
+          { value: String(summary.data?.open_tasks ?? 0), label: "Tasks waiting for you" },
+          { value: String(summary.data?.bookings_today ?? 0), label: "Bookings today" },
+          {
+            value: String(summary.data?.decided_by_policy_today ?? 0),
+            label: "Decided by policy today",
+          },
+          {
+            value: String(summary.data?.active_closures ?? 0),
+            label: "Active closures",
+            tone: (summary.data?.active_closures ?? 0) > 0 ? "problem" : "default",
+          },
         ]}
       />
 
-      <SectionCard title="Waiting for you" description="Oldest first">
-        <ItemGroup>
-          {tasks.map((task, index) => (
-            <Item key={task.title} variant="outline">
-              <ItemMedia>
-                <StepIndex>{padIndex(index)}</StepIndex>
-              </ItemMedia>
-              <ItemContent className="min-w-55">
-                <ItemTitle>{task.title}</ItemTitle>
-                <ItemDescription>{task.detail}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <span className="text-muted-foreground">{task.due}</span>
-                <Link to={task.to} className={buttonVariants({ variant: "outline" })}>
-                  Open
-                </Link>
-              </ItemActions>
-            </Item>
-          ))}
-        </ItemGroup>
+      <SectionCard
+        title="Waiting for you"
+        description="Oldest due first"
+        action={<DataSourceBadge live={Boolean(tasks.data)} />}
+      >
+        {openTasks.length > 0 ? (
+          <ItemGroup>
+            {openTasks.map((task, index) => (
+              <Item key={task.id} variant="outline">
+                <ItemMedia>
+                  <StepIndex>{padIndex(index)}</StepIndex>
+                </ItemMedia>
+                <ItemContent className="min-w-55">
+                  <ItemTitle>{task.title}</ItemTitle>
+                  <ItemDescription>{task.detail}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground">{formatRelativeDue(task.due_at)}</span>
+                  <Link to={task.link} className={buttonVariants({ variant: "outline" })}>
+                    Open
+                  </Link>
+                </ItemActions>
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : (
+          <Note>
+            {tasks.isPending ? "Loading your task inbox…" : "No open tasks assigned to your role."}
+          </Note>
+        )}
       </SectionCard>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {isWarden && (pendingRefunds.length > 0 || approveRefunds.isSuccess) && (
         <SectionCard
-          title="Park status now"
-          action={<DataSourceBadge live={Boolean(blocks.data)} />}
+          title="Closure refunds waiting for warden"
+          description="Permit holders who declined the alternative block"
+          action={
+            pendingRefunds.length > 0 && (
+              <Button
+                type="button"
+                disabled={approveRefunds.isPending}
+                onClick={() =>
+                  approveRefunds.mutate({
+                    refund_ids: pendingRefunds.map((item) => item.refund_id),
+                  })
+                }
+              >
+                {approveRefunds.isPending ? "Approving…" : "Approve all refunds"}
+              </Button>
+            )
+          }
         >
-          <KeyValueList items={blocks.data ? parkBlockRows(blocks.data) : demoParkStatus} />
+          <div id="refunds" className="flex flex-col gap-3">
+            {approveRefunds.error && (
+              <Alert variant="destructive">
+                <AlertDescription>{approveRefunds.error.message}</AlertDescription>
+              </Alert>
+            )}
+            {approveRefunds.isSuccess && (
+              <Alert role="status">
+                <AlertTitle>Refunds approved</AlertTitle>
+                <AlertDescription>
+                  All selected closure refunds were approved and recorded.
+                </AlertDescription>
+              </Alert>
+            )}
+            <ItemGroup className="gap-2">
+              {pendingRefunds.map((refund) => (
+                <Item key={refund.refund_id} variant="outline" size="sm">
+                  <ItemContent>
+                    <ItemTitle>
+                      {refund.refund_id} · Permit {refund.permit_no}
+                    </ItemTitle>
+                    <ItemDescription>{refund.reason}</ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          </div>
         </SectionCard>
-        <SectionCard title="Team on duty">
-          <KeyValueList
-            items={[
-              { label: "S. Fernando", value: "Ranger · Block 5 gate" },
-              { label: "M. Nawaz", value: "Permit counter" },
-            ]}
-          />
-        </SectionCard>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {isWildlife && (
+          <SectionCard
+            title="Park status now"
+            action={<DataSourceBadge live={Boolean(blocks.data)} />}
+          >
+            {blocks.data ? (
+              <KeyValueList items={parkBlockRows(blocks.data)} />
+            ) : (
+              <Note>{blocks.isPending ? "Loading park status…" : "Park status unavailable."}</Note>
+            )}
+          </SectionCard>
+        )}
         <SectionCard title="Notices from admin">
-          <Item variant="muted" size="sm">
-            <ItemContent>
-              <ItemTitle>Citizen quota for Yala proposed to rise from 30% to 35%</ItemTitle>
-              <ItemDescription>Waiting for second approval · from 1 Jan</ItemDescription>
-            </ItemContent>
-          </Item>
+          {(summary.data?.notices.length ?? 0) > 0 ? (
+            <ItemGroup className="gap-2">
+              {summary.data?.notices.map((notice) => (
+                <Item key={notice} variant="muted" size="sm">
+                  <ItemContent>
+                    <ItemTitle>{notice}</ItemTitle>
+                    <ItemDescription>Waiting for second approval</ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          ) : (
+            <Note>No pending policy notices.</Note>
+          )}
         </SectionCard>
       </div>
     </StaffPortal>

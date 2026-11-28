@@ -1,0 +1,94 @@
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import date
+
+import pytest
+from cg_common.auth import issue_local_token
+from cg_common.cache import MemoryCache, set_cache
+from cg_common.config import get_settings
+from httpx import ASGITransport, AsyncClient
+
+from tests.conftest import INTERNAL_HEADERS
+
+TODAY = date(2026, 11, 26)
+RUN = "1005-2026-12-05-second"
+SLOT = "yala-b5-2026-12-06-morning"
+
+
+@dataclass
+class Gateway:
+    client: AsyncClient
+
+    async def partner_token(self, client_id: str, secret: str, scope: str | None = None) -> str:
+        data = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret}
+        if scope:
+            data["scope"] = scope
+        response = await self.client.post("/local/oauth2/token", data=data)
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    async def obo_token(self, guest_token: str, agent_token: str) -> str:
+        response = await self.client.post(
+            "/local/oauth2/token",
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token": guest_token,
+                "actor_token": agent_token,
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    async def internal(self, method: str, path: str, **kwargs):
+        return await self.client.request(method, path, headers=INTERNAL_HEADERS, **kwargs)
+
+    async def tool(self, name: str, token: str | None, args: dict, consent: str | None = None):
+        from cg_common.auth import verify_token
+        from cg_common.errors import CGError
+        from cg_gateway.invoke import invoke_tool
+
+        principal = await verify_token(token) if token else None
+        try:
+            return await invoke_tool(name, args, principal, consent_id=consent)
+        except CGError as error:
+            return {"error": error.code}
+
+
+def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -> str:
+    return issue_local_token(subject, email=email, name="Anna Müller")
+
+
+@pytest.fixture
+async def gateway(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/cg.db")
+    get_settings.cache_clear()
+    set_cache(MemoryCache())
+    from cg_gateway import db as gateway_db
+    from cg_gateway.main import app as gateway_app
+    from cg_gateway.models import Base as GatewayBase
+    from cg_gateway.sandbox import use_transport
+    from cg_gateway.seed import reset_and_seed as seed_gateway
+    from cg_sandboxes import db as sandbox_db
+    from cg_sandboxes.main import app as sandbox_app
+    from cg_sandboxes.models import Base as SandboxBase
+    from cg_sandboxes.seed import reset_and_seed as seed_sandbox
+
+    gateway_db.get_database.cache_clear()
+    sandbox_db.get_database.cache_clear()
+    await sandbox_db.get_database().create_all(SandboxBase)
+    await gateway_db.get_database().create_all(GatewayBase)
+    async with sandbox_db.get_database().session() as session:
+        await seed_sandbox(session, today=TODAY)
+    async with gateway_db.get_database().session() as session:
+        await seed_gateway(session)
+    use_transport(ASGITransport(app=sandbox_app))
+    async with AsyncClient(
+        transport=ASGITransport(app=gateway_app), base_url="http://gw"
+    ) as client:
+        yield Gateway(client)
+    use_transport(None)
+    await gateway_db.get_database().dispose()
+    await sandbox_db.get_database().dispose()
+    gateway_db.get_database.cache_clear()
+    sandbox_db.get_database.cache_clear()
+    get_settings.cache_clear()

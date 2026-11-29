@@ -129,7 +129,7 @@ class CitizenSession(Base):
     __tablename__ = "citizen_sessions"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_ref: Mapped[str] = mapped_column(String(40), index=True)
-    language: Mapped[str] = mapped_column(String(4), default="si")
+    language: Mapped[str] = mapped_column(String(4), default="en")
     sealed_vault: Mapped[str] = mapped_column(Text, default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     summarized_up_to_id: Mapped[int] = mapped_column(Integer, default=0)
@@ -164,7 +164,7 @@ class CitizenMessage(Base):
 class CitizenMemory(Base):
     __tablename__ = "citizen_memories"
     user_ref: Mapped[str] = mapped_column(String(40), primary_key=True)
-    preferred_language: Mapped[str] = mapped_column(String(4), default="si")
+    preferred_language: Mapped[str] = mapped_column(String(4), default="en")
     companion_aliases: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     active_requests: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     trip_facts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)

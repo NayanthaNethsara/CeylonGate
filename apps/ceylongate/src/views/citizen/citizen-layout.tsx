@@ -33,7 +33,7 @@ export function CitizenLayout({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const [internalLanguage, setInternalLanguage] = useState<CitizenLanguage>("si");
+  const [internalLanguage, setInternalLanguage] = useState<CitizenLanguage>("en");
   const [largeText, setLargeText] = useState(false);
   const me = useMe().data;
 

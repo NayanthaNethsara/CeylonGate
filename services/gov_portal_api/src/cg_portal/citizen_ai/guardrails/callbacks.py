@@ -67,7 +67,7 @@ def build_adk_callbacks(
         combined_text: list[str] = []
         for part in content.parts:
             text = getattr(part, "text", None)
-            if text:
+            if text and not getattr(part, "thought", False):
                 cleaned, modified = check_model_output(text, ctx.vault)
                 if modified:
                     changed = True

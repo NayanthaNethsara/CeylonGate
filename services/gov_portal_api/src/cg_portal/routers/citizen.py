@@ -42,7 +42,7 @@ PLAIN_ACTIONS = {
 
 class TurnIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    language: Literal["si", "ta", "en"] = "si"
+    language: Literal["si", "ta", "en"] = "en"
     session_id: str | None = None
 
 

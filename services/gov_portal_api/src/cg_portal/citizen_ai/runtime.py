@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -166,11 +167,18 @@ async def citizen_turn(
             new_message=types.Content(role="user", parts=[types.Part(text=tokenized_input)]),
         ):
             if event.is_final_response() and event.content and event.content.parts:
-                reply = "".join(part.text or "" for part in event.content.parts)
+                visible = [
+                    part.text
+                    for part in event.content.parts
+                    if getattr(part, "text", None) and not getattr(part, "thought", False)
+                ]
+                if visible:
+                    reply = "".join(visible)
     except Exception:
         logger.exception("Citizen assistant turn failed for session %s", session_row.id)
         reply = _fallback_text(language, "error")
 
+    reply = re.sub(r"<thought>.*?</thought>", "", reply, flags=re.S).strip()
     reply = vault.redact_text(reply)
     if not reply.strip():
         active_pending = await store.list_pending_actions(session_row.id, nic)

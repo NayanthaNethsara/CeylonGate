@@ -255,7 +255,7 @@ async def latest_session_for_user(owner_ref: str) -> CitizenSession | None:
     return None
 
 
-async def get_or_create_memory(owner_ref: str, preferred_language: str = "si") -> CitizenMemory:
+async def get_or_create_memory(owner_ref: str, preferred_language: str = "en") -> CitizenMemory:
     """Load or create scoped cross-session shared memory for a citizen user_ref."""
     async with get_database().session() as db:
         memory = await db.get(CitizenMemory, owner_ref)

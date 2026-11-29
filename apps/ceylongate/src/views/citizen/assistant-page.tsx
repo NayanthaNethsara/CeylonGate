@@ -142,9 +142,33 @@ const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] =
   },
 ];
 
+const INPUT_COPY: Record<
+  CitizenLanguage,
+  { idle: string; listening: string; placeholder: string; send: string }
+> = {
+  en: {
+    idle: "Speak or type your request",
+    listening: "Listening…",
+    placeholder: "e.g. Check Kandy to Ella trains tomorrow or Yala block status",
+    send: "Send",
+  },
+  si: {
+    idle: "කතා කරන්න, නැත්නම් ලියන්න",
+    listening: "අහගෙන ඉන්නවා…",
+    placeholder: "උදා: හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන බලන්න",
+    send: "යවන්න",
+  },
+  ta: {
+    idle: "பேசவும் அல்லது தட்டச்சு செய்யவும்",
+    listening: "கேட்கிறேன்…",
+    placeholder: "எ.கா: நாளை கண்டி முதல் எல்லா ரயில்களை பார்க்கவும்",
+    send: "அனுப்பு",
+  },
+};
+
 export function AssistantPage() {
   const navigate = useNavigate();
-  const [language, setLanguage] = useState<CitizenLanguage>("si");
+  const [language, setLanguage] = useState<CitizenLanguage>("en");
   const [listening, setListening] = useState(false);
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
@@ -158,6 +182,7 @@ export function AssistantPage() {
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const hydratedSessionRef = useRef<string | null>(null);
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const parkStatus = useCitizenParkStatus();
@@ -168,6 +193,7 @@ export function AssistantPage() {
 
   const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
   const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
+  const inputCopy = INPUT_COPY[language];
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -180,6 +206,7 @@ export function AssistantPage() {
 
   useEffect(() => {
     if (sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404) {
+      hydratedSessionRef.current = null;
       setSessionId(undefined);
       setEntries([]);
       setPending([]);
@@ -188,11 +215,15 @@ export function AssistantPage() {
     if (sessionQuery.data) {
       setEntries(messagesToEntries(sessionQuery.data.messages));
       setPending(sessionQuery.data.pending ?? []);
-      setLanguage(sessionQuery.data.language);
+      if (hydratedSessionRef.current !== sessionQuery.data.session_id) {
+        hydratedSessionRef.current = sessionQuery.data.session_id;
+        setLanguage(sessionQuery.data.language);
+      }
     }
   }, [sessionQuery.data, sessionQuery.error]);
 
   function resetChat() {
+    hydratedSessionRef.current = null;
     setSessionId(undefined);
     setEntries([]);
     setPending([]);
@@ -533,7 +564,7 @@ export function AssistantPage() {
             </Button>
             <Field className="min-w-60 flex-1">
               <FieldLabel htmlFor="ask">
-                {listening ? "අහගෙන ඉන්නවා…" : "කතා කරන්න, නැත්නම් ලියන්න"}
+                {listening ? inputCopy.listening : inputCopy.idle}
               </FieldLabel>
               <InputGroup className="h-11">
                 <InputGroupInput
@@ -542,7 +573,7 @@ export function AssistantPage() {
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="උදා: හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන බලන්න"
+                  placeholder={inputCopy.placeholder}
                   className="text-sm"
                 />
                 <InputGroupAddon align="inline-end">
@@ -552,7 +583,7 @@ export function AssistantPage() {
                     disabled={!token || turnMutation.isPending}
                   >
                     <SendIcon aria-hidden="true" />
-                    යවන්න
+                    {inputCopy.send}
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>

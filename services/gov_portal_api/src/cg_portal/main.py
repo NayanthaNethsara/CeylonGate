@@ -90,3 +90,4 @@ for module in (
     events,
 ):
     app.include_router(module.router)
+app.include_router(citizen.internal_router)

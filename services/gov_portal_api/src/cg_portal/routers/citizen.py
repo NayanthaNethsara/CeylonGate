@@ -3,20 +3,37 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
+from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_portal.access import CurrentCitizen
-from cg_portal.citizen_agent import cancel_booking, citizen_turn, confirm_booking
+from cg_portal.citizen_ai import (
+    cancel_booking,
+    citizen_turn,
+    confirm_booking,
+    handle_a2a_async_update,
+)
+from cg_portal.citizen_ai.notifications import list_mock_emails
+from cg_portal.citizen_ai.persistence import get_session_view
 from cg_portal.clients import gateway
 
 router = APIRouter(prefix="/citizen", tags=["citizen"])
+internal_router = APIRouter(
+    prefix="/internal/citizen", tags=["citizen-internal"], dependencies=[InternalOnly]
+)
 
 PLAIN_ACTIONS = {
     "railways.book_seats": "Railways booked train seats for you",
     "railways.cancel_booking": "Railways cancelled a train booking",
+    "railways.rebook_booking": "Railways rebooked your train seats",
     "wildlife.book_permit": "Wildlife issued your safari permit",
     "wildlife.cancel_permit": "Wildlife cancelled a permit",
+    "wildlife.reschedule_permit": "Wildlife rescheduled your safari permit",
+    "wildlife.group_permit_request": "Sent a group safari request to the wildlife warden",
+    "wildlife.refund": "Wildlife recorded a closure refund",
+    "a2a.reply": "Replied to a government officer request",
+    "a2a.get_task": "Checked status of a government officer request",
     "consent.granted": "You allowed a business to act for you",
     "consent.withdrawn": "You withdrew a business's permission",
     "consent.denied": "You declined a business's request",
@@ -62,7 +79,38 @@ async def confirm_pending(session_id: str, booking_id: str, nic: CurrentCitizen)
 
 @router.post("/sessions/{session_id}/pending/{booking_id}/cancel", status_code=204)
 async def cancel_pending(session_id: str, booking_id: str, nic: CurrentCitizen) -> None:
-    cancel_booking(nic, session_id, booking_id)
+    await cancel_booking(nic, session_id, booking_id)
+
+
+@router.get("/sessions/{session_id}")
+async def session_detail(session_id: str, nic: CurrentCitizen) -> dict[str, Any]:
+    return await get_session_view(nic, session_id)
+
+
+@router.get("/notifications")
+async def notifications(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await list_mock_emails(user_ref(nic))
+
+
+class CitizenA2AUpdateIn(BaseModel):
+    user_ref: str
+    task_id: str
+    skill: str
+    case_id: str
+    state: str
+    status_message: str | None = None
+
+
+@internal_router.post("/a2a-update")
+async def a2a_update(body: CitizenA2AUpdateIn) -> dict[str, Any]:
+    return await handle_a2a_async_update(
+        body.user_ref,
+        body.task_id,
+        body.skill,
+        body.case_id,
+        body.state,
+        body.status_message,
+    )
 
 
 @router.get("/me")

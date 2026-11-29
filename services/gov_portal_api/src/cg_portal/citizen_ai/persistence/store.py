@@ -1,0 +1,328 @@
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from cg_common.config import get_settings
+from cg_common.errors import CGError
+from cg_common.ids import new_id, user_ref
+from cg_common.sealing import seal, unseal
+from sqlalchemy import select
+
+from cg_portal.citizen_ai.privacy.vault import PiiVault
+from cg_portal.db import get_database
+from cg_portal.models import (
+    CitizenMemory,
+    CitizenMessage,
+    CitizenPendingAction,
+    CitizenSession,
+    utcnow,
+)
+
+MAX_ACTIVE_REQUESTS = 10
+MAX_TRIP_FACTS = 10
+
+
+@dataclass
+class PendingBooking:
+    id: str
+    tool: str
+    args: dict[str, Any]
+    summary: str
+
+
+def _ensure_aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+async def get_or_create_session(
+    nic: str, language: str, session_id: str | None
+) -> tuple[CitizenSession, PiiVault]:
+    """Load an active DB session (if valid and owned by the citizen) or create a fresh one."""
+    owner_ref = user_ref(nic)
+    now = utcnow()
+    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
+    async with get_database().session() as db:
+        if session_id:
+            row = await db.get(CitizenSession, session_id)
+            if (
+                row is not None
+                and row.user_ref == owner_ref
+                and _ensure_aware(row.expires_at) > now
+            ):
+                row.last_seen_at = now
+                row.expires_at = now + ttl
+                row.language = language
+                await db.commit()
+                return row, PiiVault.from_sealed(nic, row.sealed_vault)
+
+        vault = PiiVault(self_nic=nic)
+        row = CitizenSession(
+            id=new_id("cses"),
+            user_ref=owner_ref,
+            language=language,
+            sealed_vault=vault.seal_to_str(),
+            summary="",
+            summarized_up_to_id=0,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + ttl,
+        )
+        db.add(row)
+        await db.commit()
+        return row, vault
+
+
+async def save_session_state(
+    session_id: str,
+    vault: PiiVault,
+    language: str,
+    summary: str | None = None,
+    summarized_up_to_id: int | None = None,
+) -> None:
+    """Persist encrypted vault and optional rolling summary onto the session row."""
+    now = utcnow()
+    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
+    async with get_database().session() as db:
+        row = await db.get(CitizenSession, session_id)
+        if row is None:
+            return
+        row.sealed_vault = vault.seal_to_str()
+        row.language = language
+        row.last_seen_at = now
+        row.expires_at = now + ttl
+        if summary is not None:
+            row.summary = summary
+        if summarized_up_to_id is not None:
+            row.summarized_up_to_id = summarized_up_to_id
+        await db.commit()
+
+
+async def append_message(
+    session_id: str,
+    role: str,
+    content: str,
+    tool_trace: list[dict[str, str]] | None = None,
+) -> CitizenMessage:
+    """Persist a single PII-redacted message to conversation history."""
+    async with get_database().session() as db:
+        msg = CitizenMessage(
+            session_id=session_id,
+            role=role,
+            content=content,
+            tool_trace=list(tool_trace or []),
+        )
+        db.add(msg)
+        await db.commit()
+        await db.refresh(msg)
+        return msg
+
+
+async def load_messages(session_id: str, limit: int = 100) -> list[CitizenMessage]:
+    """Load persisted messages for a session in chronological order."""
+    async with get_database().session() as db:
+        rows = await db.scalars(
+            select(CitizenMessage)
+            .where(CitizenMessage.session_id == session_id)
+            .order_by(CitizenMessage.id.asc())
+            .limit(limit)
+        )
+        return list(rows)
+
+
+async def create_pending_action(
+    session_id: str, nic: str, tool: str, args: dict[str, Any], summary: str
+) -> PendingBooking:
+    """Persist a sealed confirmation proposal in the portal database."""
+    owner_ref = user_ref(nic)
+    action_id = new_id("pbk")
+    async with get_database().session() as db:
+        row = CitizenPendingAction(
+            id=action_id,
+            session_id=session_id,
+            user_ref=owner_ref,
+            tool=tool,
+            sealed_args=seal(args),
+            summary=summary,
+            status="pending",
+        )
+        db.add(row)
+        await db.commit()
+    return PendingBooking(id=action_id, tool=tool, args=args, summary=summary)
+
+
+async def list_pending_actions(session_id: str, nic: str) -> list[PendingBooking]:
+    """List still-pending proposals for a citizen session."""
+    owner_ref = user_ref(nic)
+    async with get_database().session() as db:
+        rows = await db.scalars(
+            select(CitizenPendingAction)
+            .where(
+                CitizenPendingAction.session_id == session_id,
+                CitizenPendingAction.user_ref == owner_ref,
+                CitizenPendingAction.status == "pending",
+            )
+            .order_by(CitizenPendingAction.created_at.asc())
+        )
+        return [
+            PendingBooking(
+                id=row.id,
+                tool=row.tool,
+                args=unseal(row.sealed_args),
+                summary=row.summary,
+            )
+            for row in rows
+        ]
+
+
+async def pop_pending_action(
+    nic: str, session_id: str, booking_id: str, new_status: str
+) -> tuple[CitizenPendingAction, dict[str, Any]]:
+    """Atomically claim and resolve a pending action owned by the signed-in citizen."""
+    owner_ref = user_ref(nic)
+    async with get_database().session() as db:
+        session_row = await db.get(CitizenSession, session_id)
+        if session_row is None or session_row.user_ref != owner_ref:
+            raise CGError("NOT_FOUND", "This conversation has ended. Please ask again.")
+        row = await db.get(CitizenPendingAction, booking_id)
+        if (
+            row is None
+            or row.session_id != session_id
+            or row.user_ref != owner_ref
+            or row.status != "pending"
+        ):
+            raise CGError("NOT_FOUND", "This booking is no longer waiting for you")
+        args = unseal(row.sealed_args)
+        row.status = new_status
+        row.resolved_at = utcnow()
+        await db.commit()
+        return row, args
+
+
+async def get_session_view(nic: str, session_id: str) -> dict[str, Any]:
+    """Return redacted conversation history and active pending actions for UI restore."""
+    owner_ref = user_ref(nic)
+    async with get_database().session() as db:
+        session_row = await db.get(CitizenSession, session_id)
+        if session_row is None or session_row.user_ref != owner_ref:
+            raise CGError("NOT_FOUND", "Session not found")
+        messages = await db.scalars(
+            select(CitizenMessage)
+            .where(CitizenMessage.session_id == session_id)
+            .order_by(CitizenMessage.id.asc())
+        )
+        pending_rows = await db.scalars(
+            select(CitizenPendingAction)
+            .where(
+                CitizenPendingAction.session_id == session_id,
+                CitizenPendingAction.user_ref == owner_ref,
+                CitizenPendingAction.status == "pending",
+            )
+            .order_by(CitizenPendingAction.created_at.asc())
+        )
+        return {
+            "session_id": session_row.id,
+            "language": session_row.language,
+            "summary": session_row.summary,
+            "messages": [
+                {
+                    "id": msg.id,
+                    "role": msg.role,
+                    "content": msg.content,
+                    "tool_trace": msg.tool_trace,
+                    "created_at": msg.created_at,
+                }
+                for msg in messages
+            ],
+            "pending": [
+                {"id": item.id, "tool": item.tool, "summary": item.summary} for item in pending_rows
+            ],
+        }
+
+
+async def latest_session_for_user(owner_ref: str) -> CitizenSession | None:
+    """Find the most recently active non-expired session for a citizen user_ref."""
+    now = utcnow()
+    async with get_database().session() as db:
+        rows = await db.scalars(
+            select(CitizenSession)
+            .where(CitizenSession.user_ref == owner_ref)
+            .order_by(CitizenSession.last_seen_at.desc())
+            .limit(5)
+        )
+        for row in rows:
+            if _ensure_aware(row.expires_at) > now:
+                return row
+    return None
+
+
+async def get_or_create_memory(owner_ref: str, preferred_language: str = "si") -> CitizenMemory:
+    """Load or create scoped cross-session shared memory for a citizen user_ref."""
+    async with get_database().session() as db:
+        memory = await db.get(CitizenMemory, owner_ref)
+        if memory is None:
+            memory = CitizenMemory(
+                user_ref=owner_ref,
+                preferred_language=preferred_language,
+                companion_aliases=[],
+                active_requests=[],
+                trip_facts=[],
+            )
+            db.add(memory)
+            await db.commit()
+            await db.refresh(memory)
+        return memory
+
+
+async def upsert_memory_companions(
+    owner_ref: str, companion_aliases: list[dict[str, str]], preferred_language: str | None = None
+) -> None:
+    """Update safe companion aliases and language preference in shared memory."""
+    async with get_database().session() as db:
+        memory = await db.get(CitizenMemory, owner_ref)
+        if memory is None:
+            memory = CitizenMemory(user_ref=owner_ref)
+            db.add(memory)
+        memory.companion_aliases = list(companion_aliases)
+        if preferred_language:
+            memory.preferred_language = preferred_language
+        memory.updated_at = utcnow()
+        await db.commit()
+
+
+async def upsert_active_request(owner_ref: str, entry: dict[str, Any]) -> None:
+    """Insert or update an active long-running A2A request in shared memory."""
+    task_id = entry.get("task_id")
+    if not task_id:
+        return
+    async with get_database().session() as db:
+        memory = await db.get(CitizenMemory, owner_ref)
+        if memory is None:
+            memory = CitizenMemory(user_ref=owner_ref)
+            db.add(memory)
+        existing = [item for item in (memory.active_requests or []) if item.get("task_id") != task_id]
+        merged = {
+            **next(
+                (item for item in (memory.active_requests or []) if item.get("task_id") == task_id),
+                {},
+            ),
+            **entry,
+            "updated_at": utcnow().isoformat(),
+        }
+        existing.insert(0, merged)
+        memory.active_requests = existing[:MAX_ACTIVE_REQUESTS]
+        memory.updated_at = utcnow()
+        await db.commit()
+
+
+async def record_trip_fact(owner_ref: str, fact: dict[str, Any]) -> None:
+    """Append a concise, PII-free confirmed trip fact to shared memory."""
+    async with get_database().session() as db:
+        memory = await db.get(CitizenMemory, owner_ref)
+        if memory is None:
+            memory = CitizenMemory(user_ref=owner_ref)
+            db.add(memory)
+        facts = list(memory.trip_facts or [])
+        facts.insert(0, {**fact, "recorded_at": utcnow().isoformat()})
+        memory.trip_facts = facts[:MAX_TRIP_FACTS]
+        memory.updated_at = utcnow()
+        await db.commit()

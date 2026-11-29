@@ -6,10 +6,12 @@ from cg_common.auth import Principal, verify_token
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.ids import user_ref
 from cg_common.telemetry import current_trace_id
 from cg_common.web import InternalOnly
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.audit_log import append_audit
@@ -26,6 +28,7 @@ SKILL_ACTIONS = {
     "eta_application": "immigration.eta_application",
     "group_permit_request": "wildlife.group_permit_request",
 }
+CITIZEN_SKILLS = {"group_permit_request"}
 STATE_NAMES = {
     "TASK_STATE_SUBMITTED": "submitted",
     "TASK_STATE_WORKING": "working",
@@ -37,11 +40,17 @@ STATE_NAMES = {
 
 A2A_VERSION = "1.0"
 _transport: httpx.AsyncBaseTransport | None = None
+_portal_transport: httpx.AsyncBaseTransport | None = None
 
 
 def use_sovereign_transport(transport: httpx.AsyncBaseTransport | None) -> None:
     global _transport
     _transport = transport
+
+
+def use_portal_transport(transport: httpx.AsyncBaseTransport | None) -> None:
+    global _portal_transport
+    _portal_transport = transport
 
 
 async def _forward(body: dict[str, Any]) -> dict[str, Any]:
@@ -102,7 +111,9 @@ async def sync_route(
     route.status_message = message
     if state in ("completed", "rejected", "failed"):
         route.completed_at = datetime.now(UTC)
-    billable = state == "completed" and not route.billed
+    billable = (
+        state == "completed" and not route.billed and not route.partner_id.startswith("usr_")
+    )
     if billable:
         route.billed = True
     await session.commit()
@@ -316,16 +327,38 @@ async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
     if route is None or route.partner_id != body.partner_id:
         raise CGError("NOT_FOUND", "Task route not found")
     await sync_route(session, route, body.state, body.status_message)
-    partner = await session.get(Partner, route.partner_id)
     delivered = None
-    if partner is not None and partner.webhook_url:
-        delivery = await deliver_signed(
-            session,
-            partner,
-            "task.updated",
-            {"task_id": body.task_id, "state": body.state, "status_message": body.status_message},
-        )
-        delivered = delivery.status_code
+    if route.partner_id.startswith("usr_"):
+        settings = get_settings()
+        try:
+            async with httpx.AsyncClient(
+                base_url=settings.gov_portal_api_url, timeout=10.0, transport=_portal_transport
+            ) as client:
+                portal_resp = await client.post(
+                    "/internal/citizen/a2a-update",
+                    json={
+                        "user_ref": route.partner_id,
+                        "task_id": body.task_id,
+                        "skill": body.skill,
+                        "case_id": body.case_id,
+                        "state": body.state,
+                        "status_message": body.status_message,
+                    },
+                    headers={"X-Internal-Token": settings.internal_service_token},
+                )
+                delivered = portal_resp.status_code
+        except httpx.HTTPError:
+            delivered = None
+    else:
+        partner = await session.get(Partner, route.partner_id)
+        if partner is not None and partner.webhook_url:
+            delivery = await deliver_signed(
+                session,
+                partner,
+                "task.updated",
+                {"task_id": body.task_id, "state": body.state, "status_message": body.status_message},
+            )
+            delivered = delivery.status_code
     await append_audit(
         session,
         actor_type="system",
@@ -336,3 +369,140 @@ async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
         details={"state": body.state, "case_id": body.case_id, "skill": body.skill},
     )
     return {"task_id": body.task_id, "state": body.state, "push_status": delivered}
+
+
+class CitizenA2AIn(BaseModel):
+    nic: str
+    rpc: dict[str, Any]
+
+
+@router.post("/internal/citizen/a2a", dependencies=[InternalOnly])
+async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
+    nic = body.nic.strip().upper()
+    owner_id = user_ref(nic)
+    rpc = body.rpc
+    method = rpc.get("method")
+    if method == "SendMessage":
+        params = dict(rpc.get("params") or {})
+        message = dict(params.get("message") or {})
+        task_id = message.get("taskId")
+        if not task_id:
+            data = _data_part(message)
+            skill = str(data.get("skill", ""))
+            if skill not in CITIZEN_SKILLS:
+                raise CGError("FORBIDDEN", f"Skill {skill} is not available on the citizen channel")
+            meta = {
+                "partner_id": owner_id,
+                "partner_name": "Citizen Portal",
+                "consent_id": None,
+                "skill": skill,
+                "travellers": [{"token": owner_id, "document_no": nic}],
+            }
+            forwarded = {
+                **rpc,
+                "params": {**params, "message": {**message, "metadata": {"cg": meta}}},
+            }
+            forwarded_rpc = await _forward(forwarded)
+            task = _task(forwarded_rpc)
+            if task is not None:
+                route = A2ARoute(
+                    task_id=task["id"],
+                    partner_id=owner_id,
+                    consent_id=None,
+                    skill=skill,
+                    status="submitted",
+                    push_url=None,
+                )
+                session.add(route)
+                await session.commit()
+                await sync_route(
+                    session,
+                    route,
+                    STATE_NAMES.get(task["status"]["state"], "working"),
+                    _status_text(task),
+                )
+            await append_audit(
+                session,
+                actor_type="citizen",
+                actor_id=owner_id,
+                on_behalf_of=owner_id,
+                action=SKILL_ACTIONS[skill],
+                resource=task["id"] if task else skill,
+                outcome="allowed",
+                details={"skill": skill},
+            )
+            return forwarded_rpc
+        route = await session.get(A2ARoute, str(task_id))
+        if route is None or route.partner_id != owner_id:
+            raise CGError("NOT_FOUND", "Task not found")
+        clean_message = {key: value for key, value in message.items() if key != "metadata"}
+        clean_message["metadata"] = {"cg": {"partner_id": owner_id}}
+        forwarded_rpc = await _forward(
+            {**rpc, "params": {**params, "message": clean_message}}
+        )
+        task = _task(forwarded_rpc)
+        if task is not None:
+            await sync_route(
+                session,
+                route,
+                STATE_NAMES.get(task["status"]["state"], route.status),
+                _status_text(task),
+            )
+        await append_audit(
+            session,
+            actor_type="citizen",
+            actor_id=owner_id,
+            on_behalf_of=owner_id,
+            action="a2a.reply",
+            resource=str(task_id),
+            outcome="allowed",
+            details={"skill": route.skill},
+        )
+        return forwarded_rpc
+    if method == "GetTask":
+        task_id = str((rpc.get("params") or {}).get("id", ""))
+        route = await session.get(A2ARoute, task_id)
+        if route is None or route.partner_id != owner_id:
+            raise CGError("NOT_FOUND", "Task not found")
+        forwarded_rpc = await _forward(rpc)
+        task = _task(forwarded_rpc)
+        if task is not None:
+            await sync_route(
+                session,
+                route,
+                STATE_NAMES.get(task["status"]["state"], route.status),
+                _status_text(task),
+            )
+        await append_audit(
+            session,
+            actor_type="citizen",
+            actor_id=owner_id,
+            on_behalf_of=owner_id,
+            action="a2a.get_task",
+            resource=task_id,
+            outcome="allowed",
+            details={"skill": route.skill},
+        )
+        return forwarded_rpc
+    raise CGError("VALIDATION_ERROR", f"Method {method} is not offered")
+
+
+@router.get("/internal/citizen/a2a/tasks", dependencies=[InternalOnly])
+async def citizen_a2a_tasks(nic: str, session: Session) -> list[dict[str, Any]]:
+    owner_id = user_ref(nic.strip().upper())
+    rows = await session.scalars(
+        select(A2ARoute)
+        .where(A2ARoute.partner_id == owner_id)
+        .order_by(A2ARoute.created_at.desc())
+    )
+    return [
+        {
+            "task_id": row.task_id,
+            "skill": row.skill,
+            "status": row.status,
+            "status_message": row.status_message,
+            "created_at": row.created_at,
+            "completed_at": row.completed_at,
+        }
+        for row in rows
+    ]

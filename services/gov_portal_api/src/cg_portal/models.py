@@ -123,3 +123,61 @@ class TaskDone(Base):
     status: Mapped[str] = mapped_column(String(8), default="done")
     done_by: Mapped[str] = mapped_column(String(40))
     done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CitizenSession(Base):
+    __tablename__ = "citizen_sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    language: Mapped[str] = mapped_column(String(4), default="si")
+    sealed_vault: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    summarized_up_to_id: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CitizenPendingAction(Base):
+    __tablename__ = "citizen_pending_actions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    tool: Mapped[str] = mapped_column(String(60))
+    sealed_args: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class CitizenMessage(Base):
+    __tablename__ = "citizen_messages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(64), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    tool_trace: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CitizenMemory(Base):
+    __tablename__ = "citizen_memories"
+    user_ref: Mapped[str] = mapped_column(String(40), primary_key=True)
+    preferred_language: Mapped[str] = mapped_column(String(4), default="si")
+    companion_aliases: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    active_requests: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    trip_facts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CitizenEmailOutbox(Base):
+    __tablename__ = "citizen_email_outbox"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    recipient_label: Mapped[str] = mapped_column(String(120))
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    event_type: Mapped[str] = mapped_column(String(40))
+    ref_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

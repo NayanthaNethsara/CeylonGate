@@ -90,7 +90,7 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway import db as gateway_db
     from cg_gateway.main import app as gateway_app
     from cg_gateway.models import Base as GatewayBase
-    from cg_gateway.routers.a2a_proxy import use_sovereign_transport
+    from cg_gateway.routers.a2a_proxy import use_portal_transport, use_sovereign_transport
     from cg_gateway.sandbox import use_transport
     from cg_gateway.seed import reset_and_seed as seed_gateway
     from cg_portal import clients as portal_clients
@@ -126,6 +126,7 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
 
     use_transport(ASGITransport(app=sandbox_app))
     use_sovereign_transport(ASGITransport(app=sovereign_app))
+    use_portal_transport(ASGITransport(app=portal_app))
     sovereign_clients.use_transport("sandboxes", ASGITransport(app=sandbox_app))
     sovereign_clients.use_transport("gateway", ASGITransport(app=gateway_app))
     portal_clients.use_transport("gateway", ASGITransport(app=gateway_app))
@@ -142,6 +143,7 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
         yield Gateway(client, sovereign, portal)
     use_transport(None)
     use_sovereign_transport(None)
+    use_portal_transport(None)
     sovereign_clients.use_transport("sandboxes", None)
     sovereign_clients.use_transport("gateway", None)
     portal_clients.use_transport("gateway", None)

@@ -503,10 +503,40 @@ export type CitizenReply = {
 };
 
 export type ConfirmedBooking = {
-  status: string;
+  status?: string;
   fee_lkr?: number;
   pnr?: string;
   permit_no?: string;
+  task_id?: string;
+  state?: string;
+  message?: string;
+  outcome?: { permit_nos?: string[]; start_time?: string } | null;
+};
+
+export type CitizenSessionMessage = {
+  id: number;
+  role: "user" | "assistant" | "system";
+  content: string;
+  tool_trace: ProtocolTraceItem[];
+  created_at: string;
+};
+
+export type CitizenSessionView = {
+  session_id: string;
+  language: "si" | "ta" | "en";
+  summary: string;
+  messages: CitizenSessionMessage[];
+  pending: PendingBooking[];
+};
+
+export type CitizenNotification = {
+  id: string;
+  recipient_label: string;
+  subject: string;
+  body: string;
+  event_type: string;
+  ref_id: string | null;
+  created_at: string;
 };
 
 export type DataLogEntry = { ts: string; what: string; outcome: string };

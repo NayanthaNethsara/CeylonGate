@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
-import { MicIcon, SendIcon, Volume2Icon } from "lucide-react";
+import { MailIcon, MicIcon, RotateCcwIcon, SendIcon, Volume2Icon } from "lucide-react";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
 import { KeyValueList } from "@/components/section-card";
 import { Eyebrow, Note } from "@/components/typography";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/input-group";
 import {
   ApiError,
+  type CitizenSessionMessage,
   type ConfirmedBooking,
   type PendingBooking,
   type ProtocolTraceItem,
@@ -32,14 +33,44 @@ import { parkBlockRows } from "@/lib/park-status";
 import {
   useAccessToken,
   useCancelPending,
+  useCitizenNotifications,
   useCitizenParkStatus,
+  useCitizenSession,
   useCitizenTurn,
   useConfirmPending,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
 
-type Turn = { question: string; reply: string; trace: ProtocolTraceItem[] };
+const SESSION_STORAGE_KEY = "cg_citizen_session_id";
+
+type ChatEntry =
+  | { kind: "turn"; question: string; reply: string; trace: ProtocolTraceItem[] }
+  | { kind: "system"; content: string };
+
+function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[] {
+  const result: ChatEntry[] = [];
+  let pendingQuestion: string | null = null;
+  for (const msg of messages) {
+    if (msg.role === "user") {
+      if (pendingQuestion !== null) {
+        result.push({ kind: "turn", question: pendingQuestion, reply: "", trace: [] });
+      }
+      pendingQuestion = msg.content;
+    } else if (msg.role === "assistant") {
+      result.push({
+        kind: "turn",
+        question: pendingQuestion ?? "",
+        reply: msg.content,
+        trace: msg.tool_trace ?? [],
+      });
+      pendingQuestion = null;
+    } else if (msg.role === "system") {
+      result.push({ kind: "system", content: msg.content });
+    }
+  }
+  return result;
+}
 
 type PlanOutcome =
   | { id: string; summary: string; kind: "booked"; result: ConfirmedBooking }
@@ -53,11 +84,16 @@ const TRACE_LABELS: Record<ProtocolTraceItem["kind"], string> = {
 };
 
 function bookingReference(result: ConfirmedBooking): string {
+  const permits = result.outcome?.permit_nos;
   const reference = result.pnr
     ? `PNR ${result.pnr}`
     : result.permit_no
       ? `Permit ${result.permit_no}`
-      : "Booked";
+      : permits && permits.length > 0
+        ? `Permits ${permits.join(", ")}`
+        : result.task_id
+          ? `Warden review · ${result.state ?? "working"}`
+          : "Booked";
   return result.fee_lkr === undefined ? reference : `${reference} · Fee LKR ${result.fee_lkr}`;
 }
 
@@ -99,6 +135,11 @@ const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] =
     prompt:
       "Find Kandy to Ella train seats for 4 citizens tomorrow and check which Yala blocks are open.",
   },
+  {
+    language: "en",
+    label: "English · Group Safari (A2A)",
+    prompt: "Request 3 safari jeeps at Yala Block 1 next Sunday for a family group.",
+  },
 ];
 
 export function AssistantPage() {
@@ -108,8 +149,11 @@ export function AssistantPage() {
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [sessionId, setSessionId] = useState<string>();
+  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [sessionId, setSessionId] = useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
+  });
   const [pending, setPending] = useState<PendingBooking[]>([]);
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
 
@@ -117,11 +161,43 @@ export function AssistantPage() {
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const parkStatus = useCitizenParkStatus();
+  const sessionQuery = useCitizenSession(sessionId);
+  const notifications = useCitizenNotifications();
   const confirmPending = useConfirmPending();
   const cancelPending = useCancelPending();
 
   const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
-  const latestReply = turns.at(-1)?.reply ?? "";
+  const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (sessionId && sessionId !== "offline") {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+    } else if (!sessionId) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404) {
+      setSessionId(undefined);
+      setEntries([]);
+      setPending([]);
+      return;
+    }
+    if (sessionQuery.data) {
+      setEntries(messagesToEntries(sessionQuery.data.messages));
+      setPending(sessionQuery.data.pending ?? []);
+      setLanguage(sessionQuery.data.language);
+    }
+  }, [sessionQuery.data, sessionQuery.error]);
+
+  function resetChat() {
+    setSessionId(undefined);
+    setEntries([]);
+    setPending([]);
+    setOutcomes([]);
+  }
 
   function submitMessage(raw: string) {
     const message = raw.trim();
@@ -132,9 +208,14 @@ export function AssistantPage() {
         onSuccess: (reply) => {
           setSessionId(reply.session_id);
           setPending(reply.pending ?? []);
-          setTurns((previous) => [
+          setEntries((previous) => [
             ...previous,
-            { question: message, reply: reply.reply, trace: reply.tool_trace ?? [] },
+            {
+              kind: "turn",
+              question: message,
+              reply: reply.reply,
+              trace: reply.tool_trace ?? [],
+            },
           ]);
           setDraft("");
         },
@@ -270,7 +351,16 @@ export function AssistantPage() {
     >
       <main className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_400px]">
         <section aria-label="Conversation" className="flex min-w-0 flex-col gap-6">
-          {turns.length === 0 ? (
+          {entries.length > 0 && (
+            <div className="flex max-w-3xl items-center justify-between">
+              <Eyebrow>සංවාදය · Session</Eyebrow>
+              <Button type="button" variant="ghost" size="sm" onClick={resetChat}>
+                <RotateCcwIcon className="mr-1.5 size-3.5" aria-hidden="true" />
+                New chat
+              </Button>
+            </div>
+          )}
+          {entries.length === 0 ? (
             <Card className="max-w-3xl">
               <CardHeader>
                 <Eyebrow>පුරවැසි සේවා · Citizen services</Eyebrow>
@@ -285,7 +375,7 @@ export function AssistantPage() {
               <CardContent className="flex flex-wrap gap-2">
                 {STARTERS.map((starter) => (
                   <Button
-                    key={starter.language}
+                    key={starter.label}
                     type="button"
                     variant="outline"
                     onClick={() => {
@@ -299,44 +389,53 @@ export function AssistantPage() {
               </CardContent>
             </Card>
           ) : (
-            turns.map((turn, index) => (
-              <div key={index} className="flex max-w-3xl flex-col gap-3">
-                <div className="flex flex-col gap-1">
-                  <Eyebrow>ඔබ · You</Eyebrow>
-                  <p className="text-base text-foreground">{turn.question}</p>
-                </div>
-                <Card className="border-l-2 border-l-primary">
-                  <CardHeader>
-                    <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-3">
-                    <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                      {turn.reply}
-                    </p>
-                    {turn.trace.length > 0 && (
-                      <div lang="en" className="flex flex-wrap gap-1.5">
-                        {turn.trace.map((item, traceIndex) => (
-                          <Badge
-                            key={`${item.name}-${traceIndex}`}
-                            variant={item.status === "error" ? "destructive" : "outline"}
-                          >
-                            {TRACE_LABELS[item.kind]} · {item.name}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </CardContent>
-                  {index === turns.length - 1 && (
-                    <CardFooter lang="en" className="gap-2 text-primary">
-                      <Volume2Icon className="size-4" aria-hidden="true" />
-                      <Button type="button" variant="link" size="sm" onClick={toggleReadAloud}>
-                        {readingAloud ? "Stop reading" : "Read aloud"}
-                      </Button>
-                    </CardFooter>
+            entries.map((entry, index) =>
+              entry.kind === "system" ? (
+                <Alert key={index} lang="en" className="max-w-3xl border-l-2 border-l-primary">
+                  <AlertTitle>Government update</AlertTitle>
+                  <AlertDescription>{entry.content}</AlertDescription>
+                </Alert>
+              ) : (
+                <div key={index} className="flex max-w-3xl flex-col gap-3">
+                  {entry.question && (
+                    <div className="flex flex-col gap-1">
+                      <Eyebrow>ඔබ · You</Eyebrow>
+                      <p className="text-base text-foreground">{entry.question}</p>
+                    </div>
                   )}
-                </Card>
-              </div>
-            ))
+                  <Card className="border-l-2 border-l-primary">
+                    <CardHeader>
+                      <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                      <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                        {entry.reply}
+                      </p>
+                      {entry.trace.length > 0 && (
+                        <div lang="en" className="flex flex-wrap gap-1.5">
+                          {entry.trace.map((item, traceIndex) => (
+                            <Badge
+                              key={`${item.name}-${traceIndex}`}
+                              variant={item.status === "error" ? "destructive" : "outline"}
+                            >
+                              {TRACE_LABELS[item.kind]} · {item.name}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                    {index === entries.length - 1 && (
+                      <CardFooter lang="en" className="gap-2 text-primary">
+                        <Volume2Icon className="size-4" aria-hidden="true" />
+                        <Button type="button" variant="link" size="sm" onClick={toggleReadAloud}>
+                          {readingAloud ? "Stop reading" : "Read aloud"}
+                        </Button>
+                      </CardFooter>
+                    )}
+                  </Card>
+                </div>
+              ),
+            )
           )}
 
           {(pending.length > 0 || outcomes.length > 0) && (
@@ -501,6 +600,23 @@ export function AssistantPage() {
             <Note lang="en">
               Citizen bookings use the protected local quota and are logged at zero fee.
             </Note>
+
+            {(notifications.data?.length ?? 0) > 0 && (
+              <div lang="en" className="flex flex-col gap-2 border-t pt-4">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <MailIcon className="size-3.5" aria-hidden="true" />
+                  <span>Recent email notifications</span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {notifications.data?.slice(0, 3).map((item) => (
+                    <div key={item.id} className="rounded-md border p-2 text-xs">
+                      <div className="font-medium text-foreground">{item.subject}</div>
+                      <div className="text-muted-foreground line-clamp-2">{item.body}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </CardContent>
           <CardFooter className="mt-auto flex-col gap-2">
             <Button

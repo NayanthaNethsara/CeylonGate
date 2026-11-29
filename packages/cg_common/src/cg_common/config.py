@@ -48,16 +48,24 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"
-    sovereign_model: str = "gemini-3.5-flash-lite"
+    sovereign_model: str = "gemma-4-31b-it"
     sovereign_model_url: str = ""
     officer_model_provider: Literal["gemini", "vllm"] = "gemini"
-    officer_model: str = "gemini-3.5-flash-lite"
+    officer_model: str = "gemma-4-31b-it"
     officer_model_url: str = ""
     citizen_model_provider: Literal["gemini", "vllm"] = "gemini"
-    citizen_model: str = "gemini-3.5-flash-lite"
+    citizen_model: str = "gemma-4-31b-it"
     citizen_model_url: str = ""
-    partner_model: str = "gemini-3.5-flash-lite"
+    partner_model: str = "gemma-4-31b-it"
     google_api_key: str = ""
+
+    model_armor_enabled: bool = False
+    model_armor_project: str = ""
+    model_armor_location: str = "us-central1"
+    model_armor_template_id: str = ""
+    citizen_session_ttl_seconds: int = 1800
+    citizen_max_tool_calls_per_turn: int = 10
+    citizen_recent_message_window: int = 6
 
     otel_exporter_otlp_endpoint: str = ""
 

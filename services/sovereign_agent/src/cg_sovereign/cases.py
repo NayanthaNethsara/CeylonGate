@@ -172,9 +172,22 @@ async def _evaluate_eta(session: AsyncSession, case: Case) -> None:
     )
 
 
+def _parse_iso_date(value: Any, field: str) -> date:
+    if not value:
+        raise CGError("VALIDATION_ERROR", f"{field} is required")
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise CGError("VALIDATION_ERROR", f"{field} must be a valid YYYY-MM-DD date") from exc
+
+
 async def submit_eta(session: AsyncSession, inbound: InboundTask, data: dict[str, Any]) -> Case:
     if not inbound.travellers:
         raise CGError("VALIDATION_ERROR", "An ETA application needs at least one traveller")
+    arrival = _parse_iso_date(data.get("arrival_date"), "arrival_date")
+    departure = _parse_iso_date(data.get("departure_date"), "departure_date")
+    if departure < arrival:
+        raise CGError("VALIDATION_ERROR", "departure_date must be on or after arrival_date")
     case = Case(
         id=new_id("case"),
         a2a_task_id=inbound.task_id,
@@ -185,8 +198,8 @@ async def submit_eta(session: AsyncSession, inbound: InboundTask, data: dict[str
         skill="eta_application",
         state="",
         request={
-            "arrival_date": str(data["arrival_date"]),
-            "departure_date": str(data["departure_date"]),
+            "arrival_date": arrival.isoformat(),
+            "departure_date": departure.isoformat(),
             "purpose": str(data.get("purpose", "tourism")),
             "accommodation": data.get("accommodation") or {},
         },
@@ -224,24 +237,35 @@ async def submit_eta(session: AsyncSession, inbound: InboundTask, data: dict[str
 async def submit_group_permit(
     session: AsyncSession, inbound: InboundTask, data: dict[str, Any]
 ) -> Case:
+    block = str(data.get("block", "")).strip()
+    if not block:
+        raise CGError("VALIDATION_ERROR", "block is required")
+    target_date = _parse_iso_date(data.get("date"), "date").isoformat()
+    try:
+        jeeps = int(data.get("jeeps", 0))
+    except (TypeError, ValueError) as exc:
+        raise CGError("VALIDATION_ERROR", "jeeps must be an integer between 1 and 40") from exc
+    if jeeps < 1 or jeeps > 40:
+        raise CGError("VALIDATION_ERROR", "jeeps must be between 1 and 40")
+    preferred_start = str(data.get("preferred_start", "06:00"))
     created = await sandbox(
         "POST",
         "/wildlife/group-requests",
         json={
-            "block_id": data["block"],
-            "date": data["date"],
-            "jeeps": int(data["jeeps"]),
-            "start_time": str(data.get("preferred_start", "06:00")),
+            "block_id": block,
+            "date": target_date,
+            "jeeps": jeeps,
+            "start_time": preferred_start,
         },
     )
     slots = await sandbox(
-        "GET", "/wildlife/slots", params={"date": data["date"], "block": data["block"]}
+        "GET", "/wildlife/slots", params={"date": target_date, "block": block}
     )
     request = {
-        "block": data["block"],
-        "date": data["date"],
-        "jeeps": int(data["jeeps"]),
-        "preferred_start": str(data.get("preferred_start", "06:00")),
+        "block": block,
+        "date": target_date,
+        "jeeps": jeeps,
+        "preferred_start": preferred_start,
         "sandbox_request_id": created["request_id"],
     }
     brief = await group_brief(request, {"slots": slots})

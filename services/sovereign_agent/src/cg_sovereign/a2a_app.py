@@ -69,9 +69,9 @@ def agent_card() -> AgentCard:
                 id="group_permit_request",
                 name="Group safari permit request",
                 description=(
-                    "Ask for several jeeps on one Yala block and day. Data part: block, date, "
-                    "jeeps, preferred_start. Always decided by the warden, who may counter-offer "
-                    "a start time."
+                    "Ask for several jeeps on one national park block and day (for approved "
+                    "partners or citizens). Data part: block, date, jeeps, preferred_start. "
+                    "Always decided by the warden, who may counter-offer a start time."
                 ),
                 tags=["wildlife", "yala"],
                 input_modes=["application/json"],

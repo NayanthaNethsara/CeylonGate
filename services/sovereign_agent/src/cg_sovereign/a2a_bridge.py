@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -196,4 +197,7 @@ async def sync_task(store: TaskStore, case: Case) -> None:
                 )
             )
         await store.save(task, call_context)
-    await notify_gateway(case)
+    try:
+        await notify_gateway(case)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Gateway notification failed for %s: %s", case.id, exc)

@@ -65,10 +65,14 @@ def _rule_brief(flagged: list[dict[str, Any]], evidence: list[str]) -> CaseBrief
 
 async def eta_brief(flagged: list[dict[str, Any]], case_facts: dict[str, Any]) -> CaseBrief:
     evidence = ["Passport record", "Visit history", "Watchlist", "Accommodation from partner"]
+    sanitized_flagged = [
+        {"label": traveller.get("label", "Traveller"), "flags": traveller.get("flags", [])}
+        for traveller in flagged
+    ]
     prompt = (
         "Prepare the brief for this ETA case.\n"
         f"Application: {case_facts}\n"
-        f"Flagged travellers and their rule flags: {flagged}\n"
+        f"Flagged travellers and their rule flags: {sanitized_flagged}\n"
         f"Records compared: {evidence}"
     )
     brief = await generate_structured(
@@ -84,6 +88,18 @@ async def group_brief(request: dict[str, Any], slot_load: dict[str, Any]) -> Gro
     )
     if brief is not None:
         return brief
+    slots = slot_load.get("slots") or []
+    if slots and all(slot.get("block_status") == "closed" for slot in slots):
+        return GroupPermitBrief(
+            summary=(
+                f"{request.get('jeeps')} jeeps requested for {request.get('block')} on "
+                f"{request.get('date')}. That block is closed on this date."
+            ),
+            recommendation="reject",
+            suggested_start_time=str(request.get("preferred_start", "06:00"))[:5],
+            reasoning="The requested park block is closed on this date.",
+            confidence="high",
+        )
     large = int(request.get("jeeps", 0)) > 8
     start = "06:30" if large else str(request.get("preferred_start", "06:00"))[:5]
     return GroupPermitBrief(

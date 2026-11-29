@@ -99,3 +99,66 @@ def test_outcome_signature_round_trip() -> None:
 
     token = sign_claims({"eta_no": "ETA-1", "status": "approved", "case_id": "case_1"})
     assert verify_claims(token)["case_id"] == "case_1"
+
+
+async def test_group_brief_rejects_closed_block_and_eta_brief_strips_sealed_docs(
+    monkeypatch,
+) -> None:
+    from cg_sovereign import briefs
+
+    captured_prompts: list[str] = []
+
+    async def fake_generate(_role, _sys, prompt: str, _schema):
+        captured_prompts.append(prompt)
+        return None
+
+    monkeypatch.setattr(briefs, "generate_structured", fake_generate)
+
+    closed_brief = await briefs.group_brief(
+        {"block": "yala-b1", "date": "2026-12-06", "jeeps": 3, "preferred_start": "06:00"},
+        {"slots": [{"block_status": "closed"}, {"block_status": "closed"}]},
+    )
+    assert closed_brief.recommendation == "reject"
+    assert closed_brief.confidence == "high"
+
+    await briefs.eta_brief(
+        [
+            {
+                "label": "Traveller 1",
+                "token": "tok_secret_1",
+                "doc_sealed": "fernet_ciphertext_secret",
+                "flags": [{"rule_id": "R2_NAME_MISMATCH", "severity": "medium", "evidence": "x"}],
+            }
+        ],
+        {"arrival_date": "2026-12-03", "departure_date": "2026-12-10"},
+    )
+    assert len(captured_prompts) == 2
+    assert "fernet_ciphertext_secret" not in captured_prompts[1]
+    assert "tok_secret_1" not in captured_prompts[1]
+
+
+async def test_submit_eta_and_group_permit_validation() -> None:
+    from cg_sovereign.cases import InboundTask, submit_eta, submit_group_permit
+
+    inbound = InboundTask(
+        "tsk_1",
+        "ctx_1",
+        {"partner_id": "ptr_1", "travellers": [{"token": "t1", "document_no": "P1"}]},
+    )
+
+    class DummySession:
+        pass
+
+    with pytest.raises(CGError, match="departure_date"):
+        await submit_eta(
+            DummySession(),  # type: ignore[arg-type]
+            inbound,
+            {"arrival_date": "2026-12-10", "departure_date": "2026-12-03"},
+        )
+
+    with pytest.raises(CGError, match="jeeps"):
+        await submit_group_permit(
+            DummySession(),  # type: ignore[arg-type]
+            inbound,
+            {"block": "yala-b1", "date": "2026-12-06", "jeeps": 0},
+        )

@@ -12,7 +12,9 @@ import {
   type CaseDetail,
   type CaseSummary,
   type ChainReport,
+  type CitizenNotification,
   type CitizenReply,
+  type CitizenSessionView,
   type ConfirmedBooking,
   type ConsentLogRow,
   type ConsentView,
@@ -348,14 +350,21 @@ export const useRecords = () => useApi<Booking[]>(["records"], "/auditor/records
 export const useCitizenTurn = () =>
   useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
     (body) => ({ path: "/citizen/turn", body }),
-    ["citizen-bookings"],
+    ["citizen-bookings", "citizen-notifications"],
   );
+export const useCitizenSession = (sessionId?: string) =>
+  useApi<CitizenSessionView>(
+    ["citizen-session", sessionId ?? ""],
+    sessionId ? `/citizen/sessions/${sessionId}` : null,
+  );
+export const useCitizenNotifications = () =>
+  useApi<CitizenNotification[]>(["citizen-notifications"], "/citizen/notifications");
 export const useConfirmPending = () =>
   useAction<{ sessionId: string; bookingId: string }, ConfirmedBooking>(
     ({ sessionId, bookingId }) => ({
       path: `/citizen/sessions/${sessionId}/pending/${bookingId}/confirm`,
     }),
-    ["citizen-bookings", "data-log"],
+    ["citizen-bookings", "data-log", "citizen-notifications", "citizen-session"],
   );
 export const useCancelPending = () =>
   useAction<{ sessionId: string; bookingId: string }>(

@@ -1,5 +1,6 @@
 from typing import Annotated, Any, Literal
 
+from cg_common.errors import CGError
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
@@ -85,3 +86,32 @@ async def records(grant: ReadAudit, limit: int = 20) -> list[dict[str, Any]]:
     return (
         await gateway("GET", "/internal/bookings", params={"limit": limit}) if _all(grant) else []
     )
+
+
+@router.get("/trace/{trace_id}")
+async def trace(trace_id: str, grant: ReadAudit, session: Session) -> dict[str, Any]:
+    data = await gateway("GET", f"/internal/audit/trace/{trace_id}")
+    if not _all(grant):
+        allowed = await _actors(grant, session)
+        allowed_ids = (
+            set(allowed["actor_ids"].split(","))
+            if "actor_ids" in allowed
+            else {allowed["actor_id"]}
+        )
+        entries = data.get("audit_entries", [])
+        if not any(entry.get("actor_id") in allowed_ids for entry in entries):
+            raise CGError("FORBIDDEN", "This trace belongs to another department")
+    return data
+
+
+@router.get("/export")
+async def export_bundle(
+    grant: ReadAudit,
+    session: Session,
+    limit: int = 200,
+    refused_only: bool = False,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {"limit": limit, "refused_only": refused_only}
+    if not _all(grant):
+        params |= await _actors(grant, session)
+    return await gateway("GET", "/internal/audit/export", params=params)

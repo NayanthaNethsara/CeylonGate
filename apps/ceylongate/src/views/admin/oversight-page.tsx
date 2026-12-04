@@ -31,6 +31,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
   Table,
   TableBody,
   TableCell,
@@ -42,7 +49,9 @@ import { formatColomboDate, formatColomboTime } from "@/lib/format";
 import {
   useAudit,
   useAuditorMetrics,
+  useAuditTrace,
   useConsentLog,
+  useExportAuditBundle,
   useLiveTasks,
   useOverrides,
   useRecords,
@@ -65,14 +74,31 @@ const trafficConfig = {
 export function OversightPage() {
   const [todayLabel] = useState(() => formatColomboDate(new Date().toISOString()));
   const [period, setPeriod] = useState("today");
+  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const metrics = useAuditorMetrics(period);
   const audit = useAudit();
   const refusals = useRefusals();
   const verify = useVerify();
+  const auditTrace = useAuditTrace(selectedTraceId);
+  const exportBundle = useExportAuditBundle();
   const consents = useConsentLog();
   const overrides = useOverrides();
   const liveTasks = useLiveTasks();
   const records = useRecords();
+
+  function handleExportBundle() {
+    exportBundle.mutate(undefined, {
+      onSuccess: (payload) => {
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `ceylongate-audit-bundle-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+    });
+  }
 
   const m = metrics.data;
   const overrideRate =
@@ -226,7 +252,7 @@ export function OversightPage() {
               </Note>
             )}
           </CardContent>
-          <CardFooter>
+          <CardFooter className="flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
@@ -234,6 +260,14 @@ export function OversightPage() {
               onClick={() => void verify.refetch()}
             >
               {verify.isFetching ? "Verifying…" : "Verify again"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={exportBundle.isPending}
+              onClick={handleExportBundle}
+            >
+              {exportBundle.isPending ? "Exporting…" : "Export signed bundle"}
             </Button>
           </CardFooter>
         </Card>
@@ -316,6 +350,7 @@ export function OversightPage() {
                 <TableHead>Actor</TableHead>
                 <TableHead>Action</TableHead>
                 <TableHead>Result</TableHead>
+                <TableHead className="text-right">Trace</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -332,6 +367,20 @@ export function OversightPage() {
                     <Badge variant={entry.outcome === "allowed" ? "secondary" : "destructive"}>
                       {entry.outcome}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {entry.trace_id ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSelectedTraceId(entry.trace_id)}
+                      >
+                        Inspect trace
+                      </Button>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -383,8 +432,18 @@ export function OversightPage() {
                     {call.actor_id} · {call.action} · {call.resource}
                   </ItemDescription>
                 </ItemContent>
-                <ItemActions>
+                <ItemActions className="gap-2">
                   <Note>{formatColomboTime(call.ts)}</Note>
+                  {call.trace_id && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedTraceId(call.trace_id)}
+                    >
+                      Inspect trace
+                    </Button>
+                  )}
                 </ItemActions>
               </Item>
             ))}
@@ -393,6 +452,93 @@ export function OversightPage() {
           <Note>No refused calls recorded.</Note>
         )}
       </SectionCard>
+
+      <Sheet
+        open={Boolean(selectedTraceId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTraceId(null);
+        }}
+      >
+        <SheetContent side="right" className="overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Pipeline trace</SheetTitle>
+            <SheetDescription className="font-mono break-all">
+              {selectedTraceId ?? ""}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex flex-col gap-4 px-4 pb-6">
+            {auditTrace.isPending ? (
+              <Note>Loading pipeline trace…</Note>
+            ) : auditTrace.isError ? (
+              <Note>{auditTrace.error.message}</Note>
+            ) : auditTrace.data ? (
+              <>
+                <div className="flex flex-col gap-2">
+                  <span className="font-medium text-foreground">Policy pipeline</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {auditTrace.data.pipeline_steps.map((item) => (
+                      <div
+                        key={item.step}
+                        className="flex items-center justify-between rounded border px-2 py-1"
+                      >
+                        <span className="font-mono">{item.step}</span>
+                        <Badge
+                          variant={
+                            item.status === "failed"
+                              ? "destructive"
+                              : item.status === "passed"
+                                ? "secondary"
+                                : "outline"
+                          }
+                        >
+                          {item.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {auditTrace.data.meter_events.length > 0 && (
+                  <KeyValueList
+                    items={auditTrace.data.meter_events.map((event) => ({
+                      label: `${event.action} (${event.channel})`,
+                      value: `LKR ${event.fee_lkr}`,
+                    }))}
+                  />
+                )}
+
+                {auditTrace.data.bookings.length > 0 && (
+                  <KeyValueList
+                    items={auditTrace.data.bookings.map((booking) => ({
+                      label: `${booking.service} · ${booking.target}`,
+                      value: `${booking.sandbox_ref} (${booking.status})`,
+                      mono: true,
+                    }))}
+                  />
+                )}
+
+                <div className="flex flex-col gap-2">
+                  <span className="font-medium text-foreground">Audit entries</span>
+                  <ItemGroup className="gap-2">
+                    {auditTrace.data.audit_entries.map((entry) => (
+                      <Item key={entry.seq} variant="muted" size="sm">
+                        <ItemContent>
+                          <ItemTitle>
+                            #{entry.seq} · {entry.action} ({entry.outcome})
+                          </ItemTitle>
+                          <ItemDescription>
+                            {entry.actor_type}: {entry.actor_id} · {formatColomboTime(entry.ts)}
+                          </ItemDescription>
+                        </ItemContent>
+                      </Item>
+                    ))}
+                  </ItemGroup>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </SheetContent>
+      </Sheet>
     </AdminPortal>
   );
 }

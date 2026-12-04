@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from cg_common.errors import CGError
@@ -32,10 +32,27 @@ class CaseSummary(BaseModel):
     recommendation: str | None
     override: bool | None
     sla_due_at: datetime | None
+    sla_status: Literal["ok", "due_soon", "breached", "none"]
     created_at: datetime
 
 
-def _summary(case: Case) -> CaseSummary:
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _sla_status(case: Case, now: datetime) -> Literal["ok", "due_soon", "breached", "none"]:
+    if case.state != "awaiting_officer" or case.sla_due_at is None:
+        return "none"
+    due = _aware(case.sla_due_at)
+    if due <= now:
+        return "breached"
+    if due <= now + timedelta(hours=1):
+        return "due_soon"
+    return "ok"
+
+
+def _summary(case: Case, now: datetime | None = None) -> CaseSummary:
+    current = now or datetime.now(UTC)
     flagged = [traveller for traveller in case.travellers if traveller.get("flags")]
     return CaseSummary(
         id=case.id,
@@ -50,6 +67,7 @@ def _summary(case: Case) -> CaseSummary:
         recommendation=case.recommendation,
         override=case.override,
         sla_due_at=case.sla_due_at,
+        sla_status=_sla_status(case, current),
         created_at=case.created_at,
     )
 
@@ -207,14 +225,19 @@ class Stats(BaseModel):
     auto_approved_today: int
     officer_decisions: int
     overrides: int
+    sla_breached: int
+    sla_due_soon: int
 
 
 @router.get("/stats", response_model=Stats)
 async def stats(session: Session) -> Stats:
-    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    awaiting = await session.scalar(
-        select(func.count()).select_from(Case).where(Case.state == "awaiting_officer")
+    now = datetime.now(UTC)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    awaiting_cases = list(
+        await session.scalars(select(Case).where(Case.state == "awaiting_officer"))
     )
+    sla_breached = sum(1 for case in awaiting_cases if _sla_status(case, now) == "breached")
+    sla_due_soon = sum(1 for case in awaiting_cases if _sla_status(case, now) == "due_soon")
     decided = await session.scalar(
         select(func.count()).select_from(Case).where(Case.decided_by.is_not(None))
     )
@@ -229,10 +252,12 @@ async def stats(session: Session) -> Stats:
         if traveller.get("decided_by") == "policy"
     )
     return Stats(
-        awaiting_officer=awaiting or 0,
+        awaiting_officer=len(awaiting_cases),
         auto_approved_today=auto,
         officer_decisions=decided or 0,
         overrides=overrides or 0,
+        sla_breached=sla_breached,
+        sla_due_soon=sla_due_soon,
     )
 
 

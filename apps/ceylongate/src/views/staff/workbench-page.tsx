@@ -36,17 +36,23 @@ type DecisionChoice = "approve" | "reject" | "request_info" | "counter_offer";
 
 const queueFilters = [
   { value: "awaiting_officer", label: "Waiting" },
+  { value: "breached", label: "Breached" },
   { value: "all", label: "All" },
 ];
 
 export function WorkbenchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("awaiting_officer");
-  const cases = useCases(filter === "all" ? null : filter);
+  const cases = useCases(filter === "all" ? null : "awaiting_officer");
   const stats = useWorkbenchStats();
 
+  const visibleCases =
+    filter === "breached"
+      ? (cases.data ?? []).filter((item) => item.sla_status === "breached")
+      : (cases.data ?? []);
+
   const paramCaseId = searchParams.get("case");
-  const selectedId = paramCaseId ?? cases.data?.[0]?.id ?? null;
+  const selectedId = paramCaseId ?? visibleCases[0]?.id ?? null;
   const detailQuery = useCase(selectedId);
   const detail = detailQuery.data;
 
@@ -108,15 +114,30 @@ export function WorkbenchPage() {
 
   const mutationError = decideCase.error ?? requestInfo.error;
   const canDecideTravellers = isWaiting && !isGroupPermit;
+  const slaBreached = stats.data?.sla_breached ?? 0;
+  const slaDueSoon = stats.data?.sla_due_soon ?? 0;
 
   return (
     <StaffPortal>
+      {(slaBreached > 0 || slaDueSoon > 0) && (
+        <Alert variant="destructive">
+          <AlertTitle>SLA attention required</AlertTitle>
+          <AlertDescription>
+            {slaBreached > 0
+              ? `${slaBreached} case(s) have breached the 4-hour SLA.`
+              : `${slaDueSoon} case(s) are due within 1 hour.`}
+            {slaBreached > 0 && slaDueSoon > 0
+              ? ` ${slaDueSoon} additional case(s) are due within 1 hour.`
+              : ""}
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Card size="sm" className="self-start">
           <CardHeader>
             <CardTitle>Case queue</CardTitle>
             <CardAction>
-              <Badge>{cases.data?.length ?? 0}</Badge>
+              <Badge>{visibleCases.length}</Badge>
             </CardAction>
             <CardDescription>
               <ChoiceToggle
@@ -128,9 +149,9 @@ export function WorkbenchPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {(cases.data?.length ?? 0) > 0 ? (
+            {visibleCases.length > 0 ? (
               <ItemGroup className="gap-2" aria-label="Case queue">
-                {cases.data?.map((item) => {
+                {visibleCases.map((item) => {
                   const active = item.id === selectedId;
                   return (
                     <Item
@@ -151,8 +172,16 @@ export function WorkbenchPage() {
                       )}
                     >
                       <ItemContent>
-                        <ItemTitle>
-                          {item.id} · {item.skill === "group_permit_request" ? "Group" : "ETA"}
+                        <ItemTitle className="flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {item.id} · {item.skill === "group_permit_request" ? "Group" : "ETA"}
+                          </span>
+                          {item.sla_status === "breached" && (
+                            <Badge variant="destructive">SLA breached</Badge>
+                          )}
+                          {item.sla_status === "due_soon" && (
+                            <Badge variant="outline">SLA due soon</Badge>
+                          )}
                         </ItemTitle>
                         <ItemDescription>
                           {item.partner_name} ·{" "}
@@ -195,8 +224,16 @@ export function WorkbenchPage() {
                     ? "Group safari permit · received through A2A"
                     : "Electronic Travel Authorisation · received through A2A"}
                 </CardDescription>
-                <CardTitle className="text-xl">
-                  {detail.summary.id} · {detail.summary.partner_name}
+                <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+                  <span>
+                    {detail.summary.id} · {detail.summary.partner_name}
+                  </span>
+                  {detail.summary.sla_status === "breached" && (
+                    <Badge variant="destructive">SLA breached</Badge>
+                  )}
+                  {detail.summary.sla_status === "due_soon" && (
+                    <Badge variant="outline">SLA due soon</Badge>
+                  )}
                 </CardTitle>
                 <CardDescription>
                   {isGroupPermit

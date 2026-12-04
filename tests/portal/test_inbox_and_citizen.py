@@ -71,3 +71,57 @@ async def test_citizen_booking_happens_only_on_confirm(gateway: Gateway) -> None
         assert replay.status_code == 404
     finally:
         citizen_agent._conversations.pop("ses_test", None)
+
+
+async def test_citizen_withdraw_all_consents(gateway: Gateway) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from cg_common.ids import user_ref
+    from cg_gateway.db import get_database
+    from cg_gateway.models import Consent
+
+    nic = "903450342V"
+    subject_ref = user_ref(nic)
+    now = datetime.now(UTC)
+    async with get_database().session() as session:
+        session.add_all(
+            [
+                Consent(
+                    id="cns_all_1",
+                    request_id="crq_all_1",
+                    partner_id="ptr_hillcountry",
+                    user_ref=subject_ref,
+                    scopes=["railways:book"],
+                    purpose="Train trip",
+                    limits=[{"label": "Book train seats"}],
+                    used={},
+                    travellers_enc={},
+                    expires_at=now + timedelta(minutes=30),
+                ),
+                Consent(
+                    id="cns_all_2",
+                    request_id="crq_all_2",
+                    partner_id="ptr_hillcountry",
+                    user_ref=subject_ref,
+                    scopes=["wildlife:book"],
+                    purpose="Safari",
+                    limits=[{"label": "Book safari"}],
+                    used={},
+                    travellers_enc={},
+                    expires_at=now + timedelta(minutes=30),
+                ),
+            ]
+        )
+        await session.commit()
+
+    citizen = await gateway.citizen(nic)
+    revoked = await gateway.portal.post("/citizen/consents/withdraw-all", headers=citizen)
+    assert revoked.status_code == 200, revoked.text
+    payload = revoked.json()
+    assert payload["revoked_count"] == 2
+    assert set(payload["consent_ids"]) == {"cns_all_1", "cns_all_2"}
+
+    consents = (await gateway.portal.get("/citizen/consents", headers=citizen)).json()
+    assert all(row["status"] == "withdrawn" for row in consents)
+    data_log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()
+    assert any(entry["what"] == "You withdrew all business permissions" for entry in data_log)

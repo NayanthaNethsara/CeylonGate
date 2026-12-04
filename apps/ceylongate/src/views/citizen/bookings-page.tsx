@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Eyebrow, Note } from "@/components/typography";
@@ -12,6 +13,7 @@ import {
   useCitizenConsents,
   useCitizenParkStatus,
   useDataLog,
+  useWithdrawAllConsents,
   useWithdrawConsent,
 } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
@@ -42,8 +44,11 @@ export function BookingsPage() {
   const dataLog = useDataLog();
   const consents = useCitizenConsents();
   const withdrawConsent = useWithdrawConsent();
+  const withdrawAll = useWithdrawAllConsents();
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
 
   const closures = (parkStatus.data ?? []).filter((block) => block.status === "closed");
+  const activeConsents = (consents.data ?? []).filter((consent) => consent.status === "in_use");
 
   return (
     <CitizenLayout>
@@ -163,10 +168,53 @@ export function BookingsPage() {
 
           <SectionCard title="Partner consents">
             <div id="consents" lang="en" className="flex flex-col gap-3">
-              {withdrawConsent.error && (
+              {(withdrawConsent.error ?? withdrawAll.error) && (
                 <Alert variant="destructive">
-                  <AlertDescription>{withdrawConsent.error.message}</AlertDescription>
+                  <AlertDescription>
+                    {(withdrawConsent.error ?? withdrawAll.error)?.message}
+                  </AlertDescription>
                 </Alert>
+              )}
+              {activeConsents.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-b pb-3">
+                  {confirmRevokeAll ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={withdrawAll.isPending}
+                        onClick={() =>
+                          withdrawAll.mutate(undefined, {
+                            onSuccess: () => setConfirmRevokeAll(false),
+                          })
+                        }
+                      >
+                        {withdrawAll.isPending
+                          ? "Revoking…"
+                          : `Confirm revoke all (${activeConsents.length})`}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={withdrawAll.isPending}
+                        onClick={() => setConfirmRevokeAll(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setConfirmRevokeAll(true)}
+                    >
+                      Revoke all access
+                    </Button>
+                  )}
+                </div>
               )}
               {(consents.data?.length ?? 0) > 0 ? (
                 consents.data?.map((consent) => (

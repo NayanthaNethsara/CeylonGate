@@ -54,6 +54,7 @@ import {
   useCredentials,
   useKeyActivity,
   usePartnerMe,
+  useRetryWebhookDelivery,
   useTestWebhook,
   useUpdateWebhook,
   useWebhook,
@@ -103,6 +104,7 @@ export function KeysPage() {
   const webhook = useWebhook();
   const updateWebhook = useUpdateWebhook();
   const testWebhook = useTestWebhook();
+  const retryDelivery = useRetryWebhookDelivery();
   const deliveries = useWebhookDeliveries();
   const activity = useKeyActivity();
 
@@ -468,7 +470,7 @@ export function KeysPage() {
           <CardFooter className="justify-between gap-3">
             <span>
               {testWebhook.data
-                ? `Test event: ${testWebhook.data.status_code ?? "unreachable"}`
+                ? `Test event: ${testWebhook.data.status_code ?? "unreachable"} (${testWebhook.data.status})`
                 : `Recent deliveries: ${succeededCount} of ${deliveries.data?.length ?? 0} succeeded`}
             </span>
             <Button
@@ -482,6 +484,78 @@ export function KeysPage() {
           </CardFooter>
         </Card>
       </div>
+
+      <SectionCard title="Webhook deliveries">
+        {retryDelivery.error && (
+          <Alert variant="destructive" className="mb-3">
+            <AlertDescription>{retryDelivery.error.message}</AlertDescription>
+          </Alert>
+        )}
+        {(deliveries.data?.length ?? 0) > 0 ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Event</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Attempts</TableHead>
+                <TableHead>Last attempt</TableHead>
+                <TableHead>Error / Next retry</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {deliveries.data?.map((delivery) => {
+                const badgeVariant =
+                  delivery.status === "delivered"
+                    ? "secondary"
+                    : delivery.status === "failed"
+                      ? "destructive"
+                      : "outline";
+                return (
+                  <TableRow key={delivery.id}>
+                    <TableCell className="text-foreground">{delivery.event_type}</TableCell>
+                    <TableCell>
+                      <Badge variant={badgeVariant}>
+                        {delivery.status}
+                        {delivery.status_code !== null ? ` (${delivery.status_code})` : ""}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {delivery.attempt} / {delivery.max_attempts}
+                    </TableCell>
+                    <TableCell>{formatColomboDateTime(delivery.delivered_at)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      {delivery.last_error ??
+                        (delivery.next_retry_at
+                          ? `Retry at ${formatColomboDateTime(delivery.next_retry_at)}`
+                          : "—")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {delivery.status !== "delivered" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={retryDelivery.isPending}
+                          onClick={() => retryDelivery.mutate({ id: delivery.id })}
+                        >
+                          Retry
+                        </Button>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        ) : (
+          <Note>
+            {deliveries.isPending ? "Loading deliveries…" : "No webhook deliveries recorded yet."}
+          </Note>
+        )}
+      </SectionCard>
 
       <SectionCard title="Key activity">
         {(activity.data?.length ?? 0) > 0 ? (

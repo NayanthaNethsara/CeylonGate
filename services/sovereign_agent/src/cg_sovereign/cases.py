@@ -258,9 +258,7 @@ async def submit_group_permit(
             "start_time": preferred_start,
         },
     )
-    slots = await sandbox(
-        "GET", "/wildlife/slots", params={"date": target_date, "block": block}
-    )
+    slots = await sandbox("GET", "/wildlife/slots", params={"date": target_date, "block": block})
     request = {
         "block": block,
         "date": target_date,

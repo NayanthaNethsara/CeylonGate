@@ -36,6 +36,7 @@ PLAIN_ACTIONS = {
     "a2a.get_task": "Checked status of a government officer request",
     "consent.granted": "You allowed a business to act for you",
     "consent.withdrawn": "You withdrew a business's permission",
+    "consent.withdrawn_all": "You withdrew all business permissions",
     "consent.denied": "You declined a business's request",
 }
 
@@ -210,4 +211,11 @@ async def consents(nic: CurrentCitizen) -> list[dict[str, Any]]:
 async def withdraw(consent_id: str, nic: CurrentCitizen) -> dict[str, Any]:
     return await gateway(
         "POST", f"/internal/consents/{consent_id}/withdraw", json={"user_ref": user_ref(nic)}
+    )
+
+
+@router.post("/consents/withdraw-all")
+async def withdraw_all(nic: CurrentCitizen) -> dict[str, Any]:
+    return await gateway(
+        "POST", "/internal/consents/withdraw-all", json={"user_ref": user_ref(nic)}
     )

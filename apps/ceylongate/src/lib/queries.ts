@@ -7,6 +7,7 @@ import {
   type Application,
   type AuditorMetrics,
   type AuditRow,
+  type AuditTrace,
   type BillingLine,
   type Booking,
   type CaseDetail,
@@ -39,6 +40,7 @@ import {
   type RailwaysSummary,
   type RoleTable,
   type ServiceEntry,
+  type SignedAuditBundle,
   type StaffRow,
   type StateChangeRecord,
   type Suggestion,
@@ -170,10 +172,12 @@ export const useCases = (state: string | null = "awaiting_officer") =>
 export const useCase = (id: string | null) =>
   useApi<CaseDetail>(["case", id], id ? `/workbench/cases/${id}` : null);
 export const useWorkbenchStats = () =>
-  useApi<{ auto_approved_today: number; awaiting_officer: number }>(
-    ["wb-stats"],
-    "/workbench/stats",
-  );
+  useApi<{
+    auto_approved_today: number;
+    awaiting_officer: number;
+    sla_breached?: number;
+    sla_due_soon?: number;
+  }>(["wb-stats"], "/workbench/stats");
 export const useDecideCase = () =>
   useAction<
     { id: string; decision: string; note?: string; start_time?: string; travellers?: string[] },
@@ -342,6 +346,24 @@ export const useAuditorMetrics = (period: string) =>
 export const useAudit = () => useApi<AuditRow[]>(["audit"], "/auditor/audit?limit=15");
 export const useRefusals = () => useApi<AuditRow[]>(["refusals"], "/auditor/refusals?limit=10");
 export const useVerify = () => useApi<ChainReport>(["verify"], "/auditor/verify");
+export const useAuditTrace = (traceId: string | null) =>
+  useApi<AuditTrace>(["audit-trace", traceId ?? ""], traceId ? `/auditor/trace/${traceId}` : null);
+export const useExportAuditBundle = () => {
+  const token = useAccessToken();
+  const idToken = useIdToken();
+  return useMutation({
+    mutationFn: (params?: { refusedOnly?: boolean; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.limit) qs.set("limit", String(params.limit));
+      if (params?.refusedOnly) qs.set("refused_only", "true");
+      const query = qs.toString();
+      return portal<SignedAuditBundle>(query ? `/auditor/export?${query}` : "/auditor/export", {
+        token,
+        idToken,
+      });
+    },
+  });
+};
 export const useConsentLog = () => useApi<ConsentLogRow[]>(["consents"], "/auditor/consents");
 export const useOverrides = () => useApi<CaseSummary[]>(["overrides"], "/auditor/overrides");
 export const useLiveTasks = () => useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks");
@@ -388,6 +410,11 @@ export const useCitizenConsents = () =>
 export const useWithdrawConsent = () =>
   useAction<{ id: string }>(
     ({ id }) => ({ path: `/citizen/consents/${id}/withdraw` }),
+    ["citizen-consents", "data-log"],
+  );
+export const useWithdrawAllConsents = () =>
+  useAction<void, { revoked_count: number; consent_ids: string[] }>(
+    () => ({ path: "/citizen/consents/withdraw-all" }),
     ["citizen-consents", "data-log"],
   );
 
@@ -439,6 +466,12 @@ export const useCredentialAction = () =>
 export const useTestWebhook = () =>
   useAction<void, WebhookDelivery>(
     () => ({ path: "/partner/webhook/test" }),
+    ["webhook-deliveries"],
+    "gateway",
+  );
+export const useRetryWebhookDelivery = () =>
+  useAction<{ id: string }, WebhookDelivery>(
+    ({ id }) => ({ path: `/partner/webhook/deliveries/${id}/retry` }),
     ["webhook-deliveries"],
     "gateway",
   );

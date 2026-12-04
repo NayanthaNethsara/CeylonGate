@@ -159,6 +159,7 @@ export type CaseSummary = {
   recommendation: string | null;
   override: boolean | null;
   sla_due_at: string | null;
+  sla_status?: "ok" | "due_soon" | "breached" | "none";
   created_at: string;
 };
 
@@ -440,6 +441,48 @@ export type AuditRow = {
   trace_id: string | null;
 };
 
+export type AuditPipelineStep = {
+  step: string;
+  status: "passed" | "failed" | "skipped";
+};
+
+export type AuditTrace = {
+  trace_id: string;
+  pipeline_steps: AuditPipelineStep[];
+  audit_entries: AuditRow[];
+  meter_events: {
+    id: string;
+    partner_id: string | null;
+    channel: string;
+    service: string;
+    action: string;
+    fee_lkr: number;
+    ref_id: string | null;
+    created_at: string;
+  }[];
+  bookings: Booking[];
+  webhook_deliveries: {
+    id: string;
+    partner_id: string;
+    event_type: string;
+    status: string;
+    status_code: number | null;
+    attempt: number;
+    delivered_at: string;
+  }[];
+};
+
+export type SignedAuditBundle = {
+  bundle: {
+    generated_at: string;
+    count: number;
+    chain_report: ChainReport;
+    entries: (AuditRow & { id: string; prev_hash: string; row_hash: string })[];
+  };
+  signature: string;
+  jwks_url: string;
+};
+
 export type AuditorMetrics = {
   revenue_lkr: number;
   partner_calls: number;
@@ -618,6 +661,11 @@ export type WebhookDelivery = {
   id: string;
   event_type: string;
   status_code: number | null;
+  status: string;
+  attempt: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  last_error: string | null;
   delivered_at: string;
 };
 

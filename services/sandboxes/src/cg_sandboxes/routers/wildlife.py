@@ -330,6 +330,30 @@ async def _release_permit(session: Session, permit_no: str, status: str) -> Perm
     return permit
 
 
+@router.get("/permits/affected", response_model=AffectedPermits)
+async def affected_permits(
+    session: Session, block: str, date_from: date, date_to: date
+) -> AffectedPermits:
+    rows = await session.scalars(
+        select(Permit)
+        .join(Slot, Slot.slot_id == Permit.slot_id)
+        .where(
+            Slot.block_id == block,
+            Slot.date >= date_from,
+            Slot.date <= date_to,
+            Permit.status == "issued",
+        )
+    )
+    permits = list(rows)
+    partner = sum(1 for permit in permits if permit.channel == "partner")
+    return AffectedPermits(
+        total=len(permits),
+        partner=partner,
+        citizen=len(permits) - partner,
+        permit_nos=[permit.permit_no for permit in permits],
+    )
+
+
 @router.get("/permits/{permit_no}", response_model=PermitDetailOut)
 async def read_permit(permit_no: str, session: Session) -> PermitDetailOut:
     permit = await session.get(Permit, permit_no)
@@ -408,30 +432,6 @@ async def cancel_permit(permit_no: str, session: Session) -> PermitOut:
     permit = await _release_permit(session, permit_no, "cancelled")
     await session.commit()
     return PermitOut.model_validate(permit, from_attributes=True)
-
-
-@router.get("/permits/affected", response_model=AffectedPermits)
-async def affected_permits(
-    session: Session, block: str, date_from: date, date_to: date
-) -> AffectedPermits:
-    rows = await session.scalars(
-        select(Permit)
-        .join(Slot, Slot.slot_id == Permit.slot_id)
-        .where(
-            Slot.block_id == block,
-            Slot.date >= date_from,
-            Slot.date <= date_to,
-            Permit.status == "issued",
-        )
-    )
-    permits = list(rows)
-    partner = sum(1 for permit in permits if permit.channel == "partner")
-    return AffectedPermits(
-        total=len(permits),
-        partner=partner,
-        citizen=len(permits) - partner,
-        permit_nos=[permit.permit_no for permit in permits],
-    )
 
 
 @router.post("/group-requests", response_model=GroupRequestOut, status_code=201)

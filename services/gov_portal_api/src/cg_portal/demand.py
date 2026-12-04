@@ -37,8 +37,12 @@ async def _ratio(session: AsyncSession) -> float:
     return float(row.value["v"]) if row else 0.3
 
 
+def _today() -> date:
+    return date.today()
+
+
 async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
-    start = today or date.today()
+    start = today or _today()
     if await spare_carriages(session) == 0:
         return []
     created: list[str] = []

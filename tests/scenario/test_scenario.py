@@ -1,11 +1,9 @@
-from datetime import date
-
 import httpx
 import httpx2
 from fastmcp.utilities.tests import StreamingASGITransport
 
 from scripts.scenario import Clients, run_scenario
-from tests.system import INTERNAL_HEADERS, Gateway
+from tests.system import INTERNAL_HEADERS, TODAY, Gateway
 
 EVENT_FIELDS = {"id", "type", "ts", "trace_id", "data"}
 
@@ -50,7 +48,7 @@ async def test_full_government_scenario(gateway: Gateway) -> None:
                 mcp_url="http://gw/mcp/",
                 mcp_client_factory=factory,
             )
-            results = await run_scenario(clients, date.today())
+            results = await run_scenario(clients, TODAY)
     finally:
         gateway_client.use_gateway_transport(None)
         use_jwks_transport(None)

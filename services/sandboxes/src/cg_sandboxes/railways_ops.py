@@ -349,7 +349,7 @@ async def get_train_detail(session: AsyncSession, train_no: str) -> TrainDetailO
     train = await session.get(Train, train_no)
     if train is None:
         raise CGError("NOT_FOUND", f"Train {train_no} not found")
-    start = date.today()
+    start = now_colombo().date()
     end = start + timedelta(days=6)
     runs = await search_runs(session, train_no=train_no, date_from=start, date_to=end)
     return TrainDetailOut(train=_train_catalog_out(train), upcoming_runs=runs)
@@ -384,7 +384,7 @@ async def create_train(session: AsyncSession, body: TrainCreateIn) -> TrainCatal
     )
     session.add(train)
     ratio = (await quota_policy(session)).railways_ratio
-    start = date.today()
+    start = now_colombo().date()
     await _create_missing_runs(session, train, start, start + timedelta(days=SEED_DAYS - 1), ratio)
     await session.commit()
     return _train_catalog_out(train)

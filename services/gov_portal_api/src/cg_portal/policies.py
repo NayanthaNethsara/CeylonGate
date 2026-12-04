@@ -26,8 +26,12 @@ async def push_values(session: AsyncSession) -> None:
     await sovereign("PUT", "/internal/rules", json={"values": sovereign_values})
 
 
+def _today() -> date:
+    return date.today()
+
+
 async def apply_due_changes(session: AsyncSession, today: date | None = None) -> list[str]:
-    day = today or date.today()
+    day = today or _today()
     due = list(
         await session.scalars(
             select(PolicyChange).where(

@@ -142,11 +142,15 @@ def _train_options(catalog: list[dict[str, Any]]) -> list[TrainOption]:
     )
 
 
+def _today() -> date:
+    return date.today()
+
+
 @router.get("/load", response_model=LoadOut)
 async def load(
     _grant: Capacity, session: Session, train_no: str = "1005", travel_class: str = "second"
 ) -> LoadOut:
-    start = date.today()
+    start = _today()
     end = start + timedelta(days=HORIZON_DAYS - 1)
     runs = await gateway(
         "GET",
@@ -266,7 +270,7 @@ async def summary(_grant: Capacity) -> dict[str, Any]:
 
 @router.get("/trains", response_model=list[TrainScheduleOut])
 async def list_trains(_grant: Capacity) -> list[TrainScheduleOut]:
-    start = date.today()
+    start = _today()
     end = start + timedelta(days=HORIZON_DAYS - 1)
     catalog = await gateway("GET", "/internal/railways/trains")
     runs = await gateway(

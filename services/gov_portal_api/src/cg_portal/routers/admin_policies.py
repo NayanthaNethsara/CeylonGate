@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from cg_portal import policies as policy_store
 from cg_portal.access import CurrentStaff, Grant, requires
 from cg_portal.catalogue import ETA_RULES, POLICIES
 from cg_portal.clients import audit, gateway
@@ -119,7 +120,7 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
         raise CGError("VALIDATION_ERROR", "Unknown policy")
     if grant.scope_rule != "all" and policy.department != grant.staff.department_id:
         raise CGError("FORBIDDEN", "You can only propose changes for your own department")
-    if body.effective_from < date.today():
+    if body.effective_from < policy_store._today():
         raise CGError("VALIDATION_ERROR", "The effective date cannot be in the past")
     value = await session.get(PolicyValue, body.key)
     change = PolicyChange(

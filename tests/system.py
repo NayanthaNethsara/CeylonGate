@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 
 from cg_common.auth import issue_local_token
 from cg_common.cache import MemoryCache, set_cache
@@ -93,20 +93,41 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway.routers.a2a_proxy import use_portal_transport, use_sovereign_transport
     from cg_gateway.sandbox import use_transport
     from cg_gateway.seed import reset_and_seed as seed_gateway
+    from cg_hotel import planner as hotel_planner
     from cg_portal import clients as portal_clients
     from cg_portal import db as portal_db
+    from cg_portal import demand as portal_demand
+    from cg_portal import policies as portal_policies
     from cg_portal.main import app as portal_app
     from cg_portal.models import Base as PortalBase
+    from cg_portal.routers import command_box as portal_command_box
+    from cg_portal.routers import supervisor as portal_supervisor
     from cg_portal.seed import reset_and_seed as seed_portal
+    from cg_sandboxes import common as sandbox_common
     from cg_sandboxes import db as sandbox_db
+    from cg_sandboxes import railways_ops as sandbox_railways_ops
     from cg_sandboxes.main import app as sandbox_app
     from cg_sandboxes.models import Base as SandboxBase
+    from cg_sandboxes.routers import admin as sandbox_admin
+    from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed as seed_sandbox
     from cg_sovereign import a2a_app as sovereign_a2a
     from cg_sovereign import clients as sovereign_clients
     from cg_sovereign import db as sovereign_db
     from cg_sovereign.main import app as sovereign_app
     from cg_sovereign.models import Base as SovereignBase
+
+    fixed_now = datetime.combine(TODAY, time(9, 0), tzinfo=sandbox_common.COLOMBO)
+    for mod in (sandbox_common, sandbox_railways_ops, sandbox_admin, sandbox_wildlife):
+        monkeypatch.setattr(mod, "now_colombo", lambda: fixed_now)
+    for mod in (
+        portal_demand,
+        portal_policies,
+        portal_command_box,
+        portal_supervisor,
+        hotel_planner,
+    ):
+        monkeypatch.setattr(mod, "_today", lambda: TODAY)
 
     databases = (gateway_db, sandbox_db, sovereign_db, portal_db)
     for module in databases:

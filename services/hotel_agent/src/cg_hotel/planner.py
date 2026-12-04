@@ -253,10 +253,14 @@ def _trace(session: TripSession, name: str, kind: str, detail: str) -> None:
     session.tool_trace.append(ProtocolTraceItem(name=name, kind=kind, detail=detail))
 
 
+def _today() -> date:
+    return date.today()
+
+
 async def plan_trip(
     session: TripSession, message: str, guest_token: str, today: date | None = None
 ) -> TripStateOut:
-    day = today or date.today()
+    day = today or _today()
     previous = session.request or TripRequest(pax=len(GUEST_PARTY), arrival_date=day + timedelta(1))
     request = await understand(message, previous, day)
     notes: list[str] = []

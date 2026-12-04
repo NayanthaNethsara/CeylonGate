@@ -310,11 +310,15 @@ async def _out(record: StateChange) -> StateChangeOut:
     )
 
 
+def _today() -> date:
+    return date.today()
+
+
 @router.post("/interpret", response_model=StateChangeOut)
 async def interpret(body: InterpretIn, grant: Publish, session: Session) -> StateChangeOut:
     if grant.staff.department_id not in SERVICES:
         raise CGError("FORBIDDEN", "Field updates are published by wildlife or railway staff")
-    today = date.today()
+    today = _today()
     parsed = await generate_structured(
         "OFFICER",
         PROMPT,
@@ -355,7 +359,7 @@ async def _draft(session: Session, change_id: str, grant: Grant) -> StateChange:
 
 async def _publish_change(change: ParsedChange, officer_id: str) -> dict[str, Any]:
     if change.action == "add_carriage":
-        day = (change.from_date or date.today()).isoformat()
+        day = (change.from_date or _today()).isoformat()
         travel_class = change.travel_class or "second"
         return await gateway(
             "POST",
@@ -377,7 +381,7 @@ async def _publish_change(change: ParsedChange, officer_id: str) -> dict[str, An
             },
         )
     if change.action == "generate_runs":
-        start = change.from_date or date.today()
+        start = change.from_date or _today()
         end = change.to_date or (start + timedelta(days=(change.days or 30) - 1))
         return await gateway(
             "POST",
@@ -472,7 +476,7 @@ class TrainStatusOut(BaseModel):
 
 @router.get("/train-status", response_model=list[TrainStatusOut])
 async def train_status(_grant: Publish) -> list[TrainStatusOut]:
-    start = date.today()
+    start = _today()
     end = start + timedelta(days=HORIZON_DAYS - 1)
     runs = await gateway(
         "GET",

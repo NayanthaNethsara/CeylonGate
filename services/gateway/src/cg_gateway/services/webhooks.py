@@ -1,7 +1,10 @@
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from cg_common.db import Database
 from cg_common.ids import new_id
 from cg_common.signing import canonical_body, detached_signature
 from cg_common.telemetry import current_trace_id
@@ -10,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.models import Partner, WebhookDelivery
 
+logger = logging.getLogger(__name__)
 RETRY_BACKOFF_SECONDS = (30, 120, 600)
+WEBHOOK_RETRY_INTERVAL_SECONDS = 15
 _webhook_transport: httpx.AsyncBaseTransport | None = None
 
 
@@ -141,3 +146,16 @@ async def process_due_webhook_retries(session: AsyncSession) -> int:
         await retry_delivery(session, delivery, partner)
         processed += 1
     return processed
+
+
+async def run_webhook_retry_loop(database: Database) -> None:
+    """Poll for due webhook retries on a fixed interval until cancelled."""
+    while True:
+        await asyncio.sleep(WEBHOOK_RETRY_INTERVAL_SECONDS)
+        try:
+            async with database.session() as session:
+                await process_due_webhook_retries(session)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Webhook retry loop error: %s", exc)

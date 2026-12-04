@@ -77,3 +77,40 @@ async def test_webhook_retry_queue_and_manual_retry(gateway: Gateway) -> None:
         assert body["last_error"] is None
     finally:
         use_webhook_transport(None)
+
+
+async def test_ensure_webhook_delivery_columns_migrates_legacy_sqlite_table(tmp_path) -> None:
+    from cg_common.db import Database
+    from cg_gateway.db import ensure_webhook_delivery_columns
+    from sqlalchemy import text
+
+    db = Database(f"sqlite+aiosqlite:///{tmp_path}/legacy.db", ["gw"])
+    try:
+        async with db.engine.begin() as connection:
+            await connection.execute(
+                text(
+                    """
+                    CREATE TABLE webhook_deliveries (
+                        id VARCHAR(40) PRIMARY KEY,
+                        partner_id VARCHAR(40),
+                        event_type VARCHAR(40),
+                        status_code INTEGER,
+                        attempt INTEGER,
+                        delivered_at DATETIME,
+                        trace_id VARCHAR(32)
+                    )
+                    """
+                )
+            )
+        await ensure_webhook_delivery_columns(db)
+        await ensure_webhook_delivery_columns(db)
+        async with db.engine.begin() as connection:
+            cols = {
+                row[1]
+                for row in (
+                    await connection.execute(text("PRAGMA table_info(webhook_deliveries)"))
+                ).all()
+            }
+        assert {"payload", "status", "max_attempts", "next_retry_at", "last_error"} <= cols
+    finally:
+        await db.dispose()

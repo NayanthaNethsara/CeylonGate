@@ -23,7 +23,7 @@ from cg_portal.citizen_ai.guardrails import (
     localized_refusal,
 )
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
-from cg_portal.citizen_ai.nodes import build_coordinator_agent
+from cg_portal.citizen_ai.nodes import build_citizen_workflow
 from cg_portal.citizen_ai.notifications import send_mock_email
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
@@ -149,7 +149,7 @@ async def citizen_turn(
     ctx = ToolContext(nic=nic, session_id=session_row.id, language=language, vault=vault)
     callbacks = build_adk_callbacks(ctx, armor_client=armor)
     today_colombo = datetime.now(COLOMBO_TZ).strftime("%Y-%m-%d (%A)")
-    coordinator = build_coordinator_agent(
+    workflow = build_citizen_workflow(
         ctx,
         get_model("CITIZEN"),
         language=language,
@@ -157,8 +157,9 @@ async def citizen_turn(
         memory_block=memory_block,
         summary_block=summary_block,
         callbacks=callbacks,
+        max_iterations=settings.citizen_max_loop_iterations,
     )
-    runner = Runner(agent=coordinator, app_name=APP_NAME, session_service=_adk_sessions)
+    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=_adk_sessions)
     reply = ""
     try:
         async for event in runner.run_async(
@@ -172,8 +173,18 @@ async def citizen_turn(
                     for part in event.content.parts
                     if getattr(part, "text", None) and not getattr(part, "thought", False)
                 ]
-                if visible:
-                    reply = "".join(visible)
+                if not visible:
+                    continue
+                if getattr(event, "author", None) == "response_verifier":
+                    already_approved = any(
+                        item.get("name") == "verifier.approved" for item in ctx.trace
+                    )
+                    if not already_approved:
+                        ctx.trace.append(
+                            {"name": "verifier.refine", "kind": "mcp_resource", "status": "ok"}
+                        )
+                    continue
+                reply = "".join(visible)
     except Exception:
         logger.exception("Citizen assistant turn failed for session %s", session_row.id)
         reply = _fallback_text(language, "error")

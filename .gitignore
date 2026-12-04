@@ -12,3 +12,4 @@ tsconfig.tsbuildinfo
 *.log
 
 .keys/
+docs/demo-users.md

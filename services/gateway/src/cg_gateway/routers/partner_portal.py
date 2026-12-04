@@ -2,13 +2,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-import httpx
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import publish_event
 from cg_common.ids import new_id
-from cg_common.signing import canonical_body, detached_signature
-from cg_common.telemetry import current_trace_id
 from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -29,6 +26,7 @@ from cg_gateway.models import (
     ServiceEntry,
     WebhookDelivery,
 )
+from cg_gateway.services.webhooks import deliver_signed, retry_delivery
 
 router = APIRouter(tags=["partners"])
 
@@ -399,43 +397,15 @@ async def update_webhook(
     return _webhook_out(partner)
 
 
-async def deliver_signed(
-    session: Session, partner: Partner, event_type: str, payload: dict[str, Any]
-) -> WebhookDelivery:
-    body = canonical_body(
-        {"type": event_type, "data": payload, "ts": datetime.now(UTC).isoformat()}
-    )
-    status_code: int | None = None
-    if partner.webhook_url:
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.post(
-                    partner.webhook_url,
-                    content=body,
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-CG-Signature": detached_signature(body),
-                    },
-                )
-                status_code = response.status_code
-        except httpx.HTTPError:
-            status_code = None
-    delivery = WebhookDelivery(
-        id=new_id("whd"),
-        partner_id=partner.id,
-        event_type=event_type,
-        status_code=status_code,
-        trace_id=current_trace_id(),
-    )
-    session.add(delivery)
-    await session.commit()
-    return delivery
-
-
 class DeliveryOut(BaseModel):
     id: str
     event_type: str
     status_code: int | None
+    status: str
+    attempt: int
+    max_attempts: int
+    next_retry_at: datetime | None
+    last_error: str | None
     delivered_at: datetime
 
 
@@ -445,6 +415,19 @@ async def test_webhook(principal: CurrentPrincipal, session: Session) -> Deliver
     _require_role(user, KEY_MANAGERS, "send test events")
     delivery = await deliver_signed(session, partner, "test.event", {"partner_id": partner.id})
     return DeliveryOut.model_validate(delivery, from_attributes=True)
+
+
+@router.post("/partner/webhook/deliveries/{delivery_id}/retry", response_model=DeliveryOut)
+async def retry_webhook_delivery(
+    delivery_id: str, principal: CurrentPrincipal, session: Session
+) -> DeliveryOut:
+    user, partner = await _portal_user(session, principal)
+    _require_role(user, KEY_MANAGERS, "retry webhook deliveries")
+    delivery = await session.get(WebhookDelivery, delivery_id)
+    if delivery is None or delivery.partner_id != partner.id:
+        raise CGError("NOT_FOUND", "Webhook delivery not found")
+    updated = await retry_delivery(session, delivery, partner)
+    return DeliveryOut.model_validate(updated, from_attributes=True)
 
 
 @router.get("/partner/webhook/deliveries", response_model=list[DeliveryOut])

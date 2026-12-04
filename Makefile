@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down seed scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint clean clean-build up down
+.PHONY: sync infra-up infra-down seed seed-pg scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
@@ -13,6 +13,9 @@ infra-down:
 
 seed:
 	uv run python -m scripts.seed --reset
+
+seed-pg:
+	DATABASE_URL=postgresql+asyncpg://$${GOV_POSTGRES_USER:-ceylongate}:$${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@localhost:5432/$${GOV_POSTGRES_DB:-ceylongate} uv run python -m scripts.seed --reset
 
 scenario:
 	uv run python -m scripts.run_scenario
@@ -68,8 +71,20 @@ lint:
 	pnpm --dir apps/cinnamon-concierge lint
 	pnpm --dir apps/cinnamon-concierge format:check
 
+build-web:
+	pnpm --dir apps/ceylongate build
+
 up:
 	docker compose up --build --remove-orphans
+
+up-gov:
+	docker compose up --build --remove-orphans postgres-gov redis sandboxes gateway sovereign-agent gov-portal-api ceylongate
+
+rebuild:
+	docker compose up -d --build $(s)
+
+logs:
+	docker compose logs -f $(s)
 
 down:
 	docker compose down --remove-orphans

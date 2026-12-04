@@ -1,12 +1,11 @@
 import asyncio
-import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
-from cg_gateway.db import get_database
+from cg_gateway.db import ensure_webhook_delivery_columns, get_database
 from cg_gateway.mcp_auth import RequireAgentToken
 from cg_gateway.mcp_server import mcp
 from cg_gateway.models import Base
@@ -20,34 +19,20 @@ from cg_gateway.routers import (
     wellknown,
 )
 from cg_gateway.seed import is_seeded, reset_and_seed
-from cg_gateway.services.webhooks import process_due_webhook_retries
+from cg_gateway.services.webhooks import run_webhook_retry_loop
 
 mcp_app = mcp.http_app(path="/")
-logger = logging.getLogger(__name__)
-WEBHOOK_RETRY_INTERVAL_SECONDS = 15
-
-
-async def _webhook_retry_loop() -> None:
-    database = get_database()
-    while True:
-        await asyncio.sleep(WEBHOOK_RETRY_INTERVAL_SECONDS)
-        try:
-            async with database.session() as session:
-                await process_due_webhook_retries(session)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Webhook retry loop error: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
     await database.create_all(Base)
+    await ensure_webhook_delivery_columns(database)
     async with database.session() as session:
         if not await is_seeded(session):
             await reset_and_seed(session)
-    retry_task = asyncio.create_task(_webhook_retry_loop())
+    retry_task = asyncio.create_task(run_webhook_retry_loop(database))
     try:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(mcp_app.lifespan(mcp_app))

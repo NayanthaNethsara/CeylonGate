@@ -1,6 +1,5 @@
-import hmac
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
@@ -10,6 +9,7 @@ from fastapi.responses import JSONResponse
 from cg_common.auth import Principal, verify_token
 from cg_common.config import Settings, get_settings
 from cg_common.errors import CGError
+from cg_common.internal import Actor, Caller, caller_for, verify_actor
 from cg_common.telemetry import current_trace_id, setup_telemetry
 
 AcceptedApps = Callable[[Settings], tuple[str, ...]]
@@ -19,7 +19,8 @@ def create_service_app(
     service_name: str, accepted_apps: AcceptedApps | None = None, **kwargs: object
 ) -> FastAPI:
     settings = get_settings()
-    if settings.app_env == "production" and (problems := settings.production_problems()):
+    problems = settings.production_problems(service_name)
+    if settings.app_env == "production" and problems:
         raise RuntimeError(f"{service_name} refuses to start: {'; '.join(problems)}")
     app = FastAPI(title=service_name, **kwargs)  # type: ignore[arg-type]
     app.state.accepted_apps = accepted_apps
@@ -66,13 +67,39 @@ async def current_principal(
     return principal
 
 
-def require_internal(
-    x_internal_token: Annotated[str | None, Header()] = None,
-) -> None:
-    expected = get_settings().internal_service_token
-    if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
-        raise CGError("UNAUTHENTICATED", "Internal service token required")
+def internal_only(*allowed: Caller) -> Any:
+    """Route dependency: only these government services may call. Returns the caller."""
+
+    def dependency(x_internal_token: Annotated[str | None, Header()] = None) -> Caller:
+        caller = caller_for(x_internal_token)
+        if caller is None:
+            raise CGError("UNAUTHENTICATED", "Internal service token required")
+        if caller not in allowed:
+            raise CGError("FORBIDDEN", f"The {caller} service may not call this route")
+        return caller
+
+    return Depends(dependency)
+
+
+async def acting_actor(x_acting_identity: Annotated[str | None, Header()] = None) -> Actor:
+    if not x_acting_identity:
+        raise CGError("UNAUTHENTICATED", "Acting identity required")
+    return verify_actor(x_acting_identity)
+
+
+async def acting_officer(actor: Annotated[Actor, Depends(acting_actor)]) -> Actor:
+    if actor.kind != "officer":
+        raise CGError("FORBIDDEN", "Only an officer may do this")
+    return actor
+
+
+async def acting_citizen(actor: Annotated[Actor, Depends(acting_actor)]) -> Actor:
+    if actor.kind != "citizen":
+        raise CGError("FORBIDDEN", "Only the citizen may do this")
+    return actor
 
 
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
-InternalOnly = Depends(require_internal)
+ActingActor = Annotated[Actor, Depends(acting_actor)]
+ActingOfficer = Annotated[Actor, Depends(acting_officer)]
+ActingCitizen = Annotated[Actor, Depends(acting_citizen)]

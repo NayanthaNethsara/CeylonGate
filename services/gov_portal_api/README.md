@@ -23,7 +23,7 @@ Background jobs: the capacity scan runs every 30 seconds, and approved policy ch
 
 ## Settings
 
-`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `INTERNAL_TOKEN_PORTAL`, `INTERNAL_TOKEN_GATEWAY`, `PORTAL_IDENTITY_KEY` (signs who is acting on calls to the gateway and sovereign agent), `GATEWAY_URL`, `SOVEREIGN_AGENT_URL`, `OFFICER_MODEL_*`, `CITIZEN_MODEL_*`, `GOOGLE_API_KEY`. Without a model, the Command Box, capacity explanations and partner summaries return `SERVICE_UNAVAILABLE`, and the citizen assistant says it is unavailable. The manual park-operations page works without a model.
+`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `INTERNAL_TOKEN_PORTAL`, `INTERNAL_TOKEN_GATEWAY`, `PORTAL_IDENTITY_KEY` (signs who is acting on calls to the gateway and sovereign agent), `GATEWAY_URL`, `SOVEREIGN_AGENT_URL`, `OFFICER_MODEL_*`, `CITIZEN_MODEL_*`, `GOOGLE_API_KEY`. Without a model, capacity suggestions are still made and explained by a later scan; the Command Box and partner summaries return `SERVICE_UNAVAILABLE`, and the citizen assistant says it is unavailable. The manual park-operations page works without a model.
 
 ## Run alone
 

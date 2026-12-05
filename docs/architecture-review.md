@@ -56,6 +56,7 @@ Tables are created with `create_all` at start-up, and the gateway patches column
 **6. Remove AI from the critical path of rule-decided workflows.**
 If the model is down, ETA submissions and group permit requests fail with `SERVICE_UNAVAILABLE`, and one failed explanation aborts the whole capacity scan. The rules already decide; the brief only helps the officer.
 *Recommendation:* save the case without a brief, mark it "brief unavailable", let the officer decide, and regenerate the brief in the background. Do the same for capacity suggestions (create the suggestion, fill the text later). No fake or rule-written brief is needed, which keeps the earlier decision to drop rule-based fallbacks.
+*Done: a case reaches the officer with an empty brief and a timeline note, and the sovereign agent fills missing briefs every minute (`fill_missing_briefs`). Capacity suggestions are created with an empty `ai_text` and each scan explains them first (`fill_missing_explanations`). The staff pages say when the AI text is not there yet.*
 
 ### P1: scaling and structure
 

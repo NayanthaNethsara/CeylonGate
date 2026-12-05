@@ -152,7 +152,7 @@ The sovereign agent opens a `Case` and moves it through a checked state machine 
 submitted -> working -> input_required <-> working -> awaiting_officer -> completed | rejected
 ```
 
-- **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief; the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
+- **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief (if the model is down the case still goes to the officer, with a timeline note, and the brief is added in the background once the model is back); the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
 - **Group safari permit.** Always goes to the warden, with an AI brief. The warden approves, rejects or counter-offers a start time; a counter-offer goes back to the requester as `input_required`.
 
 Every state change calls the gateway's `/internal/a2a/updates`, which syncs the route, bills on completion, sends a signed webhook to the partner (with retries) or, for citizens, notifies the portal so the assistant and mock email reflect it.
@@ -173,7 +173,7 @@ Wardens and railways supervisors type what changed, in Sinhala, Tamil or English
 
 ### 5.5 Capacity and citizen quota
 
-Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%). Partners cannot book into it until `quota.release_hours` before departure. The portal scans the next 14 days every 30 seconds for runs above 85% load and suggests an extra carriage with an AI explanation; the supervisor approves, and the added seats are split by the same ratio.
+Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%). Partners cannot book into it until `quota.release_hours` before departure. The portal scans the next 14 days every 30 seconds for runs above 85% load and suggests an extra carriage with an AI explanation (the load figures decide; without a model the suggestion is still made and the explanation is added by a later scan); the supervisor approves, and the added seats are split by the same ratio.
 
 ### 5.6 Policy governance
 

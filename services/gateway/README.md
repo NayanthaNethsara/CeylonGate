@@ -10,8 +10,9 @@ The one front door. Every partner and citizen call runs through the policy pipel
 | Consent | `POST /consents/requests`, `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve`, `/deny` |
 | Partner portal | `/partner/me`, `/usage`, `/billing`, `/tasks`, `/services`, `/activity`, `/credentials` (create, rotate, revoke), `/webhook` (read, update, test, deliveries) |
 | Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz` |
-| Internal, portal only (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*`, `/wildlife/*`, `/services/{id}/enable`, `/disable`, `/policies` (versioned snapshot; older versions are refused). Citizens: `/citizen/tools/{tool}`, `/citizen/profile`, `/citizen/alerts`, `/citizen/companions`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. Writes take the officer or citizen from the signed `X-Acting-Identity` header |
-| Internal, sovereign agent only | `/internal/a2a/updates` (task updates) |
+| Internal, portal only (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*` (trains, runs, counter bookings), `/wildlife/refunds` (a citizen only for a permit they own), `/wildlife/refunds/{id}/decision`, `/services/{id}/enable`, `/disable`, `/policies` (versioned snapshot; older versions are refused). Citizens: `/citizen/tools/{tool}`, `/citizen/profile`, `/citizen/alerts`, `/citizen/companions`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. Writes take the officer or citizen from the signed `X-Acting-Identity` header |
+| Internal, portal and sovereign agent | `/internal/wildlife/slots`, `/internal/wildlife/parks/{park}/status` |
+| Internal, sovereign agent only | `/internal/a2a/updates` (task updates), `/internal/immigration/travellers/{passport}`, `/internal/immigration/etas`, `/internal/wildlife/group-requests` and `/{id}/decision` |
 | Local auth only | `POST /local/oauth2/token` (client credentials and token exchange) |
 
 Sandbox agent keys send `X-CG-Environment: sandbox`. Their bookings are simulated and never billed.
@@ -20,7 +21,7 @@ Sandbox agent keys send `X-CG-Environment: sandbox`. Their bookings are simulate
 
 ## Layout
 
-`routers/` (public, `internal/` for government services), `pipeline/` (policy checks), `services/` (A2A routing, webhooks with retries), `repositories/`, `tools.py` (MCP tool executors), `mcp_server.py`, `audit_log.py` (hash chain), `policy.py` and `fees.yaml`.
+`routers/` (public, `internal/` for government services, one module per area), `ministries/` (one adapter per ministry system; the only code that calls them), `pipeline/` (policy checks), `services/` (A2A routing, webhooks with retries, `record_action` for audit and events), `repositories/`, `tools.py` (MCP tool executors), `mcp_server.py`, `audit_log.py` (hash chain), `policy.py` and `fees.yaml`.
 
 A background task retries failed partner webhooks every 15 seconds.
 

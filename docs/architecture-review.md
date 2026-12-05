@@ -70,6 +70,7 @@ There is no `.github/` (or other) pipeline. Add one workflow: `ruff check`, `ruf
 **9. Replace the gateway's generic ministry passthroughs with typed routes.**
 Officer operations travel portal, gateway, sandboxes, and the gateway's `ops.py` (536 lines) mostly forwards and audits. Routing all writes through the gateway is the right call (one audit and event point), but `GET`/`POST /internal/wildlife/{path:path}` forwards any path under a prefix with no schema.
 *Recommendation:* keep the gateway as the only writer to ministry systems, give the wildlife routes typed request models like the railways ones, and move the forwarding and audit pattern into one helper in `services/`.
+*Done: `cg_gateway/ministries/` holds one adapter per ministry and is the only code that calls them. Wildlife has typed routes (a citizen may ask for a refund only on a permit they own; the approver is the signed officer), railway routes have their own router, and `services/actions.record_action` audits and publishes every change. The sovereign agent now reaches ministries only through sovereign-only gateway routes, and the sandboxes accept only the gateway.*
 
 **10. Give A2A routes an explicit owner type.**
 Citizen tasks store the citizen's `user_ref` in `A2ARoute.partner_id`, and the code branches on `partner_id.startswith("usr_")`. Add `owner_type` (`partner` or `citizen`) and `owner_id`.

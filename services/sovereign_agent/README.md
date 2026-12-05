@@ -1,6 +1,6 @@
 # Sovereign agent (`cg_sovereign`, port 8020)
 
-A2A server for sensitive services: `eta_application` and `group_permit_request`. Reached only through the gateway (`/a2a` accepts only the gateway's `X-Internal-Token`; `/internal/*` accepts only the portal's, and officer decisions take the officer from the signed `X-Acting-Identity`). Outcomes are decided by the rules in `rules.yaml` (`policy.py`). The model only writes the officer's case brief (`briefs.py`). Approved ETAs carry a signed outcome (ES256 JWS).
+A2A server for sensitive services: `eta_application` and `group_permit_request`. Reached only through the gateway (`/a2a` accepts only the gateway's `X-Internal-Token`; `/internal/*` accepts only the portal's, and officer decisions take the officer from the signed `X-Acting-Identity`). Outcomes are decided by the rules in `rules.yaml` (`policy.py`). The model only writes the officer's case brief (`briefs.py`). Approved ETAs carry a signed outcome (ES256 JWS). It never calls a ministry system itself: traveller records, ETA issue and group safari requests go through the gateway's sovereign-only routes, where they are audited.
 
 ## Routes
 
@@ -13,7 +13,7 @@ Missing accommodation moves the task to `input-required` with a structured `proo
 
 ## Settings
 
-`DATABASE_URL`, `INTERNAL_TOKEN_{SOVEREIGN,PORTAL,GATEWAY}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, cases still reach the officer with an empty brief and a timeline note; a background job adds the brief every minute once the model is back.
+`DATABASE_URL`, `INTERNAL_TOKEN_{SOVEREIGN,PORTAL,GATEWAY}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `GOV_SIGNING_KEY`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, cases still reach the officer with an empty brief and a timeline note; a background job adds the brief every minute once the model is back.
 
 ## Run alone
 

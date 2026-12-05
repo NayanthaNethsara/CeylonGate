@@ -1,6 +1,6 @@
 # Sandboxes (`cg_sandboxes`, port 8010)
 
-Mock ministry systems for Railways, Wildlife, Immigration and the citizen registry. Internal only: every route and MCP server accepts only the gateway's or the sovereign agent's `X-Internal-Token`.
+Mock ministry systems for Railways, Wildlife, Immigration and the citizen registry. Internal only: every route and MCP server accepts only the gateway's `X-Internal-Token`; other services reach them through the gateway.
 
 ## Routes
 
@@ -23,7 +23,7 @@ Closed blocks return `409 BLOCK_CLOSED`. Cancelled train runs return `409 RUN_CA
 
 ## Settings
 
-`DATABASE_URL`, `INTERNAL_TOKEN_GATEWAY`, `INTERNAL_TOKEN_SOVEREIGN`.
+`DATABASE_URL`, `INTERNAL_TOKEN_GATEWAY`.
 
 ## Run alone
 

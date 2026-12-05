@@ -24,6 +24,7 @@ from tests.system import (
     acting_as,
     as_citizen,
     as_officer,
+    close_block,
 )
 
 SOVEREIGN_HEADERS = {"X-Internal-Token": "test-sovereign-token"}
@@ -165,6 +166,11 @@ async def test_refund_needs_the_permit_owner_and_the_signed_officer_approves(
     )
     assert permit.status_code == 200, permit.text
     body = {"permit_no": permit.json()["permit_no"], "reason": "Block closed"}
+    still_open = await gateway.internal(
+        "POST", "/internal/wildlife/refunds", json=body, actor=citizen
+    )
+    assert still_open.json()["error"]["code"] == "CONFLICT"
+    await close_block(gateway)
     someone_else = await gateway.internal(
         "POST", "/internal/wildlife/refunds", json=body, actor=as_citizen("200012345678")
     )

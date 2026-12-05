@@ -98,6 +98,23 @@ def acting_as(actor: Actor) -> dict[str, str]:
     return {IDENTITY_HEADER: sign_actor(actor)}
 
 
+async def close_block(gateway: Gateway, block: str = "yala-b5", day: str = "2026-12-06") -> None:
+    closed = await gateway.internal(
+        "POST",
+        "/internal/state-changes",
+        json={
+            "service": "wildlife",
+            "action": "close_block",
+            "target": block,
+            "from_date": day,
+            "to_date": day,
+            "reason": "Flooded track",
+        },
+        actor=as_officer("stf_perera"),
+    )
+    assert closed.status_code == 200, closed.text
+
+
 def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -> str:
     return issue_local_token(
         subject,

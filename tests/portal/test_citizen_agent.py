@@ -13,7 +13,7 @@ from cg_portal.citizen_ai.tools import (
 )
 
 from tests.gateway.test_pipeline import HILL, consent_for
-from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer
+from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer, close_block
 
 
 async def _tool_map(nic: str, session_id: str) -> tuple[dict[str, Any], ToolContext]:
@@ -147,6 +147,7 @@ async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway)
             actor=as_citizen(nic),
         )
     ).json()
+    await close_block(gateway)
     refund_prop = await tools["request_closure_refund"](
         permit_no=booked["permit_no"], summary="Request refund after closure"
     )

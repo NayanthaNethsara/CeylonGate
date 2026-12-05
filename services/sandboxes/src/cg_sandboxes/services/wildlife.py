@@ -356,8 +356,13 @@ async def list_refund_records(session: AsyncSession, status: str | None = None) 
 
 async def create_refund_record(session: AsyncSession, body: RefundIn) -> RefundOut:
     repo = WildlifeRepository(session)
-    if await repo.get_permit(body.permit_no) is None:
+    permit = await repo.get_permit(body.permit_no)
+    if permit is None:
         raise CGError("NOT_FOUND", f"Permit {body.permit_no} not found")
+    slot = await repo.get_slot(permit.slot_id)
+    closed = slot is not None and status_on(await repo.get_block(slot.block_id), slot.date)
+    if permit.status != "issued" or closed != "closed":
+        raise CGError("CONFLICT", "Closure refunds are only for issued permits on a closed block")
     refund = Refund(refund_id=reference("RF"), permit_no=body.permit_no, reason=body.reason)
     repo.add_refund(refund)
     await repo.commit()

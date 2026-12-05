@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from tests.system import RUN, SLOT, TODAY, Gateway, as_citizen
+from tests.system import RUN, SLOT, TODAY, Gateway, as_citizen, close_block
 
 WARDEN = "k.perera@wildlife.gov.lk"
 OFFICER = "r.jayasinghe@immigration.gov.lk"
@@ -273,6 +273,7 @@ async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
         actor=as_citizen("903450342V"),
     )
     booking = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()[0]
+    await close_block(gateway)
     declined = await gateway.portal.post(
         f"/citizen/bookings/{booking['id']}/decline-alternative", headers=citizen
     )

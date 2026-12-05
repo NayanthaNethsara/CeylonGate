@@ -15,7 +15,9 @@ The demo partner, Cinnamon Life, outside government. It uses only what the gatew
 
 ## Settings
 
-`GATEWAY_URL`, `PUBLIC_HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_CLIENT_SECRET`, `HOTEL_AGENT_ID`, `HOTEL_AGENT_SECRET`, `AUTH_PROVIDER`, `WSO2_*`, `PARTNER_MODEL`, `GOOGLE_API_KEY`.
+Only `HOTEL_*` variables, read from `.env.hotel` (see `.env.hotel.example` in the repository root): auth mode, gateway and public URLs, the agent's own client credentials, the Cinnamon web app's client ID, Asgardeo base URL, model and API key.
+
+The hotel agent is a stand-in for an outside company, so it shares no code or settings with the government services: it has its own config, errors, token checks and AI client, and talks to the platform only through the gateway's public MCP, A2A and OAuth endpoints.
 
 ## Run alone
 

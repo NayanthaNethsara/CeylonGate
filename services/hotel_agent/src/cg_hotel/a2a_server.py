@@ -1,11 +1,11 @@
 import json
 from typing import Any
 
-from cg_common.config import get_settings
-from cg_common.errors import CGError
 from fastapi import APIRouter, Request
 
 from cg_hotel import rooms
+from cg_hotel.config import get_settings
+from cg_hotel.errors import HotelError
 from cg_hotel.signing import verify_detached_signature
 
 router = APIRouter(tags=["a2a"])
@@ -13,7 +13,7 @@ router = APIRouter(tags=["a2a"])
 
 @router.get("/.well-known/agent-card.json")
 async def agent_card() -> dict[str, Any]:
-    base = get_settings().public_hotel_agent_url.rstrip("/")
+    base = get_settings().public_url.rstrip("/")
     return {
         "name": "Cinnamon Life Concierge (demo)",
         "description": (
@@ -43,12 +43,12 @@ async def handle_a2a(request: Request) -> dict[str, Any]:
     try:
         rpc = json.loads(body.decode())
     except ValueError as exc:
-        raise CGError("VALIDATION_ERROR", "A2A body must be JSON") from exc
+        raise HotelError("VALIDATION_ERROR", "A2A body must be JSON") from exc
 
     rpc_id = rpc.get("id")
     method = rpc.get("method")
     if method not in ("SendMessage", "message/send"):
-        raise CGError("VALIDATION_ERROR", f"Unsupported method {method}")
+        raise HotelError("VALIDATION_ERROR", f"Unsupported method {method}")
 
     message = rpc.get("params", {}).get("message", {})
     booking_ref = None

@@ -3,10 +3,11 @@ import uuid
 from typing import Any
 
 import httpx
-from cg_common.config import get_settings
-from cg_common.errors import CGError
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+
+from cg_hotel.config import get_settings
+from cg_hotel.errors import HotelError
 
 _transport: httpx.AsyncBaseTransport | None = None
 _mcp_client_factory: Any = None
@@ -37,10 +38,10 @@ def _raise_from_response(response: httpx.Response) -> None:
         message = response.text
         code = None
     if code == "CONSENT_REQUIRED":
-        raise CGError("CONSENT_REQUIRED", message)
+        raise HotelError("CONSENT_REQUIRED", message)
     if code == "PARTNER_REVOKED":
-        raise CGError("PARTNER_REVOKED", message)
-    raise CGError("UPSTREAM_ERROR", f"Gateway error ({response.status_code}): {message}")
+        raise HotelError("PARTNER_REVOKED", message)
+    raise HotelError("UPSTREAM_ERROR", f"Gateway error ({response.status_code}): {message}")
 
 
 AGENT_SCOPES = (
@@ -56,18 +57,18 @@ OBO_SCOPES = (
 async def _wso2_agent_token(settings: Any) -> str:
     base_url = settings.wso2_base_url.rstrip("/")
     if not base_url:
-        raise CGError("UPSTREAM_ERROR", "WSO2_BASE_URL is required when AUTH_PROVIDER=wso2")
-    client_auth = (settings.hotel_client_id, settings.hotel_client_secret)
+        raise HotelError("UPSTREAM_ERROR", "WSO2_BASE_URL is required when AUTH_PROVIDER=wso2")
+    client_auth = (settings.client_id, settings.client_secret)
     async with httpx.AsyncClient(timeout=30.0) as client:
-        if settings.hotel_agent_id and settings.hotel_agent_secret:
+        if settings.agent_id and settings.agent_secret:
             init = await client.post(
                 f"{base_url}/oauth2/authorize",
                 auth=client_auth,
                 headers={"Accept": "application/json"},
                 data={
                     "response_type": "code",
-                    "client_id": settings.hotel_client_id,
-                    "redirect_uri": settings.hotel_agent_redirect_uri,
+                    "client_id": settings.client_id,
+                    "redirect_uri": settings.agent_redirect_uri,
                     "scope": AGENT_SCOPES,
                     "response_mode": "direct",
                 },
@@ -76,7 +77,7 @@ async def _wso2_agent_token(settings: Any) -> str:
             init_data = init.json()
             authenticators = init_data.get("nextStep", {}).get("authenticators", [])
             if not authenticators:
-                raise CGError(
+                raise HotelError(
                     "UPSTREAM_ERROR", "Identity server did not return agent authenticator"
                 )
             authn = await client.post(
@@ -87,8 +88,8 @@ async def _wso2_agent_token(settings: Any) -> str:
                     "selectedAuthenticator": {
                         "authenticatorId": authenticators[0]["authenticatorId"],
                         "params": {
-                            "username": settings.hotel_agent_id,
-                            "password": settings.hotel_agent_secret,
+                            "username": settings.agent_id,
+                            "password": settings.agent_secret,
                         },
                     },
                 },
@@ -96,14 +97,14 @@ async def _wso2_agent_token(settings: Any) -> str:
             _raise_from_response(authn)
             code = authn.json().get("authData", {}).get("code")
             if not code:
-                raise CGError("UPSTREAM_ERROR", "Identity server did not return agent auth code")
+                raise HotelError("UPSTREAM_ERROR", "Identity server did not return agent auth code")
             token_resp = await client.post(
                 f"{base_url}/oauth2/token",
                 auth=client_auth,
                 data={
                     "grant_type": "authorization_code",
                     "code": code,
-                    "redirect_uri": settings.hotel_agent_redirect_uri,
+                    "redirect_uri": settings.agent_redirect_uri,
                 },
             )
             _raise_from_response(token_resp)
@@ -127,8 +128,8 @@ async def agent_token() -> str:
             "/local/oauth2/token",
             data={
                 "grant_type": "client_credentials",
-                "client_id": settings.hotel_client_id,
-                "client_secret": settings.hotel_client_secret,
+                "client_id": settings.client_id,
+                "client_secret": settings.client_secret,
             },
         )
         _raise_from_response(response)
@@ -143,7 +144,7 @@ async def obo_token(guest_token: str) -> str:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{base_url}/oauth2/token",
-                auth=(settings.hotel_client_id, settings.hotel_client_secret),
+                auth=(settings.client_id, settings.client_secret),
                 data={
                     "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
                     "subject_token": guest_token,
@@ -188,9 +189,9 @@ async def call_mcp(
             error = payload.get("error", payload)
             code = error.get("code", "MCP_ERROR")
             msg = error.get("message", text)
-            raise CGError("UPSTREAM_ERROR", f"{code}: {msg}")
+            raise HotelError("UPSTREAM_ERROR", f"{code}: {msg}")
         except json.JSONDecodeError as exc:
-            raise CGError("UPSTREAM_ERROR", text) from exc
+            raise HotelError("UPSTREAM_ERROR", text) from exc
     return dict(result.structured_content or json.loads(result.content[0].text))
 
 
@@ -251,7 +252,7 @@ async def a2a_send(
         _raise_from_response(response)
         payload = dict(response.json())
     if "error" in payload:
-        raise CGError("UPSTREAM_ERROR", str(payload["error"].get("message", "A2A error")))
+        raise HotelError("UPSTREAM_ERROR", str(payload["error"].get("message", "A2A error")))
     return payload
 
 
@@ -270,5 +271,5 @@ async def a2a_get_task(task_id: str, token: str) -> dict[str, Any]:
         _raise_from_response(response)
         payload = dict(response.json())
     if "error" in payload:
-        raise CGError("UPSTREAM_ERROR", str(payload["error"].get("message", "A2A error")))
+        raise HotelError("UPSTREAM_ERROR", str(payload["error"].get("message", "A2A error")))
     return payload

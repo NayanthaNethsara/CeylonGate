@@ -1,15 +1,15 @@
 import logging
+import secrets
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from cg_common.errors import CGError
-from cg_common.ids import new_id
-from cg_common.structured import generate_structured
 from pydantic import BaseModel
 
 from cg_hotel import gateway_client, rooms
+from cg_hotel.ai import generate_structured
+from cg_hotel.errors import HotelError
 from cg_hotel.signing import verify_outcome_jws
 from cg_hotel.trip import TripRequest, understand
 
@@ -110,7 +110,7 @@ def reset_sessions() -> None:
 def get_or_create_session(session_id: str | None, user_id: str) -> TripSession:
     if session_id and session_id in _sessions:
         return _sessions[session_id]
-    sid = session_id or new_id("ses")
+    sid = session_id or f"ses_{secrets.token_hex(8)}"
     session = TripSession(session_id=sid, user_id=user_id)
     _sessions[sid] = session
     return session
@@ -119,7 +119,7 @@ def get_or_create_session(session_id: str | None, user_id: str) -> TripSession:
 def get_session(session_id: str) -> TripSession:
     session = _sessions.get(session_id)
     if session is None:
-        raise CGError("NOT_FOUND", "Trip session not found")
+        raise HotelError("NOT_FOUND", "Trip session not found")
     return session
 
 
@@ -162,7 +162,6 @@ class Reply(BaseModel):
 
 async def _write_reply(facts: str) -> str:
     written = await generate_structured(
-        "PARTNER",
         PROMPT,
         "Write the reply to the guest from these facts. Keep every date, block, train number "
         f"and reference exactly as given.\n\n{facts}",
@@ -294,7 +293,9 @@ async def plan_trip(
         _trace(session, "wildlife.search_slots", "mcp_tool", f"Yala slots on {safari_day}")
         chosen_slot, slot_note = choose_slot(slots.get("slots", []), closed, request)
         if chosen_slot is None:
-            raise CGError("NO_PARTNER_AVAILABILITY", f"No open Yala safari jeeps on {safari_day}")
+            raise HotelError(
+                "NO_PARTNER_AVAILABILITY", f"No open Yala safari jeeps on {safari_day}"
+            )
 
     chosen_run: dict[str, Any] | None = None
     run_note: str | None = None
@@ -314,7 +315,7 @@ async def plan_trip(
         _trace(session, "railways.search_trains", "mcp_tool", f"Kandy to Ella on {train_day}")
         chosen_run, run_note = choose_run(trains.get("runs", []), request)
         if chosen_run is None:
-            raise CGError(
+            raise HotelError(
                 "NO_PARTNER_AVAILABILITY",
                 f"No {request.travel_class} class seats from Kandy to Ella on {train_day}",
             )
@@ -483,13 +484,13 @@ async def _parse_travellers(task: dict[str, Any]) -> list[TravellerStatus]:
 
 async def execute_approved_trip(session: TripSession, guest_token: str) -> TripStateOut:
     if not session.consent_request_id:
-        raise CGError("VALIDATION_ERROR", "Ask the concierge to plan a trip first")
+        raise HotelError("VALIDATION_ERROR", "Ask the concierge to plan a trip first")
     obo = await gateway_client.obo_token(guest_token)
     consent_view = await gateway_client.read_consent_request(session.consent_request_id, obo)
     session.consent_status = str(consent_view["status"])
     session.consent_id = consent_view.get("consent_id")
     if session.consent_status != "approved" or not session.consent_id:
-        raise CGError(
+        raise HotelError(
             "CONSENT_REQUIRED",
             f"Consent is currently {session.consent_status}. Approve it on CeylonGate first.",
         )
@@ -630,7 +631,7 @@ async def refresh_session_status(session: TripSession, guest_token: str) -> Trip
             )
             session.consent_status = str(view["status"])
             session.consent_id = view.get("consent_id")
-        except CGError as error:
+        except HotelError as error:
             logger.warning("consent status refresh failed: %s", error.code)
     if session.tasks:
         obo = await gateway_client.obo_token(guest_token)

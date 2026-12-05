@@ -120,13 +120,13 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_portal.seed import reset_and_seed as seed_portal
     from cg_sandboxes import common as sandbox_common
     from cg_sandboxes import db as sandbox_db
-    from cg_sandboxes import railways_ops as sandbox_railways_ops
     from cg_sandboxes.main import app as sandbox_app
     from cg_sandboxes.models import SCHEMA as SANDBOX_SCHEMA
     from cg_sandboxes.models import Base as SandboxBase
     from cg_sandboxes.routers import admin as sandbox_admin
     from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed as seed_sandbox
+    from cg_sandboxes.services import railways as sandbox_railways
     from cg_sovereign import a2a_app as sovereign_a2a
     from cg_sovereign import briefs as sovereign_briefs
     from cg_sovereign import clients as sovereign_clients
@@ -136,7 +136,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_sovereign.models import Base as SovereignBase
 
     fixed_now = datetime.combine(TODAY, time(9, 0), tzinfo=sandbox_common.COLOMBO)
-    for mod in (sandbox_common, sandbox_railways_ops, sandbox_admin, sandbox_wildlife):
+    for mod in (sandbox_common, sandbox_railways, sandbox_admin, sandbox_wildlife):
         monkeypatch.setattr(mod, "now_colombo", lambda: fixed_now)
     for mod in (
         portal_demand,

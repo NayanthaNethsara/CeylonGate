@@ -4,8 +4,9 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
-from cg_common.structured import generate_structured
 from pydantic import BaseModel, Field
+
+from cg_hotel.ai import generate_structured
 
 PROMPT = (Path(__file__).parent / "prompts" / "trip_request.md").read_text()
 
@@ -136,5 +137,5 @@ async def understand(message: str, previous: TripRequest, today: date) -> TripRe
         f"Current trip request: {previous}.\n"
         f"Guest message: {message}"
     )
-    update = await generate_structured("PARTNER", PROMPT, prompt, TripRequestUpdate)
+    update = await generate_structured(PROMPT, prompt, TripRequestUpdate)
     return previous.merged(update or parse_rules(message, today))

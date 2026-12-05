@@ -1,9 +1,9 @@
 import json
 from typing import Any
 
-from cg_common.errors import CGError
 from fastapi import APIRouter, Request
 
+from cg_hotel.errors import HotelError
 from cg_hotel.planner import update_task_from_webhook
 from cg_hotel.signing import verify_detached_signature
 
@@ -17,7 +17,7 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
     try:
         event = json.loads(body.decode())
     except ValueError as exc:
-        raise CGError("VALIDATION_ERROR", "Webhook body must be JSON") from exc
+        raise HotelError("VALIDATION_ERROR", "Webhook body must be JSON") from exc
     data = event.get("data", {})
     task_id = data.get("task_id")
     updated = False

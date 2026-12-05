@@ -1,8 +1,7 @@
+import secrets
 from dataclasses import dataclass
 from threading import Lock
 from typing import Literal
-
-from cg_common.ids import new_id
 
 PROPERTY_NAME = "Cinnamon Life Colombo"
 
@@ -28,7 +27,7 @@ def reset_rooms() -> None:
 
 
 def hold_rooms(guest_name: str, check_in: str, check_out: str, guest_count: int) -> RoomBooking:
-    ref = f"CL-{new_id('rm')[-5:].upper()}"
+    ref = f"CL-{secrets.token_hex(3)[:5].upper()}"
     booking = RoomBooking(
         booking_ref=ref,
         property_name=PROPERTY_NAME,

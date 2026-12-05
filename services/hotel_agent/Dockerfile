@@ -19,8 +19,7 @@ COPY services/sovereign_agent/pyproject.toml services/sovereign_agent/pyproject.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --package cg-hotel --no-dev --no-install-workspace
 
-COPY packages ./packages
-COPY services ./services
+COPY services/hotel_agent ./services/hotel_agent
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --package cg-hotel --no-dev

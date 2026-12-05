@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from cg_gateway.db import Session
 from cg_gateway.ministries import wildlife
 from cg_gateway.repositories import AuditRepository
+from cg_gateway.services import operations
 from cg_gateway.services.actions import record_action
 
 router = APIRouter(prefix="/wildlife")
@@ -67,12 +68,4 @@ async def request_refund(
 async def decide_refund(
     refund_id: str, body: RefundDecisionIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    refund = await wildlife.decide_refund(refund_id, body.status, decided_by=officer.id)
-    await record_action(
-        session,
-        officer,
-        f"wildlife.refund.{body.status}",
-        refund_id,
-        details={"permit_no": refund["permit_no"]},
-    )
-    return refund
+    return await operations.decide_refund(session, officer, refund_id, body.status)

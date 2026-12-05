@@ -1,0 +1,130 @@
+"""Officer changes to ministry systems, shared by the internal routes and the officer MCP tools.
+
+Each change calls the ministry adapter, then audits it and announces it on the event stream.
+"""
+
+from datetime import date
+from typing import Any, Literal
+
+from cg_common.errors import CGError
+from cg_common.internal import Actor
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cg_gateway.ministries import railways, wildlife
+from cg_gateway.services.actions import record_action
+
+StateAction = Literal["close_block", "open_block", "cancel_run", "restore_run", "delay_run"]
+ACTIONS_BY_SERVICE = {
+    "wildlife": {"close_block", "open_block"},
+    "railways": {"cancel_run", "restore_run", "delay_run"},
+}
+TRAIN_STATUS = {"cancel_run": "cancelled", "delay_run": "delayed", "restore_run": "running"}
+
+
+class StateChangeIn(BaseModel):
+    service: Literal["wildlife", "railways"]
+    action: StateAction
+    target: str
+    from_date: date | None = None
+    to_date: date | None = None
+    delay_minutes: int = 0
+    reason: str | None = None
+
+
+async def affected(service: str, target: str, date_from: date, date_to: date) -> Any:
+    """The bookings or permits a closure or cancellation would touch."""
+    if service == "railways":
+        return await railways.affected_bookings(target, date_from, date_to)
+    return await wildlife.affected_permits(target, date_from, date_to)
+
+
+async def _apply(change: StateChangeIn) -> Any:
+    if change.service == "wildlife":
+        closing = change.action == "close_block"
+        return await wildlife.set_block_status(
+            change.target,
+            "closed" if closing else "open",
+            closed_from=change.from_date if closing else None,
+            closed_to=change.to_date if closing else None,
+            reason=change.reason if closing else None,
+        )
+    if change.from_date is None:
+        raise CGError("VALIDATION_ERROR", "A train change needs a start date")
+    return await railways.set_train_status(
+        change.target,
+        TRAIN_STATUS[change.action],
+        change.from_date,
+        change.to_date or change.from_date,
+        delay_minutes=change.delay_minutes if change.action == "delay_run" else 0,
+        reason=change.reason,
+    )
+
+
+async def change_state(
+    session: AsyncSession, officer: Actor, change: StateChangeIn
+) -> dict[str, Any]:
+    """Close or open a park block, or cancel, delay or restore a train."""
+    if change.action not in ACTIONS_BY_SERVICE[change.service]:
+        raise CGError("VALIDATION_ERROR", f"{change.action} is not a {change.service} change")
+    result = await _apply(change)
+    effect = None
+    if change.action in ("close_block", "cancel_run") and change.from_date:
+        effect = await affected(
+            change.service, change.target, change.from_date, change.to_date or change.from_date
+        )
+    await record_action(
+        session,
+        officer,
+        f"state.{change.action}",
+        change.target,
+        details={
+            "from": change.from_date.isoformat() if change.from_date else None,
+            "to": change.to_date.isoformat() if change.to_date else None,
+            "reason": change.reason,
+        },
+        event="state.changed",
+        event_data={
+            "service": change.service,
+            "action": change.action,
+            "target": change.target,
+            "from": str(change.from_date),
+            "to": str(change.to_date),
+            "reason": change.reason,
+        },
+    )
+    key = "train" if change.service == "railways" else "block"
+    return {key: result, "affected": effect}
+
+
+async def add_carriage(
+    session: AsyncSession, officer: Actor, run_id: str, seats: int
+) -> dict[str, Any]:
+    run = await railways.add_carriage(run_id, seats)
+    await record_action(
+        session,
+        officer,
+        "state.add_carriage",
+        run_id,
+        details={"seats": seats},
+        event="state.changed",
+        event_data={"service": "railways", "action": "add_carriage", "target": run_id},
+    )
+    return run
+
+
+async def decide_refund(
+    session: AsyncSession,
+    officer: Actor,
+    refund_id: str,
+    status: Literal["approved", "rejected"],
+) -> dict[str, Any]:
+    refund = await wildlife.decide_refund(refund_id, status, decided_by=officer.id)
+    await record_action(
+        session,
+        officer,
+        f"wildlife.refund.{status}",
+        refund_id,
+        details={"permit_no": refund["permit_no"]},
+    )
+    return refund

@@ -24,6 +24,7 @@ ErrorCode = Literal[
     "CONFLICT",
     "VALIDATION_ERROR",
     "UPSTREAM_ERROR",
+    "SERVICE_UNAVAILABLE",
     "SELF_APPROVAL",
 ]
 
@@ -51,6 +52,7 @@ STATUS_BY_CODE: dict[str, int] = {
     "CONFLICT": 409,
     "VALIDATION_ERROR": 422,
     "UPSTREAM_ERROR": 502,
+    "SERVICE_UNAVAILABLE": 503,
     "SELF_APPROVAL": 403,
 }
 

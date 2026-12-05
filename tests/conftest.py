@@ -3,11 +3,13 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-os.environ.setdefault("AUTH_PROVIDER", "local")
+from tests.pg_test_db import TEST_CACHE_URL, TEST_DATABASE_URL
+
 os.environ["AUTH_PROVIDER"] = "local"
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["CACHE_URL"] = TEST_CACHE_URL
 os.environ["INTERNAL_SERVICE_TOKEN"] = "test-internal-token"
 os.environ["PII_HASH_KEY"] = "test-pii-key"
-os.environ["CACHE_URL"] = ""
 os.environ["GOOGLE_API_KEY"] = ""
 os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ""
 os.environ["HOTEL_CLIENT_ID"] = "cl_cinnamon_concierge_01"
@@ -28,8 +30,8 @@ from tests.system import INTERNAL_HEADERS, Gateway, build_system  # noqa: E402
 
 
 @pytest.fixture
-async def gateway(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
-    async for system in build_system(tmp_path, monkeypatch):
+async def gateway(monkeypatch) -> AsyncIterator[Gateway]:
+    async for system in build_system(monkeypatch):
         yield system
 
 

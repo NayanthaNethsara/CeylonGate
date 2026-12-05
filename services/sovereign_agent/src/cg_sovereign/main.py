@@ -16,6 +16,7 @@ from cg_sovereign.routers import internal
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
+    await database.verify_connection()
     await database.create_all(Base)
     await task_store().initialize()
     yield

@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
+from cg_common.cache import get_cache
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
@@ -27,6 +28,9 @@ mcp_app = mcp.http_app(path="/")
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
+    cache = get_cache()
+    await database.verify_connection()
+    await cache.ping()
     await database.create_all(Base)
     await ensure_webhook_delivery_columns(database)
     async with database.session() as session:
@@ -41,6 +45,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         retry_task.cancel()
         with suppress(asyncio.CancelledError):
             await retry_task
+        await cache.aclose()
         await database.dispose()
 
 

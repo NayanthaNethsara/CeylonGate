@@ -79,38 +79,27 @@ async def test_webhook_retry_queue_and_manual_retry(gateway: Gateway) -> None:
         use_webhook_transport(None)
 
 
-async def test_ensure_webhook_delivery_columns_migrates_legacy_sqlite_table(tmp_path) -> None:
-    from cg_common.db import Database
-    from cg_gateway.db import ensure_webhook_delivery_columns
+async def test_ensure_webhook_delivery_columns_migrates_legacy_pg_table(gateway: Gateway) -> None:
+    from cg_gateway.db import ensure_webhook_delivery_columns, get_database
+    from cg_gateway.models import SCHEMA
     from sqlalchemy import text
 
-    db = Database(f"sqlite+aiosqlite:///{tmp_path}/legacy.db", ["gw"])
-    try:
-        async with db.engine.begin() as connection:
+    db = get_database()
+    async with db.engine.begin() as connection:
+        await connection.execute(
+            text(f"ALTER TABLE {SCHEMA}.webhook_deliveries DROP COLUMN IF EXISTS last_error")
+        )
+    await ensure_webhook_delivery_columns(db)
+    await ensure_webhook_delivery_columns(db)
+    async with db.engine.begin() as connection:
+        rows = (
             await connection.execute(
                 text(
-                    """
-                    CREATE TABLE webhook_deliveries (
-                        id VARCHAR(40) PRIMARY KEY,
-                        partner_id VARCHAR(40),
-                        event_type VARCHAR(40),
-                        status_code INTEGER,
-                        attempt INTEGER,
-                        delivered_at DATETIME,
-                        trace_id VARCHAR(32)
-                    )
-                    """
-                )
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = :schema AND table_name = 'webhook_deliveries'"
+                ),
+                {"schema": SCHEMA},
             )
-        await ensure_webhook_delivery_columns(db)
-        await ensure_webhook_delivery_columns(db)
-        async with db.engine.begin() as connection:
-            cols = {
-                row[1]
-                for row in (
-                    await connection.execute(text("PRAGMA table_info(webhook_deliveries)"))
-                ).all()
-            }
-        assert {"payload", "status", "max_attempts", "next_retry_at", "last_error"} <= cols
-    finally:
-        await db.dispose()
+        ).all()
+    cols = {row[0] for row in rows}
+    assert {"payload", "status", "max_attempts", "next_retry_at", "last_error"} <= cols

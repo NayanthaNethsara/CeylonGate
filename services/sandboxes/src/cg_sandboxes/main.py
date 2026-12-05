@@ -19,6 +19,7 @@ wildlife_mcp_app = wildlife_mcp.http_app(path="/")
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
+    await database.verify_connection()
     await database.create_all(Base)
     async with database.session() as session:
         if not await is_seeded(session):

@@ -46,9 +46,6 @@ http-server = [
 postgresql = [
     { name = "sqlalchemy", extra = ["asyncio", "postgresql-asyncpg"] },
 ]
-sqlite = [
-    { name = "sqlalchemy", extra = ["aiosqlite", "asyncio"] },
-]
 
 [[package]]
 name = "aiofile"
@@ -620,7 +617,6 @@ name = "cg-gateway"
 version = "0.1.0"
 source = { editable = "services/gateway" }
 dependencies = [
-    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "cg-common" },
     { name = "fastapi" },
@@ -633,7 +629,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.21.0" },
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "cg-common", editable = "packages/cg_common" },
     { name = "fastapi", specifier = ">=0.115.0" },
@@ -672,7 +667,6 @@ name = "cg-portal"
 version = "0.1.0"
 source = { editable = "services/gov_portal_api" }
 dependencies = [
-    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "cg-common" },
     { name = "fastapi" },
@@ -686,7 +680,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.21.0" },
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "cg-common", editable = "packages/cg_common" },
     { name = "fastapi", specifier = ">=0.115.0" },
@@ -703,7 +696,6 @@ name = "cg-sandboxes"
 version = "0.1.0"
 source = { editable = "services/sandboxes" }
 dependencies = [
-    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "cg-common" },
     { name = "fastapi" },
@@ -713,7 +705,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.21.0" },
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "cg-common", editable = "packages/cg_common" },
     { name = "fastapi", specifier = ">=0.115.0" },
@@ -726,8 +717,7 @@ name = "cg-sovereign"
 version = "0.1.0"
 source = { editable = "services/sovereign_agent" }
 dependencies = [
-    { name = "a2a-sdk", extra = ["http-server", "postgresql", "sqlite"] },
-    { name = "aiosqlite" },
+    { name = "a2a-sdk", extra = ["http-server", "postgresql"] },
     { name = "asyncpg" },
     { name = "cg-common" },
     { name = "fastapi" },
@@ -737,8 +727,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "a2a-sdk", extras = ["http-server", "sqlite", "postgresql"], specifier = ">=1.3.0" },
-    { name = "aiosqlite", specifier = ">=0.21.0" },
+    { name = "a2a-sdk", extras = ["http-server", "postgresql"], specifier = ">=1.3.0" },
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "cg-common", editable = "packages/cg_common" },
     { name = "fastapi", specifier = ">=0.115.0" },
@@ -3468,10 +3457,6 @@ wheels = [
 ]
 
 [package.optional-dependencies]
-aiosqlite = [
-    { name = "aiosqlite" },
-    { name = "greenlet" },
-]
 asyncio = [
     { name = "greenlet" },
 ]

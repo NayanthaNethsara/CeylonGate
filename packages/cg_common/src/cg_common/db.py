@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import Depends
-from sqlalchemy import event, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -13,36 +13,29 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 
-def _sqlite_pragmas(connection: Any, _record: Any) -> None:
-    cursor = connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA busy_timeout=30000")
-    cursor.close()
-
-
 class Database:
+    """Async PostgreSQL engine and session factory scoped to service schemas."""
+
     def __init__(self, url: str, schemas: Sequence[str]) -> None:
+        if not url.startswith("postgresql+asyncpg://"):
+            raise ValueError(
+                "DATABASE_URL must use postgresql+asyncpg:// (SQLite is not supported)"
+            )
         self.url = url
         self.schemas = tuple(schemas)
-        self.is_sqlite = url.startswith("sqlite")
-        execution_options = (
-            {"schema_translate_map": dict.fromkeys(self.schemas)} if self.is_sqlite else {}
-        )
-        self.engine: AsyncEngine = create_async_engine(
-            url,
-            pool_pre_ping=not self.is_sqlite,
-            execution_options=execution_options,
-            connect_args={"timeout": 30} if self.is_sqlite else {},
-        )
-        if self.is_sqlite:
-            event.listen(self.engine.sync_engine, "connect", _sqlite_pragmas)
+        self.engine: AsyncEngine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
+    async def verify_connection(self) -> None:
+        """Fail fast on startup if PostgreSQL is unreachable."""
+        async with self.engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
     async def create_all(self, base: type[DeclarativeBase]) -> None:
+        """Create service schemas and tables if they do not exist."""
         async with self.engine.begin() as connection:
-            if not self.is_sqlite:
-                for schema in self.schemas:
-                    await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+            for schema in self.schemas:
+                await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
             await connection.run_sync(base.metadata.create_all)
 
     @asynccontextmanager
@@ -54,13 +47,11 @@ class Database:
         await self.engine.dispose()
 
 
-def service_database(schema: str) -> "Database":
+def service_database(schema: str) -> Database:
+    """Create the Database instance for a microservice schema."""
     from cg_common.config import get_settings
 
-    url = get_settings().database_url
-    if url.startswith("sqlite") and url.endswith(".db"):
-        url = f"{url[: -len('.db')]}.{schema}.db"
-    return Database(url, [schema])
+    return Database(get_settings().database_url, [schema])
 
 
 def session_type(database: Callable[[], Database]) -> Any:

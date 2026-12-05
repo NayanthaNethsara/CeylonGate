@@ -5,12 +5,11 @@ from cg_common.errors import CGError
 from cg_common.events import publish_event
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
-from cg_gateway.models import Booking, ServiceEntry
 from cg_gateway.policy import DEFAULTS, QUOTA_KEYS, policy_value, push_quota, set_policy_value
+from cg_gateway.repositories import AuditRepository, PartnerRepository
 from cg_gateway.sandbox import sandbox_call
 
 router = APIRouter()
@@ -409,11 +408,7 @@ async def checkin_railway_booking(pnr: str, body: DecisionBy, session: Session) 
 @router.post("/railways/bookings/{pnr}/cancel")
 async def cancel_railway_booking(pnr: str, body: DecisionBy, session: Session) -> dict[str, Any]:
     result = await sandbox_call("DELETE", f"/railways/bookings/{pnr}")
-    mirrored = list(
-        await session.scalars(
-            select(Booking).where(Booking.service == "railways", Booking.sandbox_ref == pnr)
-        )
-    )
+    mirrored = await AuditRepository(session).list_bookings_by_ref("railways", pnr)
     for row in mirrored:
         row.status = "cancelled"
     await append_audit(
@@ -482,7 +477,7 @@ class ServiceOut(BaseModel):
 
 @router.get("/services", response_model=list[ServiceOut])
 async def list_services(session: Session) -> list[ServiceOut]:
-    rows = await session.scalars(select(ServiceEntry).order_by(ServiceEntry.service_id))
+    rows = await PartnerRepository(session).list_services_ordered()
     return [ServiceOut.model_validate(row, from_attributes=True) for row in rows]
 
 
@@ -495,14 +490,15 @@ class ServiceSwitchIn(BaseModel):
 async def switch_service(
     service_id: str, state: Literal["enable", "disable"], body: ServiceSwitchIn, session: Session
 ) -> ServiceOut:
-    service = await session.get(ServiceEntry, service_id)
+    repo = PartnerRepository(session)
+    service = await repo.get_service(service_id)
     if service is None:
         raise CGError("NOT_FOUND", "Service not found")
     service.enabled = state == "enable"
     service.disabled_reason = None if service.enabled else body.reason
     service.updated_by = body.by
     service.updated_at = datetime.now(UTC)
-    await session.commit()
+    await repo.commit()
     await append_audit(
         session,
         actor_type="officer",

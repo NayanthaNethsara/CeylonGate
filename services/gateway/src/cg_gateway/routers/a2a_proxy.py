@@ -6,14 +6,14 @@ from cg_common.ids import user_ref
 from cg_common.web import InternalOnly
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session, get_database
-from cg_gateway.models import A2ARoute, Partner
+from cg_gateway.models import A2ARoute
 from cg_gateway.pipeline import ACTIONS, CallContext, run_pipeline
 from cg_gateway.pipeline.checks import live_key, require_resource_audience, resolve_partner_id
+from cg_gateway.repositories import A2ARouteRepository, PartnerRepository
 from cg_gateway.services.a2a_routing import (
     CITIZEN_SKILLS,
     SKILL_ACTIONS,
@@ -40,10 +40,10 @@ async def _owned_route(session: AsyncSession, task_id: str, principal: Principal
     if not principal.partner_id:
         raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
     await live_key(session, principal)
-    route = await session.get(A2ARoute, task_id)
+    route = await A2ARouteRepository(session).get_route(task_id)
     if route is None or route.partner_id != principal.partner_id:
         raise CGError("NOT_FOUND", "Task not found")
-    partner = await session.get(Partner, route.partner_id)
+    partner = await PartnerRepository(session).get_partner(route.partner_id)
     if partner is None or partner.status != "active":
         raise CGError("PARTNER_REVOKED", "This partner's access has been switched off")
     return route
@@ -101,6 +101,7 @@ async def _new_task(
         task = extract_task(rpc)
         if task is None:
             return {"ref": None, "rpc": rpc}
+        inner_repo = A2ARouteRepository(inner)
         route = A2ARoute(
             task_id=task["id"],
             partner_id=partner.id,
@@ -109,8 +110,8 @@ async def _new_task(
             status="submitted",
             push_url=partner.webhook_url,
         )
-        inner.add(route)
-        await inner.commit()
+        inner_repo.add_route(route)
+        await inner_repo.commit()
         await sync_route(
             inner, route, STATE_NAMES.get(task["status"]["state"], "working"), status_text(task)
         )
@@ -207,7 +208,7 @@ class TaskUpdateIn(BaseModel):
 
 @router.post("/internal/a2a/updates", dependencies=[InternalOnly])
 async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
-    route = await session.get(A2ARoute, body.task_id)
+    route = await A2ARouteRepository(session).get_route(body.task_id)
     if route is None or route.partner_id != body.partner_id:
         raise CGError("NOT_FOUND", "Task route not found")
     await sync_route(session, route, body.state, body.status_message)
@@ -224,7 +225,7 @@ async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
             }
         )
     else:
-        partner = await session.get(Partner, route.partner_id)
+        partner = await PartnerRepository(session).get_partner(route.partner_id)
         if partner is not None and partner.webhook_url:
             delivery = await deliver_signed(
                 session,
@@ -283,6 +284,7 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
             forwarded_rpc = await forward_sovereign(forwarded)
             task = extract_task(forwarded_rpc)
             if task is not None:
+                route_repo = A2ARouteRepository(session)
                 route = A2ARoute(
                     task_id=task["id"],
                     partner_id=owner_id,
@@ -291,8 +293,8 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
                     status="submitted",
                     push_url=None,
                 )
-                session.add(route)
-                await session.commit()
+                route_repo.add_route(route)
+                await route_repo.commit()
                 await sync_route(
                     session,
                     route,
@@ -310,7 +312,7 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
                 details={"skill": skill},
             )
             return forwarded_rpc
-        route = await session.get(A2ARoute, str(task_id))
+        route = await A2ARouteRepository(session).get_route(str(task_id))
         if route is None or route.partner_id != owner_id:
             raise CGError("NOT_FOUND", "Task not found")
         clean_message = {key: value for key, value in message.items() if key != "metadata"}
@@ -339,7 +341,7 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
         return forwarded_rpc
     if method == "GetTask":
         task_id = str((rpc.get("params") or {}).get("id", ""))
-        route = await session.get(A2ARoute, task_id)
+        route = await A2ARouteRepository(session).get_route(task_id)
         if route is None or route.partner_id != owner_id:
             raise CGError("NOT_FOUND", "Task not found")
         forwarded_rpc = await forward_sovereign(rpc)
@@ -368,9 +370,7 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
 @router.get("/internal/citizen/a2a/tasks", dependencies=[InternalOnly])
 async def citizen_a2a_tasks(nic: str, session: Session) -> list[dict[str, Any]]:
     owner_id = user_ref(nic.strip().upper())
-    rows = await session.scalars(
-        select(A2ARoute).where(A2ARoute.partner_id == owner_id).order_by(A2ARoute.created_at.desc())
-    )
+    rows = await A2ARouteRepository(session).list_by_owner(owner_id)
     return [
         {
             "task_id": row.task_id,

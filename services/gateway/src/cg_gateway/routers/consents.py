@@ -9,7 +9,6 @@ from cg_common.sealing import seal, unseal
 from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.crypto import traveller_token
@@ -18,6 +17,7 @@ from cg_gateway.models import Consent, ConsentRequest, Partner
 from cg_gateway.pipeline import ACTIONS
 from cg_gateway.pipeline.checks import live_key, resolve_partner_id
 from cg_gateway.policy import policy_value
+from cg_gateway.repositories import ConsentRepository, PartnerRepository
 
 router = APIRouter(prefix="/consents", tags=["consents"])
 
@@ -90,7 +90,11 @@ async def _partner_for(session: Session, principal: Any) -> Partner:
     if principal.kind == "user" or not await resolve_partner_id(session, principal):
         raise CGError("FORBIDDEN", "Only partner agents can request consent")
     await live_key(session, principal)
-    partner = await session.get(Partner, principal.partner_id)
+    partner = (
+        await PartnerRepository(session).get_partner(principal.partner_id)
+        if principal.partner_id
+        else None
+    )
     if partner is None or partner.status != "active":
         raise CGError("PARTNER_PENDING", "Only active partners can request consent")
     return partner
@@ -108,6 +112,7 @@ async def create_request(
         traveller_token(): {"id": traveller.document_no.strip().upper(), "name": traveller.name}
         for traveller in body.travellers
     }
+    repo = ConsentRepository(session)
     request = ConsentRequest(
         id=new_id("cnr"),
         partner_id=partner.id,
@@ -116,8 +121,8 @@ async def create_request(
         items=[item.model_dump(exclude_none=True) for item in body.items],
         travellers_enc={"sealed": seal(tokens)},
     )
-    session.add(request)
-    await session.commit()
+    repo.add_request(request)
+    await repo.commit()
     await publish_event(
         "consent.requested", {"partner_id": partner.id, "consent_request_id": request.id}
     )
@@ -131,7 +136,7 @@ async def create_request(
 
 
 async def _load(session: Session, request_id: str) -> ConsentRequest:
-    request = await session.get(ConsentRequest, request_id)
+    request = await ConsentRepository(session).get_request(request_id)
     if request is None:
         raise CGError("NOT_FOUND", "Consent request not found")
     return request
@@ -142,7 +147,7 @@ async def read_request(
     request_id: str, principal: CurrentPrincipal, session: Session
 ) -> ConsentRequestView:
     request = await _load(session, request_id)
-    partner = await session.get(Partner, request.partner_id)
+    partner = await PartnerRepository(session).get_partner(request.partner_id)
     assert partner is not None
     await resolve_partner_id(session, principal)
     is_partner = principal.kind != "user" and principal.partner_id == request.partner_id
@@ -155,7 +160,7 @@ async def read_request(
         raise CGError("FORBIDDEN", "Not your consent request")
     consent = None
     if request.status == "approved":
-        consent = await session.scalar(select(Consent).where(Consent.request_id == request.id))
+        consent = await ConsentRepository(session).get_consent_by_request_id(request.id)
     travellers = None
     if is_guest:
         travellers = [value["name"] for value in unseal(request.travellers_enc["sealed"]).values()]
@@ -212,8 +217,9 @@ async def approve_request(
     )
     request.status = "approved"
     request.user_ref = guest
-    session.add(consent)
-    await session.commit()
+    repo = ConsentRepository(session)
+    repo.add_consent(consent)
+    await repo.commit()
     await append_audit(
         session,
         actor_type="user",
@@ -245,7 +251,7 @@ async def deny_request(
         raise CGError("CONFLICT", f"This request is already {request.status}")
     request.status = "denied"
     request.user_ref = guest
-    await session.commit()
+    await ConsentRepository(session).commit()
     await append_audit(
         session,
         actor_type="user",

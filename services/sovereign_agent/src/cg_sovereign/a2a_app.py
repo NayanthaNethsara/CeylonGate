@@ -85,7 +85,7 @@ def agent_card() -> AgentCard:
 def task_store() -> DatabaseTaskStore:
     return DatabaseTaskStore(
         get_database().engine,
-        create_table=True,
+        create_table=False,
         owner_resolver=lambda _context: "sovereign",
     )
 

@@ -39,15 +39,11 @@ async def ensure_test_database() -> None:
         await conn.close()
 
 
-async def reset_schemas(
-    database: Database, schemas: tuple[str, ...], *, drop_tasks_table: bool = False
-) -> None:
+async def reset_schemas(database: Database, schemas: tuple[str, ...]) -> None:
     """Drop and recreate test schemas in PostgreSQL for isolated test runs."""
     async with database.engine.begin() as connection:
         for schema in schemas:
             await connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        if drop_tasks_table:
-            await connection.execute(text("DROP TABLE IF EXISTS tasks CASCADE"))
 
 
 async def flush_test_redis() -> RedisCache:

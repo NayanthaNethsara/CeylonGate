@@ -77,29 +77,3 @@ async def test_webhook_retry_queue_and_manual_retry(gateway: Gateway) -> None:
         assert body["last_error"] is None
     finally:
         use_webhook_transport(None)
-
-
-async def test_ensure_webhook_delivery_columns_migrates_legacy_pg_table(gateway: Gateway) -> None:
-    from cg_gateway.db import ensure_webhook_delivery_columns, get_database
-    from cg_gateway.models import SCHEMA
-    from sqlalchemy import text
-
-    db = get_database()
-    async with db.engine.begin() as connection:
-        await connection.execute(
-            text(f"ALTER TABLE {SCHEMA}.webhook_deliveries DROP COLUMN IF EXISTS last_error")
-        )
-    await ensure_webhook_delivery_columns(db)
-    await ensure_webhook_delivery_columns(db)
-    async with db.engine.begin() as connection:
-        rows = (
-            await connection.execute(
-                text(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = :schema AND table_name = 'webhook_deliveries'"
-                ),
-                {"schema": SCHEMA},
-            )
-        ).all()
-    cols = {row[0] for row in rows}
-    assert {"payload", "status", "max_attempts", "next_retry_at", "last_error"} <= cols

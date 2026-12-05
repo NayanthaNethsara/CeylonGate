@@ -6,12 +6,12 @@ from contextlib import asynccontextmanager, suppress
 from cg_common.cache import get_cache
 from cg_common.config import get_settings
 from cg_common.errors import CGError
+from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_portal.db import get_database
 from cg_portal.demand import scan
-from cg_portal.models import Base
 from cg_portal.policies import apply_due_changes, push_values
 from cg_portal.routers import (
     admin_partners,
@@ -52,7 +52,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     cache = get_cache()
     await database.verify_connection()
     await cache.ping()
-    await database.create_all(Base)
+    await require_current(database, "cg_portal")
     async with database.session() as session:
         if get_settings().app_env == "development" and not await is_seeded(session):
             await reset_and_seed(session)

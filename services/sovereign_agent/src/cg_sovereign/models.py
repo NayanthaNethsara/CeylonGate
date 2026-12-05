@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text
+from a2a.server.models import TaskMixin
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "sov"
@@ -69,3 +70,13 @@ class RuleValue(Base):
     __tablename__ = "rule_values"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class A2ATask(TaskMixin, Base):
+    """The A2A SDK's task table, owned by our migrations so it lives in the sov schema."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (
+        Index("idx_tasks_owner_last_updated", "owner", "last_updated"),
+        {"schema": SCHEMA},
+    )

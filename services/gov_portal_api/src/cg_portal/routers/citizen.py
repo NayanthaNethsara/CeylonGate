@@ -174,12 +174,7 @@ async def decline_alternative(booking_id: str, nic: CurrentCitizen) -> dict[str,
         "POST",
         "/internal/wildlife/refunds",
         actor=citizen(nic),
-        json={
-            "body": {
-                "permit_no": booking["sandbox_ref"],
-                "reason": "Declined the alternative block",
-            },
-        },
+        json={"permit_no": booking["sandbox_ref"], "reason": "Declined the alternative block"},
     )
 
 

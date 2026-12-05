@@ -99,11 +99,9 @@ async def approve_refunds(body: RefundBatchIn, grant: Decide) -> list[dict[str, 
     return [
         await gateway(
             "POST",
-            f"/internal/wildlife/refunds/{refund_id}",
+            f"/internal/wildlife/refunds/{refund_id}/decision",
             actor=grant.actor,
-            json={
-                "body": {"status": "approved"},
-            },
+            json={"status": "approved"},
         )
         for refund_id in body.refund_ids
     ]

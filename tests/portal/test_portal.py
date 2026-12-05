@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from tests.system import RUN, TODAY, Gateway, as_citizen
+from tests.system import RUN, SLOT, TODAY, Gateway, as_citizen
 
 WARDEN = "k.perera@wildlife.gov.lk"
 OFFICER = "r.jayasinghe@immigration.gov.lk"
@@ -262,6 +262,32 @@ async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
         await gateway.portal.post("/citizen/turn", headers=citizen, json={"message": "hi"})
     ).json()
     assert "not available" in reply["reply"]
+
+
+async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
+    citizen = await gateway.citizen()
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/wildlife.book_permit",
+        json={"args": {"slot_id": SLOT, "pax": 2}},
+        actor=as_citizen("903450342V"),
+    )
+    booking = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()[0]
+    declined = await gateway.portal.post(
+        f"/citizen/bookings/{booking['id']}/decline-alternative", headers=citizen
+    )
+    assert declined.status_code == 200, declined.text
+
+    warden = await gateway.staff(WARDEN)
+    pending = (await gateway.portal.get("/workbench/refunds", headers=warden)).json()
+    refund = next(row for row in pending if row["permit_no"] == booking["sandbox_ref"])
+    approved = await gateway.portal.post(
+        "/workbench/refunds/approve", headers=warden, json={"refund_ids": [refund["refund_id"]]}
+    )
+    assert approved.json()[0]["status"] == "approved"
+    entry = (await gateway.internal("GET", "/internal/audit?limit=1")).json()[0]
+    assert entry["action"] == "wildlife.refund.approved"
+    assert entry["actor_id"] == "stf_perera"
 
 
 async def test_auditor_sees_metrics_and_chain(gateway: Gateway) -> None:

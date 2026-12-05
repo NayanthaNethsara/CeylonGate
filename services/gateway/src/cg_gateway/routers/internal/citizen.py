@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_gateway.invoke import invoke_tool
-from cg_gateway.sandbox import sandbox_call
+from cg_gateway.ministries import citizens
 
 router = APIRouter(prefix="/citizen")
 
@@ -32,31 +32,23 @@ async def citizen_tool(tool: str, body: CitizenToolIn, citizen: ActingCitizen) -
     return await invoke_tool(tool, args, principal)
 
 
-def _record(citizen: ActingCitizen) -> str:
-    return f"/citizens/{citizen.id.strip().upper()}"
-
-
 @router.get("/profile")
 async def citizen_record(citizen: ActingCitizen) -> dict[str, Any]:
-    return await sandbox_call("GET", _record(citizen))
+    return await citizens.record(citizen.id)
 
 
 @router.get("/alerts")
 async def citizen_alerts(
     citizen: ActingCitizen, include_acknowledged: bool = False
 ) -> list[dict[str, Any]]:
-    return await sandbox_call(
-        "GET",
-        f"{_record(citizen)}/alerts",
-        params={"include_acknowledged": str(include_acknowledged).lower()},
-    )
+    return await citizens.alerts(citizen.id, include_acknowledged)
 
 
 @router.post("/alerts/{alert_id}/ack")
 async def citizen_alert_ack(alert_id: str, citizen: ActingCitizen) -> dict[str, Any]:
-    return await sandbox_call("POST", f"{_record(citizen)}/alerts/{alert_id}/ack")
+    return await citizens.acknowledge_alert(citizen.id, alert_id)
 
 
 @router.post("/companions")
 async def citizen_add_companion(body: dict[str, Any], citizen: ActingCitizen) -> dict[str, Any]:
-    return await sandbox_call("POST", f"{_record(citizen)}/companions", json=body)
+    return await citizens.add_companion(citizen.id, body)

@@ -75,9 +75,11 @@ Citizen tasks store the citizen's `user_ref` in `A2ARoute.partner_id`, and the c
 
 **11. Filter the staff event stream.**
 `GET /events` on the portal sends every event to every signed-in staff member. Filter by permission and department, as the partner stream already filters by partner.
+*Done: `cg_portal/event_access.py` gives each event type a visibility rule; unlisted types are hidden.*
 
 **12. Tighten the partner event stream.**
 The gateway's `GET /events` takes the token from a query parameter (tokens in URLs end up in logs) and does not check that the agent key is live or the partner not revoked. Partner agents can send headers, so require the `Authorization` header and run the same partner and key checks as MCP.
+*Done: header only, approved partner and live key required (`live_partner_agent`), and the stream ends on revocation.*
 
 **13. Add a readiness check.**
 `/healthz` always returns ok, and compose health checks depend on it. Add `/readyz` that checks PostgreSQL and Redis, and point orchestration at it.

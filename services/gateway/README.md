@@ -6,7 +6,7 @@ The one front door. Every partner and citizen call runs through the policy pipel
 
 | Area | Routes |
 |---|---|
-| Partner agents | `/mcp` (7 MCP tools), `POST /a2a/sovereign` (A2A proxy), `GET /events` (SSE, `Last-Event-ID` replay) |
+| Partner agents | `/mcp` (7 MCP tools), `POST /a2a/sovereign` (A2A proxy), `GET /events` (SSE, `Last-Event-ID` replay; token in the `Authorization` header, live key required) |
 | Consent | `POST /consents/requests`, `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve`, `/deny` |
 | Partner portal | `/partner/me`, `/usage`, `/billing`, `/tasks`, `/services`, `/activity`, `/credentials` (create, rotate, revoke), `/webhook` (read, update, test, deliveries) |
 | Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz` |

@@ -2,7 +2,6 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
-from cg_common.errors import CGError
 from cg_common.events import publish_event
 from cg_common.ids import new_id
 from cg_common.quota import split_added_capacity
@@ -43,8 +42,33 @@ def _today() -> date:
     return date.today()
 
 
+async def _explain(evidence: dict[str, object]) -> str:
+    """The AI explanation for the supervisor, or "" when the model is unavailable."""
+    explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
+    return explained.text if explained else ""
+
+
+async def fill_missing_explanations(session: AsyncSession) -> list[str]:
+    """Explain open suggestions that were created while the model was down."""
+    missing = await session.scalars(
+        select(Suggestion).where(Suggestion.status == "open", Suggestion.ai_text == "")
+    )
+    filled = []
+    for suggestion in missing:
+        text = await _explain(suggestion.evidence)
+        if not text:
+            break
+        suggestion.ai_text = text
+        filled.append(suggestion.id)
+    await session.commit()
+    return filled
+
+
 async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
+    """Suggest a carriage for each busy run. The load figures decide; the model only explains,
+    so a suggestion is made without an explanation when the model is down."""
     start = today or _today()
+    await fill_missing_explanations(session)
     if await spare_carriages(session) == 0:
         return []
     created: list[str] = []
@@ -76,9 +100,6 @@ async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
             "seats_for_citizens": reserved,
             "seats_for_partners": open_seats,
         }
-        explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
-        if explained is None:
-            raise CGError("SERVICE_UNAVAILABLE", "AI demand explanation model is unavailable.")
         # Another scan (the background job, a manual scan or another replica) may have added
         # this run meanwhile; the unique target makes the second insert a no-op.
         suggestion_id = await session.scalar(
@@ -88,7 +109,7 @@ async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
                 type="add_carriage",
                 target=run["run_id"],
                 evidence=evidence,
-                ai_text=explained.text,
+                ai_text=await _explain(evidence),
             )
             .on_conflict_do_nothing(index_elements=[Suggestion.target])
             .returning(Suggestion.id)

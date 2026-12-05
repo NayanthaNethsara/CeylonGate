@@ -194,6 +194,40 @@ async def test_concurrent_scans_add_each_suggestion_once(gateway: Gateway, monke
     assert len({item["target"] for item in suggestions}) == len(suggestions)
 
 
+async def test_scan_suggests_without_a_model_and_explains_later(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_portal import demand
+    from cg_portal.db import get_database
+
+    working_model = demand.generate_structured
+
+    async def no_model(*_args, **_kwargs):
+        return None
+
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/railways.book_seats",
+        json={
+            "args": {"run_id": RUN, "travellers": ["198845601234", "C2", "C3", "C4", "C5", "C6"]}
+        },
+        actor=as_citizen("198845601234"),
+    )
+    monkeypatch.setattr(demand, "generate_structured", no_model)
+    async with get_database().session() as session:
+        created = await demand.scan(session, today=TODAY)
+    supervisor = await gateway.staff(SUPERVISOR)
+    listed = "/supervisor/suggestions?status=open"
+    suggestions = (await gateway.portal.get(listed, headers=supervisor)).json()
+    assert created and all(item["ai_text"] == "" for item in suggestions)
+
+    monkeypatch.setattr(demand, "generate_structured", working_model)
+    async with get_database().session() as session:
+        assert sorted(await demand.fill_missing_explanations(session)) == sorted(created)
+    suggestions = (await gateway.portal.get(listed, headers=supervisor)).json()
+    assert all(item["ai_text"] for item in suggestions)
+
+
 async def test_partner_onboarding_from_admin(gateway: Gateway) -> None:
     admin = await gateway.staff(ADMIN)
     applications = (await gateway.portal.get("/admin/applications", headers=admin)).json()

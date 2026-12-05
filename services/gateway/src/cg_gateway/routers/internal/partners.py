@@ -6,12 +6,12 @@ from cg_common.errors import CGError
 from cg_common.events import publish_event
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
-from cg_gateway.models import Consent, MeterEvent, Partner, PartnerApplication
+from cg_gateway.models import Partner, PartnerApplication
 from cg_gateway.policy import policy_value
+from cg_gateway.repositories import PartnerRepository
 
 router = APIRouter()
 
@@ -39,13 +39,8 @@ class ApplicationOut(BaseModel):
 
 @router.get("/applications", response_model=list[ApplicationOut])
 async def list_applications(session: Session, status: str | None = None) -> list[ApplicationOut]:
-    query = select(PartnerApplication).order_by(PartnerApplication.created_at)
-    if status:
-        query = query.where(PartnerApplication.status == status)
-    return [
-        ApplicationOut.model_validate(row, from_attributes=True)
-        for row in await session.scalars(query)
-    ]
+    rows = await PartnerRepository(session).list_applications(status=status)
+    return [ApplicationOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 class SummaryIn(BaseModel):
@@ -56,7 +51,7 @@ class SummaryIn(BaseModel):
 async def store_summary(application_id: str, body: SummaryIn, session: Session) -> ApplicationOut:
     application = await _application(session, application_id)
     application.ai_summary = body.ai_summary
-    await session.commit()
+    await PartnerRepository(session).commit()
     return ApplicationOut.model_validate(application, from_attributes=True)
 
 
@@ -73,7 +68,7 @@ class RejectIn(BaseModel):
 
 
 async def _application(session: Session, application_id: str) -> PartnerApplication:
-    application = await session.get(PartnerApplication, application_id)
+    application = await PartnerRepository(session).get_application(application_id)
     if application is None:
         raise CGError("NOT_FOUND", "Application not found")
     return application
@@ -83,6 +78,7 @@ async def _application(session: Session, application_id: str) -> PartnerApplicat
 async def approve_application(
     application_id: str, body: ApproveIn, session: Session
 ) -> ApplicationOut:
+    repo = PartnerRepository(session)
     application = await _application(session, application_id)
     if application.status != "pending":
         raise CGError("CONFLICT", f"Application is already {application.status}")
@@ -90,10 +86,10 @@ async def approve_application(
     if invalid:
         raise CGError("VALIDATION_ERROR", f"Not requested: {', '.join(sorted(invalid))}")
     now = datetime.now(UTC)
-    partner = await session.get(Partner, application.partner_id) if application.partner_id else None
+    partner = await repo.get_partner(application.partner_id) if application.partner_id else None
     if partner is None:
         partner = Partner(id=f"ptr_{application.id[4:]}", name=application.partner_name)
-        session.add(partner)
+        repo.add_partner(partner)
         application.partner_id = partner.id
     partner.status = "active"
     partner.scopes = sorted(body.scopes)
@@ -106,7 +102,7 @@ async def approve_application(
     application.status = "approved"
     application.decided_by = body.decided_by
     application.decided_at = now
-    await session.commit()
+    await repo.commit()
     await get_cache().revocation_set(partner.id, False)
     await append_audit(
         session,
@@ -132,7 +128,7 @@ async def reject_application(
     application.decided_by = body.decided_by
     application.decided_at = datetime.now(UTC)
     application.decision_note = body.note
-    await session.commit()
+    await PartnerRepository(session).commit()
     await append_audit(
         session,
         actor_type="officer",
@@ -156,25 +152,10 @@ class PartnerOut(BaseModel):
 
 @router.get("/partners", response_model=list[PartnerOut])
 async def list_partners(session: Session) -> list[PartnerOut]:
-    partners = list(await session.scalars(select(Partner).order_by(Partner.name)))
-    calls = dict(
-        (
-            await session.execute(
-                select(MeterEvent.partner_id, func.count())
-                .where(MeterEvent.created_at >= _today_start())
-                .group_by(MeterEvent.partner_id)
-            )
-        ).all()
-    )
-    fees = dict(
-        (
-            await session.execute(
-                select(MeterEvent.partner_id, func.sum(MeterEvent.fee_lkr))
-                .where(MeterEvent.created_at >= _month_start())
-                .group_by(MeterEvent.partner_id)
-            )
-        ).all()
-    )
+    repo = PartnerRepository(session)
+    partners = await repo.list_partners_ordered()
+    calls = await repo.count_calls_by_partner_since(_today_start())
+    fees = await repo.sum_fees_by_partner_since(_month_start())
     return [
         PartnerOut(
             id=partner.id,
@@ -183,7 +164,7 @@ async def list_partners(session: Session) -> list[PartnerOut]:
             scopes=partner.scopes,
             rate_limit_per_min=partner.rate_limit_per_min,
             calls_today=calls.get(partner.id, 0),
-            fees_month_lkr=fees.get(partner.id, 0) or 0,
+            fees_month_lkr=fees.get(partner.id, 0),
         )
         for partner in partners
     ]
@@ -195,18 +176,16 @@ class DecisionBy(BaseModel):
 
 @router.post("/partners/{partner_id}/revoke", response_model=PartnerOut)
 async def revoke_partner(partner_id: str, body: DecisionBy, session: Session) -> PartnerOut:
-    partner = await session.get(Partner, partner_id)
+    repo = PartnerRepository(session)
+    partner = await repo.get_partner(partner_id)
     if partner is None:
         raise CGError("NOT_FOUND", "Partner not found")
     now = datetime.now(UTC)
     partner.status = "revoked"
-    consents = await session.scalars(
-        select(Consent).where(Consent.partner_id == partner_id, Consent.revoked_at.is_(None))
-    )
-    for consent in consents:
+    for consent in await repo.list_active_consents_for_partner(partner_id):
         consent.revoked_at = now
         consent.revoked_reason = "partner_revoked"
-    await session.commit()
+    await repo.commit()
     await get_cache().revocation_set(partner_id, True)
     await append_audit(
         session,
@@ -222,11 +201,12 @@ async def revoke_partner(partner_id: str, body: DecisionBy, session: Session) ->
 
 @router.post("/partners/{partner_id}/reinstate", response_model=PartnerOut)
 async def reinstate_partner(partner_id: str, body: DecisionBy, session: Session) -> PartnerOut:
-    partner = await session.get(Partner, partner_id)
+    repo = PartnerRepository(session)
+    partner = await repo.get_partner(partner_id)
     if partner is None:
         raise CGError("NOT_FOUND", "Partner not found")
     partner.status = "active"
-    await session.commit()
+    await repo.commit()
     await get_cache().revocation_set(partner_id, False)
     await append_audit(
         session,

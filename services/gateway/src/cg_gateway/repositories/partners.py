@@ -7,6 +7,7 @@ from cg_gateway.models import (
     A2ARoute,
     AuditEntry,
     Booking,
+    Consent,
     MeterEvent,
     Partner,
     PartnerApplication,
@@ -17,13 +18,22 @@ from cg_gateway.models import (
 
 
 class PartnerRepository:
-    """Async SQLAlchemy ORM repository for partner accounts, usage, billing, and credentials."""
+    """Async SQLAlchemy ORM repository for partner accounts, onboarding, usage, and keys."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     def add_application(self, application: PartnerApplication) -> None:
         self.session.add(application)
+
+    async def list_applications(self, status: str | None = None) -> list[PartnerApplication]:
+        query = select(PartnerApplication).order_by(PartnerApplication.created_at)
+        if status:
+            query = query.where(PartnerApplication.status == status)
+        return list(await self.session.scalars(query))
+
+    async def get_application(self, application_id: str) -> PartnerApplication | None:
+        return await self.session.get(PartnerApplication, application_id)
 
     async def get_user_by_email(self, email: str) -> PartnerUser | None:
         return await self.session.scalar(select(PartnerUser).where(PartnerUser.email == email))
@@ -37,6 +47,41 @@ class PartnerRepository:
 
     async def get_partner(self, partner_id: str) -> Partner | None:
         return await self.session.get(Partner, partner_id)
+
+    def add_partner(self, partner: Partner) -> None:
+        self.session.add(partner)
+
+    async def list_partners_ordered(self) -> list[Partner]:
+        return list(await self.session.scalars(select(Partner).order_by(Partner.name)))
+
+    async def count_calls_by_partner_since(self, since: datetime) -> dict[str | None, int]:
+        rows = (
+            await self.session.execute(
+                select(MeterEvent.partner_id, func.count())
+                .where(MeterEvent.created_at >= since)
+                .group_by(MeterEvent.partner_id)
+            )
+        ).all()
+        return {partner_id: int(count) for partner_id, count in rows}
+
+    async def sum_fees_by_partner_since(self, since: datetime) -> dict[str | None, int]:
+        rows = (
+            await self.session.execute(
+                select(MeterEvent.partner_id, func.sum(MeterEvent.fee_lkr))
+                .where(MeterEvent.created_at >= since)
+                .group_by(MeterEvent.partner_id)
+            )
+        ).all()
+        return {partner_id: int(total or 0) for partner_id, total in rows}
+
+    async def list_active_consents_for_partner(self, partner_id: str) -> list[Consent]:
+        return list(
+            await self.session.scalars(
+                select(Consent).where(
+                    Consent.partner_id == partner_id, Consent.revoked_at.is_(None)
+                )
+            )
+        )
 
     async def count_bookings_since(self, partner_id: str, since: datetime) -> int:
         return int(
@@ -114,6 +159,14 @@ class PartnerRepository:
     async def list_services(self) -> list[ServiceEntry]:
         return list(await self.session.scalars(select(ServiceEntry)))
 
+    async def list_services_ordered(self) -> list[ServiceEntry]:
+        return list(
+            await self.session.scalars(select(ServiceEntry).order_by(ServiceEntry.service_id))
+        )
+
+    async def get_service(self, service_id: str) -> ServiceEntry | None:
+        return await self.session.get(ServiceEntry, service_id)
+
     async def list_credentials(self, partner_id: str) -> list[PartnerCredential]:
         return list(
             await self.session.scalars(
@@ -125,6 +178,11 @@ class PartnerRepository:
 
     async def get_credential(self, key_id: str) -> PartnerCredential | None:
         return await self.session.get(PartnerCredential, key_id)
+
+    async def get_credential_by_client_id(self, client_id: str) -> PartnerCredential | None:
+        return await self.session.scalar(
+            select(PartnerCredential).where(PartnerCredential.client_id == client_id)
+        )
 
     def add_credential(self, key: PartnerCredential) -> None:
         self.session.add(key)

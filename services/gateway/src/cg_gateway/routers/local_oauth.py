@@ -7,11 +7,11 @@ from cg_common.config import get_settings
 from cg_common.errors import CGError
 from fastapi import APIRouter, Form
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from cg_gateway.crypto import secret_hash
 from cg_gateway.db import Session
 from cg_gateway.models import PartnerCredential
+from cg_gateway.repositories import PartnerRepository
 
 router = APIRouter(prefix="/local/oauth2", tags=["local auth"])
 
@@ -61,8 +61,10 @@ async def token(
     if get_settings().auth_provider != "local":
         raise CGError("NOT_FOUND", "Local tokens are only issued with AUTH_PROVIDER=local")
     if grant_type == "client_credentials":
-        key = await session.scalar(
-            select(PartnerCredential).where(PartnerCredential.client_id == client_id)
+        key = (
+            await PartnerRepository(session).get_credential_by_client_id(client_id)
+            if client_id
+            else None
         )
         if key is None or not client_secret or not _secret_ok(key, client_secret):
             raise CGError("UNAUTHENTICATED", "Invalid client credentials")

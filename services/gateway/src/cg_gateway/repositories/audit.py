@@ -76,6 +76,15 @@ class AuditRepository:
             query = query.where(Booking.user_ref == user_ref)
         return list(await self.session.scalars(query))
 
+    async def list_bookings_by_ref(self, service: str, sandbox_ref: str) -> list[Booking]:
+        return list(
+            await self.session.scalars(
+                select(Booking).where(
+                    Booking.service == service, Booking.sandbox_ref == sandbox_ref
+                )
+            )
+        )
+
     async def list_audit_by_trace(self, trace_id: str) -> list[AuditEntry]:
         return list(
             await self.session.scalars(

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN", "PARTNER"]
+ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN"]
 
 
 class Settings(BaseSettings):
@@ -40,12 +40,8 @@ class Settings(BaseSettings):
     public_gateway_url: str = "http://localhost:8000"
     gov_web_url: str = "http://localhost:3000"
     hotel_agent_url: str = "http://localhost:8100"
-    public_hotel_agent_url: str = "http://localhost:8100"
     hotel_client_id: str = "cl_cinnamon_concierge_01"
-    hotel_client_secret: str = "cinnamon-dev-secret"
     hotel_agent_id: str = ""
-    hotel_agent_secret: str = ""
-    hotel_agent_redirect_uri: str = "http://localhost:8100/callback"
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"
@@ -57,7 +53,6 @@ class Settings(BaseSettings):
     citizen_model_provider: Literal["gemini", "vllm"] = "gemini"
     citizen_model: str = "gemma-4-31b-it"
     citizen_model_url: str = ""
-    partner_model: str = "gemma-4-31b-it"
     google_api_key: str = ""
 
     model_armor_enabled: bool = False
@@ -102,15 +97,13 @@ class Settings(BaseSettings):
         return problems
 
     def model_provider(self, role: ModelRole) -> str:
-        if role == "PARTNER":
-            return "gemini"
         return getattr(self, f"{role.lower()}_model_provider")
 
     def model_name(self, role: ModelRole) -> str:
         return getattr(self, f"{role.lower()}_model")
 
     def model_url(self, role: ModelRole) -> str:
-        return "" if role == "PARTNER" else getattr(self, f"{role.lower()}_model_url")
+        return getattr(self, f"{role.lower()}_model_url")
 
 
 @lru_cache

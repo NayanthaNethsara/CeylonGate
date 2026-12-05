@@ -14,7 +14,7 @@ SERVICE_SECRETS: dict[str, tuple[str, ...]] = {
         "internal_token_sovereign",
         "portal_identity_public_key",
     ),
-    "sandboxes": ("internal_token_gateway", "internal_token_sovereign"),
+    "sandboxes": ("internal_token_gateway",),
     "sovereign-agent": (
         "internal_token_sovereign",
         "internal_token_portal",

@@ -192,8 +192,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     use_transport(ASGITransport(app=sandbox_app))
     use_sovereign_transport(ASGITransport(app=sovereign_app))
     use_portal_transport(ASGITransport(app=portal_app))
-    sovereign_clients.use_transport("sandboxes", ASGITransport(app=sandbox_app))
-    sovereign_clients.use_transport("gateway", ASGITransport(app=gateway_app))
+    sovereign_clients.use_transport(ASGITransport(app=gateway_app))
     portal_clients.use_transport("gateway", ASGITransport(app=gateway_app))
     portal_clients.use_transport("sovereign", ASGITransport(app=sovereign_app))
     async with (
@@ -209,8 +208,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     use_transport(None)
     use_sovereign_transport(None)
     use_portal_transport(None)
-    sovereign_clients.use_transport("sandboxes", None)
-    sovereign_clients.use_transport("gateway", None)
+    sovereign_clients.use_transport(None)
     portal_clients.use_transport("gateway", None)
     portal_clients.use_transport("sovereign", None)
     for module in databases:

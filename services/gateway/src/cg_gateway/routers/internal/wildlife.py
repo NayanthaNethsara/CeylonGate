@@ -14,6 +14,8 @@ from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
 
 router = APIRouter(prefix="/wildlife")
+# Park conditions and slots: read by the portal and by the sovereign agent's case briefs.
+reads = APIRouter(prefix="/wildlife")
 
 
 class RefundRequestIn(BaseModel):
@@ -25,12 +27,12 @@ class RefundDecisionIn(BaseModel):
     status: Literal["approved", "rejected"]
 
 
-@router.get("/parks/{park}/status")
+@reads.get("/parks/{park}/status")
 async def park_status(park: str, date: date | None = None) -> list[dict[str, Any]]:
     return await wildlife.park_status(park, date)
 
 
-@router.get("/slots")
+@reads.get("/slots")
 async def slots(
     park: str | None = None, date: date | None = None, block: str | None = None
 ) -> list[dict[str, Any]]:

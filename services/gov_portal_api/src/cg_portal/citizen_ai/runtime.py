@@ -43,8 +43,8 @@ _adk_sessions = InMemorySessionService()
 FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
     "offline": {
         "en": "The assistant is not available right now. Please try again later.",
-        "si": "The assistant is not available right now. Please try again later.",
-        "ta": "The assistant is not available right now. Please try again later.",
+        "si": "සහායකයා මේ මොහොතේ ලබා ගත නොහැක. කරුණාකර පසුව නැවත උත්සාහ කරන්න.",
+        "ta": "உதவியாளர் தற்போது கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",
     },
     "error": {
         "en": "I could not complete that request right now. Please try again in a moment.",

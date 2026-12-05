@@ -4,6 +4,7 @@ from typing import Any
 from cg_common.cache import get_cache
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.web import ActingOfficer
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -59,11 +60,9 @@ class ApproveIn(BaseModel):
     scopes: list[str] = Field(min_length=1)
     rate_limit_per_min: int | None = Field(default=None, ge=1, le=6000)
     agent_card_url: str | None = None
-    decided_by: str
 
 
 class RejectIn(BaseModel):
-    decided_by: str
     note: str
 
 
@@ -76,7 +75,7 @@ async def _application(session: Session, application_id: str) -> PartnerApplicat
 
 @router.post("/applications/{application_id}/approve", response_model=ApplicationOut)
 async def approve_application(
-    application_id: str, body: ApproveIn, session: Session
+    application_id: str, body: ApproveIn, officer: ActingOfficer, session: Session
 ) -> ApplicationOut:
     repo = PartnerRepository(session)
     application = await _application(session, application_id)
@@ -97,17 +96,17 @@ async def approve_application(
         await policy_value(session, "partner.default_rate_limit")
     )
     partner.agent_card_url = body.agent_card_url or application.agent_card_url
-    partner.approved_by = body.decided_by
+    partner.approved_by = officer.id
     partner.approved_at = now
     application.status = "approved"
-    application.decided_by = body.decided_by
+    application.decided_by = officer.id
     application.decided_at = now
     await repo.commit()
     await get_cache().revocation_set(partner.id, False)
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="partner.approved",
         resource=partner.id,
         outcome="allowed",
@@ -119,20 +118,20 @@ async def approve_application(
 
 @router.post("/applications/{application_id}/reject", response_model=ApplicationOut)
 async def reject_application(
-    application_id: str, body: RejectIn, session: Session
+    application_id: str, body: RejectIn, officer: ActingOfficer, session: Session
 ) -> ApplicationOut:
     application = await _application(session, application_id)
     if application.status != "pending":
         raise CGError("CONFLICT", f"Application is already {application.status}")
     application.status = "rejected"
-    application.decided_by = body.decided_by
+    application.decided_by = officer.id
     application.decided_at = datetime.now(UTC)
     application.decision_note = body.note
     await PartnerRepository(session).commit()
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="partner.rejected",
         resource=application.id,
         outcome="allowed",
@@ -170,12 +169,8 @@ async def list_partners(session: Session) -> list[PartnerOut]:
     ]
 
 
-class DecisionBy(BaseModel):
-    decided_by: str
-
-
 @router.post("/partners/{partner_id}/revoke", response_model=PartnerOut)
-async def revoke_partner(partner_id: str, body: DecisionBy, session: Session) -> PartnerOut:
+async def revoke_partner(partner_id: str, officer: ActingOfficer, session: Session) -> PartnerOut:
     repo = PartnerRepository(session)
     partner = await repo.get_partner(partner_id)
     if partner is None:
@@ -190,7 +185,7 @@ async def revoke_partner(partner_id: str, body: DecisionBy, session: Session) ->
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="partner.revoked",
         resource=partner_id,
         outcome="allowed",
@@ -200,7 +195,9 @@ async def revoke_partner(partner_id: str, body: DecisionBy, session: Session) ->
 
 
 @router.post("/partners/{partner_id}/reinstate", response_model=PartnerOut)
-async def reinstate_partner(partner_id: str, body: DecisionBy, session: Session) -> PartnerOut:
+async def reinstate_partner(
+    partner_id: str, officer: ActingOfficer, session: Session
+) -> PartnerOut:
     repo = PartnerRepository(session)
     partner = await repo.get_partner(partner_id)
     if partner is None:
@@ -211,7 +208,7 @@ async def reinstate_partner(partner_id: str, body: DecisionBy, session: Session)
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="partner.reinstated",
         resource=partner_id,
         outcome="allowed",

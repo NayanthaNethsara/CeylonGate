@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cg_portal.access import NIC_PATTERN, permissions_for, staff_for
+from cg_portal.access import citizen as citizen_actor
 from cg_portal.catalogue import ROLES
 from cg_portal.clients import gateway
 from cg_portal.db import Session
@@ -72,7 +73,7 @@ async def staff_out(session: Session, staff: Staff) -> StaffOut:
 async def me(principal: CurrentPrincipal, session: Session) -> MeOut:
     nic = (principal.nic or principal.subject).strip().upper()
     if NIC_PATTERN.match(nic):
-        citizen = await gateway("GET", f"/internal/citizens/{nic}")
+        citizen = await gateway("GET", "/internal/citizen/profile", actor=citizen_actor(nic))
         return MeOut(kind="citizen", nic=nic, name=citizen["name"], tools=["assistant", "bookings"])
     staff = await staff_for(session, principal)
     grants = await permissions_for(session, staff)
@@ -110,7 +111,7 @@ async def demo_login(body: DemoLoginIn, session: Session) -> DemoLoginOut:
     web_app = get_settings().wso2_ceylongate_client_id
     if body.nic:
         nic = body.nic.strip().upper()
-        citizen = await gateway("GET", f"/internal/citizens/{nic}")
+        citizen = await gateway("GET", "/internal/citizen/profile", actor=citizen_actor(nic))
         token = issue_local_token(
             nic, lifetime_seconds=3600, name=citizen["name"], nic=nic, azp=web_app
         )

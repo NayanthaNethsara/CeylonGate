@@ -1,28 +1,27 @@
 from typing import Any
 
 from cg_common.auth import Principal
-from cg_common.ids import user_ref
+from cg_common.web import ActingCitizen
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_gateway.invoke import invoke_tool
 from cg_gateway.sandbox import sandbox_call
 
-router = APIRouter()
+router = APIRouter(prefix="/citizen")
 
 
 class CitizenToolIn(BaseModel):
-    nic: str
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.post("/citizen/tools/{tool}")
-async def citizen_tool(tool: str, body: CitizenToolIn) -> dict[str, Any]:
-    nic = body.nic.strip().upper()
+@router.post("/tools/{tool}")
+async def citizen_tool(tool: str, body: CitizenToolIn, citizen: ActingCitizen) -> dict[str, Any]:
+    nic = citizen.id.strip().upper()
     principal = Principal(
         kind="user",
         subject=nic,
-        user_ref=user_ref(nic),
+        user_ref=citizen.user_ref,
         scopes=set(),
         channel="citizen",
         token_id=f"citizen:{nic}",
@@ -33,25 +32,31 @@ async def citizen_tool(tool: str, body: CitizenToolIn) -> dict[str, Any]:
     return await invoke_tool(tool, args, principal)
 
 
-@router.get("/citizens/{nic}")
-async def citizen_record(nic: str) -> dict[str, Any]:
-    return await sandbox_call("GET", f"/citizens/{nic.strip().upper()}")
+def _record(citizen: ActingCitizen) -> str:
+    return f"/citizens/{citizen.id.strip().upper()}"
 
 
-@router.get("/citizens/{nic}/alerts")
-async def citizen_alerts(nic: str, include_acknowledged: bool = False) -> list[dict[str, Any]]:
+@router.get("/profile")
+async def citizen_record(citizen: ActingCitizen) -> dict[str, Any]:
+    return await sandbox_call("GET", _record(citizen))
+
+
+@router.get("/alerts")
+async def citizen_alerts(
+    citizen: ActingCitizen, include_acknowledged: bool = False
+) -> list[dict[str, Any]]:
     return await sandbox_call(
         "GET",
-        f"/citizens/{nic.strip().upper()}/alerts",
+        f"{_record(citizen)}/alerts",
         params={"include_acknowledged": str(include_acknowledged).lower()},
     )
 
 
-@router.post("/citizens/{nic}/alerts/{alert_id}/ack")
-async def citizen_alert_ack(nic: str, alert_id: str) -> dict[str, Any]:
-    return await sandbox_call("POST", f"/citizens/{nic.strip().upper()}/alerts/{alert_id}/ack")
+@router.post("/alerts/{alert_id}/ack")
+async def citizen_alert_ack(alert_id: str, citizen: ActingCitizen) -> dict[str, Any]:
+    return await sandbox_call("POST", f"{_record(citizen)}/alerts/{alert_id}/ack")
 
 
-@router.post("/citizens/{nic}/companions")
-async def citizen_add_companion(nic: str, body: dict[str, Any]) -> dict[str, Any]:
-    return await sandbox_call("POST", f"/citizens/{nic.strip().upper()}/companions", json=body)
+@router.post("/companions")
+async def citizen_add_companion(body: dict[str, Any], citizen: ActingCitizen) -> dict[str, Any]:
+    return await sandbox_call("POST", f"{_record(citizen)}/companions", json=body)

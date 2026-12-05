@@ -13,6 +13,7 @@ def use_transport(target: str, transport: httpx.AsyncBaseTransport | None) -> No
 
 async def sandbox(method: str, path: str, **kwargs: Any) -> Any:
     return await internal_call(
+        "sovereign",
         "ministry system",
         get_settings().sandboxes_url,
         method,
@@ -24,6 +25,7 @@ async def sandbox(method: str, path: str, **kwargs: Any) -> Any:
 
 async def gateway(method: str, path: str, **kwargs: Any) -> Any:
     return await internal_call(
+        "sovereign",
         "gateway",
         get_settings().gateway_url,
         method,

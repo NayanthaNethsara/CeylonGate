@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM, consent_for
-from tests.system import RUN, Gateway, guest_token
+from tests.system import RUN, Gateway, as_citizen, as_officer, guest_token
 
 
 async def _set_credential(**values) -> None:
@@ -98,7 +98,9 @@ async def test_expired_key_and_address_outside_allow_list_are_refused(gateway: G
 async def test_partner_status_is_checked_before_scope(gateway: Gateway) -> None:
     token = await gateway.partner_token("cl_test_agent", "test-dev-secret")
     await gateway.internal(
-        "POST", "/internal/partners/ptr_test/revoke", json={"decided_by": "stf_admin"}
+        "POST",
+        "/internal/partners/ptr_test/revoke",
+        actor=as_officer("stf_admin"),
     )
     assert (await gateway.tool("wildlife.get_park_status", token, {}))["error"] == (
         "PARTNER_REVOKED"
@@ -181,8 +183,8 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "from_date": "2026-12-05",
             "to_date": "2026-12-05",
             "reason": "Landslide",
-            "officer_id": "stf_wickramasinghe",
         },
+        actor=as_officer("stf_wickramasinghe"),
     )
     assert published.status_code == 200, published.text
     runs = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
@@ -191,7 +193,8 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
     refused = await gateway.internal(
         "POST",
         "/internal/citizen/tools/railways.book_seats",
-        json={"nic": "903450342V", "args": {"run_id": RUN, "travellers": ["903450342V"]}},
+        json={"args": {"run_id": RUN, "travellers": ["903450342V"]}},
+        actor=as_citizen("903450342V"),
     )
     assert refused.json()["error"]["code"] == "RUN_CANCELLED"
     mixed = await gateway.internal(
@@ -201,8 +204,8 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "service": "railways",
             "action": "close_block",
             "target": "yala-b1",
-            "officer_id": "stf_wickramasinghe",
         },
+        actor=as_officer("stf_wickramasinghe"),
     )
     assert mixed.status_code == 422
 

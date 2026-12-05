@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import new_id
+from cg_common.internal import Actor
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -153,17 +154,17 @@ async def _load_draft(session: AsyncSession, change_id: str, grant: Grant) -> St
     return record
 
 
-async def publish_change(change: ParsedChange, officer_id: str, *, today: date) -> dict[str, Any]:
+async def publish_change(change: ParsedChange, officer: Actor, *, today: date) -> dict[str, Any]:
     if change.action == "add_carriage":
         day = (change.from_date or today).isoformat()
         travel_class = change.travel_class or "second"
         return await gateway(
             "POST",
             "/internal/capacity",
+            actor=officer,
             json={
                 "run_id": f"{change.target}-{day}-{travel_class}",
                 "seats": change.seats or 60,
-                "decided_by": officer_id,
             },
         )
     if change.action == "update_fare":
@@ -171,9 +172,9 @@ async def publish_change(change: ParsedChange, officer_id: str, *, today: date) 
         return await gateway(
             "PATCH",
             f"/internal/railways/trains/{change.target}",
+            actor=officer,
             json={
                 "fares_lkr": {travel_class: change.fare_lkr or 1500},
-                "decided_by": officer_id,
             },
         )
     if change.action == "generate_runs":
@@ -182,16 +183,17 @@ async def publish_change(change: ParsedChange, officer_id: str, *, today: date) 
         return await gateway(
             "POST",
             "/internal/railways/runs/generate",
+            actor=officer,
             json={
                 "train_no": change.target,
                 "date_from": start.isoformat(),
                 "date_to": end.isoformat(),
-                "decided_by": officer_id,
             },
         )
     return await gateway(
         "POST",
         "/internal/state-changes",
+        actor=officer,
         json={
             "service": change.service,
             "action": change.action,
@@ -200,7 +202,6 @@ async def publish_change(change: ParsedChange, officer_id: str, *, today: date) 
             "to_date": change.to_date.isoformat() if change.to_date else None,
             "delay_minutes": change.delay_minutes or 0,
             "reason": change.reason,
-            "officer_id": officer_id,
         },
     )
 
@@ -263,7 +264,7 @@ async def confirm_draft(
     for change in changes:
         if change.action == "no_change":
             continue
-        published.append(await publish_change(change, grant.staff.id, today=today))
+        published.append(await publish_change(change, grant.actor, today=today))
     record.parsed = [change.model_dump(mode="json") for change in changes]
     record.status = "confirmed"
     record.published_at = datetime.now(UTC)
@@ -310,6 +311,7 @@ async def apply_manual_block_status(
     result = await gateway(
         "POST",
         "/internal/state-changes",
+        actor=grant.actor,
         json={
             "service": "wildlife",
             "action": "close_block" if closing else "open_block",
@@ -318,7 +320,6 @@ async def apply_manual_block_status(
             "to_date": to_date.isoformat() if to_date else None,
             "delay_minutes": 0,
             "reason": reason if closing else None,
-            "officer_id": grant.staff.id,
         },
     )
     block_name = f"Block {block_id.replace('yala-b', '')}"

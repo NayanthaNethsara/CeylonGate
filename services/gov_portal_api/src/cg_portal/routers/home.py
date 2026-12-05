@@ -6,7 +6,7 @@ from cg_common.events import publish_event
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cg_portal.access import CurrentStaff
+from cg_portal.access import CurrentStaff, officer
 from cg_portal.catalogue import PARK_OFFICES
 from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
@@ -188,7 +188,7 @@ async def mark_done(task_id: str, staff: CurrentStaff, session: Session) -> list
     repo = InboxRepository(session)
     repo.add_task_done(TaskDone(id=task.id, type=task.type, done_by=staff.id))
     await repo.commit()
-    await audit(staff, "task.done", task.id, {"type": task.type})
+    await audit(officer(staff), "task.done", task.id, {"type": task.type})
     await publish_event("task.done", {"task_id": task.id, "type": task.type, "by": staff.id})
     return await tasks_for(session, staff)
 

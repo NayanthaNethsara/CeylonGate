@@ -91,7 +91,6 @@ def build_wildlife_tools(ctx: ToolContext) -> list[Any]:
             "GET",
             "/internal/citizen/a2a/tasks",
             kind="a2a",
-            params={"nic": ctx.nic},
         )
         if isinstance(rows, dict) and "error" in rows:
             return rows

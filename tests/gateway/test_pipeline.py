@@ -1,4 +1,4 @@
-from tests.system import RUN, SLOT, Gateway, guest_token
+from tests.system import RUN, SLOT, Gateway, as_citizen, as_officer, guest_token
 
 HILL = ("cl_hillcountry_agent", "hillcountry-dev-secret")
 
@@ -55,7 +55,8 @@ async def test_unauthenticated_and_pending_partner_refused(gateway: Gateway) -> 
     approved = await gateway.internal(
         "POST",
         "/internal/applications/app_cinnamon/approve",
-        json={"scopes": ["wildlife:read", "railways:read"], "decided_by": "stf_admin"},
+        json={"scopes": ["wildlife:read", "railways:read"]},
+        actor=as_officer("stf_admin"),
     )
     assert approved.status_code == 200
     token = await gateway.partner_token("cl_cinnamon_concierge_01", "cinnamon-dev-secret")
@@ -65,7 +66,9 @@ async def test_unauthenticated_and_pending_partner_refused(gateway: Gateway) -> 
 async def test_revoked_partner_refused_and_refusal_audited(gateway: Gateway) -> None:
     token = await gateway.partner_token("cl_test_agent", "test-dev-secret")
     await gateway.internal(
-        "POST", "/internal/partners/ptr_test/revoke", json={"decided_by": "stf_admin"}
+        "POST",
+        "/internal/partners/ptr_test/revoke",
+        actor=as_officer("stf_admin"),
     )
     result = await gateway.tool("railways.search_trains", token, {"origin": "Kandy"})
     assert result["error"] == "PARTNER_REVOKED"
@@ -81,11 +84,15 @@ async def test_scope_and_service_switch(gateway: Gateway) -> None:
     await gateway.internal(
         "POST",
         "/internal/services/wildlife/disable",
-        json={"reason": "Flood response", "by": "stf_admin"},
+        json={"reason": "Flood response"},
+        actor=as_officer("stf_admin"),
     )
     assert (await gateway.tool("wildlife.get_park_status", hill, {}))["error"] == "SERVICE_PAUSED"
     await gateway.internal(
-        "POST", "/internal/services/wildlife/enable", json={"reason": "Resolved", "by": "stf_admin"}
+        "POST",
+        "/internal/services/wildlife/enable",
+        json={"reason": "Resolved"},
+        actor=as_officer("stf_admin"),
     )
     assert "blocks" in await gateway.tool("wildlife.get_park_status", hill, {})
 
@@ -142,14 +149,16 @@ async def test_citizen_channel_is_free_and_identity_limited(gateway: Gateway) ->
     first = await gateway.internal(
         "POST",
         "/internal/citizen/tools/railways.book_seats",
-        json={"nic": "903450342V", "args": {"run_id": RUN}},
+        json={"args": {"run_id": RUN}},
+        actor=as_citizen("903450342V"),
     )
     assert first.status_code == 200, first.text
     assert first.json()["fee_lkr"] == 0
     second = await gateway.internal(
         "POST",
         "/internal/citizen/tools/railways.book_seats",
-        json={"nic": "903450342V", "args": {"run_id": RUN}},
+        json={"args": {"run_id": RUN}},
+        actor=as_citizen("903450342V"),
     )
     assert second.json()["error"]["code"] == "IDENTITY_LIMIT"
 
@@ -165,19 +174,21 @@ async def test_permit_in_closed_block_is_refused(gateway: Gateway) -> None:
             "from_date": "2026-12-04",
             "to_date": "2026-12-06",
             "reason": "flooding",
-            "officer_id": "stf_warden",
         },
+        actor=as_officer("stf_warden"),
     )
     closed = await gateway.internal(
         "POST",
         "/internal/citizen/tools/wildlife.book_permit",
-        json={"nic": "903450342V", "args": {"slot_id": "yala-b1-2026-12-06-morning", "pax": 4}},
+        json={"args": {"slot_id": "yala-b1-2026-12-06-morning", "pax": 4}},
+        actor=as_citizen("903450342V"),
     )
     assert closed.json()["error"]["code"] == "BLOCK_CLOSED"
     open_block = await gateway.internal(
         "POST",
         "/internal/citizen/tools/wildlife.book_permit",
-        json={"nic": "903450342V", "args": {"slot_id": SLOT, "pax": 4}},
+        json={"args": {"slot_id": SLOT, "pax": 4}},
+        actor=as_citizen("903450342V"),
     )
     assert open_block.json()["permit_no"].startswith("YL-B5-")
 

@@ -24,16 +24,14 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
 
     async def get_my_profile() -> dict[str, Any]:
         """Get the signed-in citizen's name, companion aliases, and unread alerts."""
-        profile = await ctx.call_internal("citizen.profile", "GET", f"/internal/citizens/{ctx.nic}")
+        profile = await ctx.call_internal("citizen.profile", "GET", "/internal/citizen/profile")
         if isinstance(profile, dict) and "error" in profile:
             return profile
         assert isinstance(profile, dict)
         safe_companions = ctx.vault.register_companions(profile.get("companions", []))
         preferred_lang = str(profile.get("preferred_language", "si"))
         await store.upsert_memory_companions(ctx.owner_ref, safe_companions, preferred_lang)
-        alerts = await ctx.call_internal(
-            "citizen.alerts", "GET", f"/internal/citizens/{ctx.nic}/alerts"
-        )
+        alerts = await ctx.call_internal("citizen.alerts", "GET", "/internal/citizen/alerts")
         return {
             "name": profile.get("name", ""),
             "preferred_language": preferred_lang,
@@ -57,7 +55,7 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
         result = await ctx.call_internal(
             "citizen.add_companion",
             "POST",
-            f"/internal/citizens/{ctx.nic}/companions",
+            "/internal/citizen/companions",
             json={
                 "name": name.strip(),
                 "nic_no": resolved_nic,
@@ -78,7 +76,7 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
         result = await ctx.call_internal(
             "citizen.ack_alert",
             "POST",
-            f"/internal/citizens/{ctx.nic}/alerts/{alert_id.strip()}/ack",
+            f"/internal/citizen/alerts/{alert_id.strip()}/ack",
         )
         return result if isinstance(result, dict) else {"result": result}
 

@@ -1,7 +1,6 @@
 from datetime import date
 from typing import Annotated
 
-from cg_common.web import InternalOnly
 from fastapi import APIRouter, Query
 
 from cg_sandboxes.db import Session
@@ -27,7 +26,7 @@ from cg_sandboxes.schemas.railways import (
 )
 from cg_sandboxes.services import railways as ops
 
-router = APIRouter(prefix="/railways", tags=["railways"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/railways", tags=["railways"])
 
 
 @router.get("/summary", response_model=OperationsSummaryOut)

@@ -3,7 +3,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from httpx import ASGITransport, AsyncClient
 
-from tests.system import INTERNAL_HEADERS
+from tests.system import GATEWAY_HEADERS
 
 
 async def test_requests_without_internal_token_are_refused(sandbox_client: AsyncClient) -> None:
@@ -113,7 +113,7 @@ async def test_wildlife_operations_mcp_server(sandbox_client: AsyncClient) -> No
     def factory(**kwargs) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             transport=ASGITransport(app=app),
-            headers={**INTERNAL_HEADERS, **(kwargs.get("headers") or {})},
+            headers={**GATEWAY_HEADERS, **(kwargs.get("headers") or {})},
             timeout=kwargs.get("timeout", 30.0),
         )
 

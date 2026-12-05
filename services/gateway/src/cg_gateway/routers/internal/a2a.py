@@ -1,7 +1,7 @@
 from typing import Any
 
 from cg_common.errors import CGError
-from cg_common.ids import user_ref
+from cg_common.web import ActingCitizen
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ from cg_gateway.services.a2a_routing import (
 from cg_gateway.services.webhooks import deliver_signed
 
 router = APIRouter()
+updates_router = APIRouter()
 
 
 class TaskUpdateIn(BaseModel):
@@ -33,7 +34,7 @@ class TaskUpdateIn(BaseModel):
     status_message: str | None = None
 
 
-@router.post("/a2a/updates")
+@updates_router.post("/a2a/updates")
 async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
     route = await A2ARouteRepository(session).get_route(body.task_id)
     if route is None or route.partner_id != body.partner_id:
@@ -78,7 +79,6 @@ async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
 
 
 class CitizenA2AIn(BaseModel):
-    nic: str
     rpc: dict[str, Any]
 
 
@@ -105,9 +105,11 @@ async def _audit_citizen(
 
 
 @router.post("/citizen/a2a")
-async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
-    nic = body.nic.strip().upper()
-    owner_id = user_ref(nic)
+async def citizen_a2a(
+    body: CitizenA2AIn, citizen: ActingCitizen, session: Session
+) -> dict[str, Any]:
+    nic = citizen.id.strip().upper()
+    owner_id = citizen.user_ref
     rpc = body.rpc
     method = rpc.get("method")
     params = rpc.get("params") or {}
@@ -150,9 +152,8 @@ async def citizen_a2a(body: CitizenA2AIn, session: Session) -> dict[str, Any]:
 
 
 @router.get("/citizen/a2a/tasks")
-async def citizen_a2a_tasks(nic: str, session: Session) -> list[dict[str, Any]]:
-    owner_id = user_ref(nic.strip().upper())
-    rows = await A2ARouteRepository(session).list_by_owner(owner_id)
+async def citizen_a2a_tasks(citizen: ActingCitizen, session: Session) -> list[dict[str, Any]]:
+    rows = await A2ARouteRepository(session).list_by_owner(citizen.user_ref)
     return [
         {
             "task_id": row.task_id,

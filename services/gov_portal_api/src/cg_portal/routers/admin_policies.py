@@ -134,7 +134,7 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
     )
     repo.add_change(change)
     await repo.commit()
-    await audit(grant.staff, "policy.proposed", change.id, {"key": change.key})
+    await audit(grant.actor, "policy.proposed", change.id, {"key": change.key})
     await publish_event("policy.proposed", {"change_id": change.id, "key": change.key})
     return _change_out(change)
 
@@ -157,7 +157,7 @@ async def approve(change_id: str, grant: Approve, session: Session) -> ChangeOut
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
     await PolicyRepository(session).commit()
-    await audit(grant.staff, "policy.approved", change.id, {"key": change.key})
+    await audit(grant.actor, "policy.approved", change.id, {"key": change.key})
     await publish_event("policy.approved", {"change_id": change.id, "key": change.key})
     await apply_due_changes(session)
     return _change_out(change)
@@ -172,7 +172,7 @@ async def send_back(change_id: str, grant: Approve, session: Session) -> ChangeO
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
     await PolicyRepository(session).commit()
-    await audit(grant.staff, "policy.sent_back", change.id, {"key": change.key})
+    await audit(grant.actor, "policy.sent_back", change.id, {"key": change.key})
     return _change_out(change)
 
 
@@ -192,5 +192,6 @@ async def switch_service(
     return await gateway(
         "POST",
         f"/internal/services/{service_id}/{state}",
-        json={"reason": body.reason, "by": grant.staff.id},
+        actor=grant.actor,
+        json={"reason": body.reason},
     )

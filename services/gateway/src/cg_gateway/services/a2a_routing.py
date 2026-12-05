@@ -5,6 +5,7 @@ import httpx
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.internal import internal_headers
 from cg_common.telemetry import current_trace_id
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,10 +54,7 @@ async def forward_sovereign(body: dict[str, Any]) -> dict[str, Any]:
             response = await client.post(
                 "/a2a",
                 json=body,
-                headers={
-                    "X-Internal-Token": settings.internal_service_token,
-                    "A2A-Version": A2A_VERSION,
-                },
+                headers={**internal_headers("gateway"), "A2A-Version": A2A_VERSION},
             )
     except httpx.HTTPError as exc:
         raise CGError("UPSTREAM_ERROR", "The government agent did not respond") from exc
@@ -87,7 +85,7 @@ async def notify_portal_a2a(payload: dict[str, Any]) -> int | None:
             response = await client.post(
                 "/internal/citizen/a2a-update",
                 json=payload,
-                headers={"X-Internal-Token": settings.internal_service_token},
+                headers=internal_headers("gateway"),
             )
             return response.status_code
     except httpx.HTTPError:

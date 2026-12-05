@@ -13,7 +13,7 @@ from cg_portal.citizen_ai.tools import (
 )
 
 from tests.gateway.test_pipeline import HILL, consent_for
-from tests.system import RUN, SLOT, Gateway
+from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer
 
 
 async def _tool_map(nic: str, session_id: str) -> tuple[dict[str, Any], ToolContext]:
@@ -143,7 +143,8 @@ async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway)
         await gateway.internal(
             "POST",
             "/internal/citizen/tools/wildlife.book_permit",
-            json={"nic": nic, "args": {"slot_id": SLOT, "pax": 2}},
+            json={"args": {"slot_id": SLOT, "pax": 2}},
+            actor=as_citizen(nic),
         )
     ).json()
     refund_prop = await tools["request_closure_refund"](
@@ -211,7 +212,6 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
         "POST",
         "/internal/citizen/a2a",
         json={
-            "nic": nic,
             "rpc": {
                 "jsonrpc": "2.0",
                 "id": 99,
@@ -225,6 +225,7 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
                 },
             },
         },
+        actor=as_citizen(nic),
     )
     assert forbidden.status_code == 403
 
@@ -267,9 +268,9 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
         json={
             "decision": "counter_offer",
             "start_time": "07:30",
-            "officer_id": "stf_warden",
             "note": "Shift to 07:30 for congestion",
         },
+        headers=acting_as(as_officer("stf_warden")),
     )
     assert decided.status_code == 200, decided.text
 

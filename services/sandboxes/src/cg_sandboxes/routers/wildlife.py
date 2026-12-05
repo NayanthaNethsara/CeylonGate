@@ -1,6 +1,5 @@
 from datetime import date
 
-from cg_common.web import InternalOnly
 from fastapi import APIRouter
 
 from cg_sandboxes.common import now_colombo
@@ -40,7 +39,7 @@ from cg_sandboxes.services.wildlife import (
     update_block_status,
 )
 
-router = APIRouter(prefix="/wildlife", tags=["wildlife"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/wildlife", tags=["wildlife"])
 
 
 @router.get("/parks", response_model=list[ParkOut])

@@ -59,7 +59,8 @@ async def approve(suggestion_id: str, grant: Capacity, session: Session) -> dict
     run = await gateway(
         "POST",
         "/internal/capacity",
-        json={"run_id": suggestion.target, "seats": CARRIAGE_SEATS, "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json={"run_id": suggestion.target, "seats": CARRIAGE_SEATS},
     )
     suggestion.status = "approved"
     suggestion.decided_by = grant.staff.id
@@ -323,7 +324,8 @@ async def create_train(body: TrainCreateIn, grant: Capacity) -> dict[str, Any]:
     return await gateway(
         "POST",
         "/internal/railways/trains",
-        json={**body.model_dump(mode="json", exclude_none=True), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(mode="json", exclude_none=True),
     )
 
 
@@ -332,7 +334,8 @@ async def update_train(train_no: str, body: TrainUpdateIn, grant: Capacity) -> d
     return await gateway(
         "PATCH",
         f"/internal/railways/trains/{train_no}",
-        json={**body.model_dump(mode="json", exclude_none=True), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(mode="json", exclude_none=True),
     )
 
 
@@ -341,7 +344,7 @@ async def retire_train(train_no: str, grant: Capacity) -> dict[str, Any]:
     return await gateway(
         "DELETE",
         f"/internal/railways/trains/{train_no}",
-        params={"decided_by": grant.staff.id},
+        actor=grant.actor,
     )
 
 
@@ -357,6 +360,7 @@ async def set_train_status(
     return await gateway(
         "POST",
         "/internal/state-changes",
+        actor=grant.actor,
         json={
             "service": "railways",
             "action": action,
@@ -365,7 +369,6 @@ async def set_train_status(
             "to_date": body.date_to.isoformat(),
             "delay_minutes": body.delay_minutes,
             "reason": body.reason,
-            "officer_id": grant.staff.id,
         },
     )
 
@@ -375,7 +378,8 @@ async def generate_runs(body: RunGenerateIn, grant: Capacity) -> dict[str, Any]:
     return await gateway(
         "POST",
         "/internal/railways/runs/generate",
-        json={**body.model_dump(mode="json", exclude_none=True), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(mode="json", exclude_none=True),
     )
 
 
@@ -384,7 +388,8 @@ async def update_run(run_id: str, body: RunUpdateIn, grant: Capacity) -> dict[st
     return await gateway(
         "PATCH",
         f"/internal/railways/runs/{run_id}",
-        json={**body.model_dump(mode="json", exclude_none=True), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(mode="json", exclude_none=True),
     )
 
 
@@ -393,7 +398,8 @@ async def add_carriage(run_id: str, body: AddCarriageIn, grant: Capacity) -> dic
     return await gateway(
         "POST",
         "/internal/capacity",
-        json={"run_id": run_id, "seats": body.seats, "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json={"run_id": run_id, "seats": body.seats},
     )
 
 
@@ -424,7 +430,8 @@ async def create_counter_booking(body: CounterBookingIn, grant: Capacity) -> dic
     return await gateway(
         "POST",
         "/internal/railways/bookings",
-        json={**body.model_dump(mode="json"), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(mode="json"),
     )
 
 
@@ -433,7 +440,7 @@ async def checkin_booking(pnr: str, grant: Capacity) -> dict[str, Any]:
     return await gateway(
         "POST",
         f"/internal/railways/bookings/{pnr}/check-in",
-        json={"decided_by": grant.staff.id},
+        actor=grant.actor,
     )
 
 
@@ -442,5 +449,5 @@ async def cancel_booking(pnr: str, grant: Capacity) -> dict[str, Any]:
     return await gateway(
         "POST",
         f"/internal/railways/bookings/{pnr}/cancel",
-        json={"decided_by": grant.staff.id},
+        actor=grant.actor,
     )

@@ -6,6 +6,7 @@ import httpx
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
 
+from cg_portal.access import citizen
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
 from cg_portal.citizen_ai.privacy.vault import PiiVault
@@ -24,11 +25,13 @@ A2A_STATE_LABELS = {
 
 
 async def call_gateway_mcp_tool(nic: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
-    return await gateway("POST", f"/internal/citizen/tools/{tool}", json={"nic": nic, "args": args})
+    return await gateway(
+        "POST", f"/internal/citizen/tools/{tool}", actor=citizen(nic), json={"args": args}
+    )
 
 
 async def call_citizen_a2a(nic: str, rpc: dict[str, Any]) -> dict[str, Any]:
-    return await gateway("POST", "/internal/citizen/a2a", json={"nic": nic, "rpc": rpc})
+    return await gateway("POST", "/internal/citizen/a2a", actor=citizen(nic), json={"rpc": rpc})
 
 
 def parse_a2a_task(rpc: dict[str, Any]) -> dict[str, Any]:
@@ -101,7 +104,7 @@ class ToolContext:
     ) -> dict[str, Any] | list[Any]:
         self.trace.append({"name": name, "kind": kind})
         try:
-            return await gateway(method, path, **kwargs)
+            return await gateway(method, path, actor=citizen(self.nic), **kwargs)
         except CGError as error:
             self.trace[-1]["status"] = "error"
             return {"error": error.code, "message": error.message}

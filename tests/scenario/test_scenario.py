@@ -3,7 +3,7 @@ import httpx2
 from fastmcp.utilities.tests import StreamingASGITransport
 
 from scripts.scenario import Clients, run_scenario
-from tests.system import INTERNAL_HEADERS, TODAY, Gateway
+from tests.system import PORTAL_HEADERS, TODAY, Gateway
 
 EVENT_FIELDS = {"id", "type", "ts", "trace_id", "data"}
 
@@ -44,7 +44,7 @@ async def test_full_government_scenario(gateway: Gateway) -> None:
                 portal=gateway.portal,
                 sovereign=gateway.sovereign,
                 hotel=hotel,
-                internal_token="test-internal-token",
+                internal_token="test-portal-token",
                 mcp_url="http://gw/mcp/",
                 mcp_client_factory=factory,
             )
@@ -54,6 +54,6 @@ async def test_full_government_scenario(gateway: Gateway) -> None:
         use_jwks_transport(None)
     assert [result.number for result in results] == list(range(1, 18))
 
-    events = (await gateway.client.get("/internal/events", headers=INTERNAL_HEADERS)).json()
+    events = (await gateway.client.get("/internal/events", headers=PORTAL_HEADERS)).json()
     assert events and all(EVENT_FIELDS <= set(event) for event in events)
     assert [event["id"] for event in events] == sorted(event["id"] for event in events)

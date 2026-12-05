@@ -112,12 +112,20 @@ async def _load_run(session: AsyncSession, run_id: str, lock: bool = False) -> t
     return run, train
 
 
-def _assign_seats(travel_class: str, prior_booked: int, seats: int) -> tuple[str, list[str]]:
-    coach = COACH_BY_CLASS.get(travel_class, "S1")
-    seat_numbers = [
-        f"{coach}-{number}" for number in range(prior_booked + 1, prior_booked + seats + 1)
-    ]
-    return coach, seat_numbers
+async def _assign_seats(session: AsyncSession, run: Run, seats: int) -> tuple[str, list[str]]:
+    """Seats numbered above every seat still held on the run, so a cancellation never hands out
+    a seat someone holds. Seeded passengers have no booking rows; they hold the first numbers."""
+    coach = COACH_BY_CLASS.get(run.travel_class, "B1")
+    held = await session.scalars(
+        select(RailBooking.seat_numbers).where(
+            RailBooking.run_id == run.run_id, RailBooking.status.in_(("booked", "checked_in"))
+        )
+    )
+    highest = max(
+        (int(seat.rsplit("-", 1)[1]) for numbers in held for seat in numbers or []), default=0
+    )
+    start = max(highest, run.booked_partner + run.booked_citizen) + 1
+    return coach, [f"{coach}-{start + offset}" for offset in range(seats)]
 
 
 async def _create_missing_runs(
@@ -446,8 +454,7 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
             )
         raise CGError("NO_AVAILABILITY", "Not enough places left")
 
-    prior_booked = run.booked_partner + run.booked_citizen
-    coach, seat_numbers = _assign_seats(run.travel_class, prior_booked, seats)
+    coach, seat_numbers = await _assign_seats(session, run, seats)
     fare_lkr = _fare_for(train, run.travel_class) * seats
 
     if body.channel == "partner":
@@ -595,18 +602,14 @@ async def rebook_booking(session: AsyncSession, pnr: str, new_run_id: str) -> Bo
         booking.seats,
         (await quota_policy(session)).release_hours,
     )
+    booking.coach, booking.seat_numbers = await _assign_seats(session, new_run, booking.seats)
     if booking.channel == "partner":
         old_run.booked_partner = max(0, old_run.booked_partner - booking.seats)
-        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
         new_run.booked_partner += booking.seats
     else:
         old_run.booked_citizen = max(0, old_run.booked_citizen - booking.seats)
-        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
         new_run.booked_citizen += booking.seats
-    coach = COACH_BY_CLASS.get(new_run.travel_class, "B1")
     booking.run_id = new_run.run_id
-    booking.coach = coach
-    booking.seat_numbers = [f"{coach}-{start_seat + offset}" for offset in range(booking.seats)]
     booking.fare_lkr = _fare_for(new_train, new_run.travel_class) * booking.seats
     await session.commit()
     return await get_booking(session, pnr)

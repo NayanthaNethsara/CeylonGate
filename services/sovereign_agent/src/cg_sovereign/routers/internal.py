@@ -6,15 +6,15 @@ from cg_common.sealing import unseal
 from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 
 from cg_sovereign.a2a_app import task_store
 from cg_sovereign.a2a_bridge import sync_task
-from cg_sovereign.cases import load_case, officer_decide, officer_request_info, warden_decide
+from cg_sovereign.cases import officer_decide, officer_request_info, warden_decide
 from cg_sovereign.clients import sandbox
 from cg_sovereign.db import Session
-from cg_sovereign.models import Case, CaseEvent, RuleValue
+from cg_sovereign.models import Case, RuleValue
 from cg_sovereign.policy import THRESHOLD_KEYS, thresholds
+from cg_sovereign.repositories import CaseRepository
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[InternalOnly])
 
@@ -76,12 +76,8 @@ def _summary(case: Case, now: datetime | None = None) -> CaseSummary:
 async def list_cases(
     session: Session, state: str | None = None, skill: str | None = None, limit: int = 50
 ) -> list[CaseSummary]:
-    query = select(Case).order_by(Case.sla_due_at.is_(None), Case.sla_due_at, Case.created_at)
-    if state:
-        query = query.where(Case.state == state)
-    if skill:
-        query = query.where(Case.skill == skill)
-    return [_summary(case) for case in await session.scalars(query.limit(min(limit, 200)))]
+    rows = await CaseRepository(session).list_cases(state=state, skill=skill, limit=limit)
+    return [_summary(case) for case in rows]
 
 
 class TimelineEntry(BaseModel):
@@ -140,9 +136,7 @@ async def _record(traveller: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _detail(session: Session, case: Case) -> CaseDetail:
-    events = await session.scalars(
-        select(CaseEvent).where(CaseEvent.case_id == case.id).order_by(CaseEvent.id)
-    )
+    events = await CaseRepository(session).list_events(case.id)
     travellers = [
         TravellerView(
             token=traveller["token"],
@@ -176,7 +170,7 @@ async def _detail(session: Session, case: Case) -> CaseDetail:
 
 @router.get("/cases/{case_id}", response_model=CaseDetail)
 async def read_case(case_id: str, session: Session) -> CaseDetail:
-    return await _detail(session, await load_case(session, case_id))
+    return await _detail(session, await CaseRepository(session).get_case(case_id))
 
 
 class DecisionIn(BaseModel):
@@ -189,7 +183,7 @@ class DecisionIn(BaseModel):
 
 @router.post("/cases/{case_id}/decision", response_model=CaseDetail)
 async def decide(case_id: str, body: DecisionIn, session: Session) -> CaseDetail:
-    case = await load_case(session, case_id)
+    case = await CaseRepository(session).get_case(case_id)
     if case.skill == "eta_application":
         if body.decision == "counter_offer":
             raise CGError("VALIDATION_ERROR", "ETA cases are approved or rejected")
@@ -214,7 +208,7 @@ class RequestInfoIn(BaseModel):
 @router.post("/cases/{case_id}/request-info", response_model=CaseDetail)
 async def request_info(case_id: str, body: RequestInfoIn, session: Session) -> CaseDetail:
     case = await officer_request_info(
-        session, await load_case(session, case_id), body.question, body.officer_id
+        session, await CaseRepository(session).get_case(case_id), body.question, body.officer_id
     )
     await sync_task(task_store(), case)
     return await _detail(session, case)
@@ -231,20 +225,15 @@ class Stats(BaseModel):
 
 @router.get("/stats", response_model=Stats)
 async def stats(session: Session) -> Stats:
+    repo = CaseRepository(session)
     now = datetime.now(UTC)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    awaiting_cases = list(
-        await session.scalars(select(Case).where(Case.state == "awaiting_officer"))
-    )
+    awaiting_cases = await repo.list_cases(state="awaiting_officer", limit=200)
     sla_breached = sum(1 for case in awaiting_cases if _sla_status(case, now) == "breached")
     sla_due_soon = sum(1 for case in awaiting_cases if _sla_status(case, now) == "due_soon")
-    decided = await session.scalar(
-        select(func.count()).select_from(Case).where(Case.decided_by.is_not(None))
-    )
-    overrides = await session.scalar(
-        select(func.count()).select_from(Case).where(Case.override.is_(True))
-    )
-    cases = await session.scalars(select(Case).where(Case.created_at >= today))
+    decided = await repo.count_decided()
+    overrides = await repo.count_overrides()
+    cases = await repo.list_cases_since(today)
     auto = sum(
         1
         for case in cases
@@ -254,8 +243,8 @@ async def stats(session: Session) -> Stats:
     return Stats(
         awaiting_officer=len(awaiting_cases),
         auto_approved_today=auto,
-        officer_decisions=decided or 0,
-        overrides=overrides or 0,
+        officer_decisions=decided,
+        overrides=overrides,
         sla_breached=sla_breached,
         sla_due_soon=sla_due_soon,
     )
@@ -275,11 +264,12 @@ async def update_rules(body: RulesIn, session: Session) -> dict[str, int]:
     unknown = set(body.values) - set(THRESHOLD_KEYS)
     if unknown:
         raise CGError("VALIDATION_ERROR", f"Unknown rule thresholds: {', '.join(sorted(unknown))}")
+    repo = CaseRepository(session)
     for key, value in body.values.items():
-        row = await session.get(RuleValue, key)
+        row = await repo.get_rule_value(key)
         if row is None:
-            session.add(RuleValue(key=key, value={"v": value}))
+            repo.add_rule_value(RuleValue(key=key, value={"v": value}))
         else:
             row.value = {"v": value}
-    await session.commit()
+    await repo.commit()
     return await thresholds(session)

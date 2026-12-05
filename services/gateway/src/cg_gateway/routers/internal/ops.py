@@ -3,13 +3,22 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.policy import PolicySnapshot, compare
 from cg_common.web import ActingActor, ActingOfficer
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
-from cg_gateway.policy import DEFAULTS, QUOTA_KEYS, policy_value, push_quota, set_policy_value
+from cg_gateway.policy import (
+    DEFAULTS,
+    QUOTA_KEYS,
+    applied_version,
+    policy_value,
+    push_quota,
+    record_snapshot,
+    set_policy_value,
+)
 from cg_gateway.repositories import AuditRepository, PartnerRepository
 from cg_gateway.sandbox import sandbox_call
 
@@ -534,18 +543,31 @@ async def read_policies(session: Session) -> dict[str, Any]:
     return {key: await policy_value(session, key) for key in DEFAULTS}
 
 
-class PolicyValuesIn(BaseModel):
-    values: dict[str, Any]
-
-
 @router.put("/policies")
-async def apply_policies(body: PolicyValuesIn, session: Session) -> dict[str, Any]:
+async def apply_policies(body: PolicySnapshot, session: Session) -> dict[str, Any]:
+    """Apply the portal's policy snapshot if it is newer than the one already applied."""
     unknown = set(body.values) - set(DEFAULTS)
     if unknown:
         raise CGError("VALIDATION_ERROR", f"Unknown policy keys: {', '.join(sorted(unknown))}")
-    for key, value in body.values.items():
-        await set_policy_value(session, key, value)
-    await session.commit()
-    if set(body.values) & set(QUOTA_KEYS):
+    if compare(body.version, await applied_version(session)) == "same":
+        await session.rollback()
+        return {"version": body.version, "applied": False}
+    changed = []
+    for key, value in sorted(body.values.items()):
+        if await policy_value(session, key) != value:
+            changed.append(key)
+            await set_policy_value(session, key, value)
+    await record_snapshot(session, body)
+    if set(changed) & set(QUOTA_KEYS):
+        # Before commit: if the sandboxes refuse, nothing is applied and the portal retries.
         await push_quota(session)
-    return await read_policies(session)
+    await append_audit(
+        session,
+        actor_type="system",
+        actor_id="gov-portal-api",
+        action="policy.applied",
+        resource=f"policy-v{body.version}",
+        outcome="allowed",
+        details={"version": body.version, "change_id": body.change_id, "changed": changed},
+    )
+    return {"version": body.version, "applied": True}

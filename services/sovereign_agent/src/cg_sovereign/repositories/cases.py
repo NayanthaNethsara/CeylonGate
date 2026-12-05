@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from cg_common.errors import CGError
 from sqlalchemy import func, select
@@ -55,8 +56,15 @@ class CaseRepository:
     async def list_cases_since(self, since: datetime) -> list[Case]:
         return list(await self.session.scalars(select(Case).where(Case.created_at >= since)))
 
-    async def get_rule_value(self, key: str) -> RuleValue | None:
-        return await self.session.get(RuleValue, key)
+    async def get_rule_value(self, key: str, *, lock: bool = False) -> RuleValue | None:
+        return await self.session.get(RuleValue, key, with_for_update=lock)
+
+    async def set_rule_value(self, key: str, value: dict[str, Any]) -> None:
+        row = await self.get_rule_value(key)
+        if row is None:
+            self.session.add(RuleValue(key=key, value=value))
+        else:
+            row.value = value
 
     def add_rule_value(self, rule_value: RuleValue) -> None:
         self.session.add(rule_value)

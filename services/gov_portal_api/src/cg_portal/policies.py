@@ -2,7 +2,7 @@ from datetime import date
 from typing import Any
 
 from cg_common.events import publish_event
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.catalogue import POLICIES
@@ -10,20 +10,43 @@ from cg_portal.clients import gateway, sovereign
 from cg_portal.models import PolicyChange, PolicyValue
 
 
+async def snapshot_version(session: AsyncSession) -> tuple[int, str | None]:
+    """The policy version and the approved change that produced it.
+
+    Every applied change raises one key's version by one, so the sum over all keys only grows.
+    """
+    version = await session.scalar(select(func.coalesce(func.sum(PolicyValue.version), 0)))
+    latest = await session.scalar(
+        select(PolicyChange.id)
+        .where(PolicyChange.applied.is_(True))
+        .order_by(PolicyChange.effective_from.desc(), PolicyChange.decided_at.desc())
+        .limit(1)
+    )
+    return int(version or 0), latest
+
+
 async def push_values(session: AsyncSession) -> None:
+    """Send the current policy to the gateway and the sovereign agent.
+
+    Safe to repeat: an enforcer ignores a version it already holds, so the policy job calls this
+    on every run and any enforcer that missed a push catches up.
+    """
     rows = {row.key: row.value.get("v") for row in await session.scalars(select(PolicyValue))}
-    gateway_values = {
-        POLICIES[key].remote_key: value
-        for key, value in rows.items()
-        if key in POLICIES and POLICIES[key].target == "gateway"
-    }
-    sovereign_values = {
-        POLICIES[key].remote_key: int(value)
-        for key, value in rows.items()
-        if key in POLICIES and POLICIES[key].target == "sovereign"
-    }
-    await gateway("PUT", "/internal/policies", json={"values": gateway_values})
-    await sovereign("PUT", "/internal/rules", json={"values": sovereign_values})
+    version, change_id = await snapshot_version(session)
+
+    def values_for(target: str) -> dict[str, Any]:
+        return {
+            POLICIES[key].remote_key: int(value) if target == "sovereign" else value
+            for key, value in rows.items()
+            if key in POLICIES and POLICIES[key].target == target
+        }
+
+    for target, call, path in (
+        ("gateway", gateway, "/internal/policies"),
+        ("sovereign", sovereign, "/internal/rules"),
+    ):
+        snapshot = {"version": version, "change_id": change_id, "values": values_for(target)}
+        await call("PUT", path, json=snapshot)
 
 
 def _today() -> date:

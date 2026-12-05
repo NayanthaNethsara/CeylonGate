@@ -1,7 +1,9 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from cg_common.errors import CGError
+from cg_common.policy import SNAPSHOT_KEY, PolicySnapshot, compare
 from cg_common.sealing import unseal
 from cg_common.web import ActingOfficer, internal_only
 from fastapi import APIRouter
@@ -12,10 +14,11 @@ from cg_sovereign.a2a_bridge import sync_task
 from cg_sovereign.cases import officer_decide, officer_request_info, warden_decide
 from cg_sovereign.clients import sandbox
 from cg_sovereign.db import Session
-from cg_sovereign.models import Case, RuleValue
+from cg_sovereign.models import Case
 from cg_sovereign.policy import THRESHOLD_KEYS, thresholds
 from cg_sovereign.repositories import CaseRepository
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[internal_only("portal")])
 
 
@@ -252,26 +255,26 @@ async def stats(session: Session) -> Stats:
     )
 
 
-class RulesIn(BaseModel):
-    values: dict[str, int]
-
-
 @router.get("/rules")
 async def read_rules(session: Session) -> dict[str, int]:
     return await thresholds(session)
 
 
 @router.put("/rules")
-async def update_rules(body: RulesIn, session: Session) -> dict[str, int]:
+async def update_rules(body: PolicySnapshot, session: Session) -> dict[str, Any]:
+    """Apply the portal's rule thresholds if the snapshot is newer than the one applied."""
     unknown = set(body.values) - set(THRESHOLD_KEYS)
     if unknown:
         raise CGError("VALIDATION_ERROR", f"Unknown rule thresholds: {', '.join(sorted(unknown))}")
     repo = CaseRepository(session)
+    marker = await repo.get_rule_value(SNAPSHOT_KEY, lock=True)
+    applied = int(marker.value.get("version", 0)) if marker else 0
+    if compare(body.version, applied) == "same":
+        await session.rollback()
+        return {"version": body.version, "applied": False}
     for key, value in body.values.items():
-        row = await repo.get_rule_value(key)
-        if row is None:
-            repo.add_rule_value(RuleValue(key=key, value={"v": value}))
-        else:
-            row.value = {"v": value}
+        await repo.set_rule_value(key, {"v": int(value)})
+    await repo.set_rule_value(SNAPSHOT_KEY, {"version": body.version, "change_id": body.change_id})
     await repo.commit()
-    return await thresholds(session)
+    logger.info("Applied policy version %s (change %s)", body.version, body.change_id)
+    return {"version": body.version, "applied": True}

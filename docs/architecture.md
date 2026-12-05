@@ -57,7 +57,7 @@ flowchart LR
 |---|---|---|---|
 | Gateway (`cg_gateway`) | Partners (MCP, A2A, consent, partner portal), web app (consent, partner portal) | `gw` schema: partners, keys, consents, bookings index, meter events, audit chain, A2A routes, webhooks, service switches, gateway policy values | Sandboxes, sovereign agent, portal (citizen A2A callbacks), partner webhooks |
 | Ministry sandboxes (`cg_sandboxes`) | Internal only | `sbx` schema: trains, runs, rail bookings, parks, blocks, slots, permits, group requests, refunds, immigration records, ETAs, citizen registry, quota settings | Nothing |
-| Sovereign agent (`cg_sovereign`) | Internal only (gateway forwards A2A to it) | `sov` schema: cases, case events, pending queries, rule thresholds; `public.tasks` (A2A task store) | Sandboxes, gateway, LLM |
+| Sovereign agent (`cg_sovereign`) | Internal only (gateway forwards A2A to it) | `sov` schema: cases, case events, pending queries, rule thresholds, A2A task store (`sov.tasks`) | Sandboxes, gateway, LLM |
 | Gov portal API (`cg_portal`) | Web app | `portal` schema: departments, offices, staff, roles and permissions, field updates, capacity suggestions, policy values and changes, citizen sessions, messages, memory, pending actions, email outbox | Gateway, sovereign agent, LLM |
 | Hotel agent (`cg_hotel`, demo) | Cinnamon web app | In-memory trip sessions and room holds | Gateway only (public surface), LLM |
 
@@ -187,7 +187,9 @@ Every service returns errors as `{"error": {"code", "message", "trace_id"}}`. Co
 Each Python service follows the same layers:
 
 ```
-main.py           app factory, lifespan (connect, create tables, seed an empty dev database, background jobs)
+main.py           app factory, lifespan (connect, check the schema is at the latest migration,
+                  seed an empty dev database, background jobs)
+migrations/       Alembic history for the service's schema (version table lives in that schema)
 routers/          HTTP routes: validation, access checks, response models
 services/         business logic shared by routes and background jobs
 repositories/     SQLAlchemy queries for one aggregate
@@ -200,7 +202,15 @@ The gateway adds `pipeline/` (the policy checks), `tools.py` (MCP tool executors
 
 The web apps use React Router views, TanStack Query hooks in `lib/queries.ts`, one fetch wrapper in `lib/api.ts`, and shadcn components in `components/ui`.
 
-## 8. Configuration
+## 8. Database migrations
+
+Each service owns one PostgreSQL schema and one Alembic history in `<package>/migrations`. `cg_common.migrations` holds the shared runner: `python -m cg_common.migrations <package> ...` (wrapped by `make migrate`) upgrades to the latest revision, and `require_current` makes each service refuse to start when its schema is behind. Docker Compose runs a `<service>-migrate` job before each service; any other platform should run the same command as a one-off job before rolling out a new version.
+
+Each service's connections put its own schema first on the search path. Models are schema-qualified anyway; this only lets the A2A SDK's unqualified `tasks` table resolve to `sov.tasks`, which the sovereign migrations own (`A2ATask` in `models.py`).
+
+To change a table: edit the model, run `make migration pkg=cg_gateway m="add partner tier"` against a database at the latest revision, review the generated `000N_*.py` file, then run `make migrate`. `tests/common/test_migrations.py` fails if any model differs from what its migrations build.
+
+## 9. Configuration
 
 All Python services read one `Settings` class (`cg_common.config`) from the environment or `.env`; `.env.example` lists every variable. Groups:
 
@@ -214,6 +224,8 @@ With `APP_ENV=production`, services refuse to start unless auth is WSO2, the int
 
 Web apps read `NEXT_PUBLIC_*` variables at build time (the prefix is kept from an earlier Next.js version).
 
-## 9. Testing
+## 10. Testing
 
-`tests/system.py` starts every service in-process, wires their HTTP clients to each other with ASGI transports, resets each schema in the `ceylongate_test` database and pins the date. Model calls are replaced with deterministic stubs. `tests/scenario/` runs the same 17-step walkthrough as `make scenario`, which instead drives running services over HTTP.
+`tests/system.py` starts every service in-process, wires their HTTP clients to each other with ASGI transports, resets each schema in the `ceylongate_test` database (creating tables from the models for speed, which the migration check keeps honest) and pins the date. Model calls are replaced with deterministic stubs. `tests/scenario/` runs the same 17-step walkthrough as `make scenario`, which instead drives running services over HTTP.
+
+CI (`.github/workflows/ci.yml`) runs on pull requests and pushes to `main` and `dev/**`: ruff, the migration check and the full suite against PostgreSQL and Redis service containers, and lint, format check and build for both web apps.

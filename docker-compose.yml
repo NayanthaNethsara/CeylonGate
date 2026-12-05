@@ -224,11 +224,11 @@ services:
       gateway:
         condition: service_healthy
     env_file:
-      - path: .env
+      - path: .env.hotel
         required: false
     environment:
-      GATEWAY_URL: http://gateway:8000
-      PUBLIC_HOTEL_AGENT_URL: http://hotel-agent:8100
+      HOTEL_GATEWAY_URL: http://gateway:8000
+      HOTEL_PUBLIC_URL: http://hotel-agent:8100
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck

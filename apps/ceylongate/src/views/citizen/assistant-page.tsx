@@ -642,7 +642,7 @@ export function AssistantPage() {
                   {notifications.data?.slice(0, 3).map((item) => (
                     <div key={item.id} className="rounded-md border p-2 text-xs">
                       <div className="font-medium text-foreground">{item.subject}</div>
-                      <div className="text-muted-foreground line-clamp-2">{item.body}</div>
+                      <div className="line-clamp-2 text-muted-foreground">{item.body}</div>
                     </div>
                   ))}
                 </div>

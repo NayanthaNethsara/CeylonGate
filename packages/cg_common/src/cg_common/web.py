@@ -18,6 +18,9 @@ AcceptedApps = Callable[[Settings], tuple[str, ...]]
 def create_service_app(
     service_name: str, accepted_apps: AcceptedApps | None = None, **kwargs: object
 ) -> FastAPI:
+    settings = get_settings()
+    if settings.app_env == "production" and (problems := settings.production_problems()):
+        raise RuntimeError(f"{service_name} refuses to start: {'; '.join(problems)}")
     app = FastAPI(title=service_name, **kwargs)  # type: ignore[arg-type]
     app.state.accepted_apps = accepted_apps
     setup_telemetry(service_name, app)

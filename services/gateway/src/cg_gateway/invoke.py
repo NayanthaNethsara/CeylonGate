@@ -33,8 +33,5 @@ async def invoke_tool(
         environment=environment,
     )
     async with get_database().session() as session:
-        writes = action.booking or name.endswith(
-            ("cancel_booking", "cancel_permit", "rebook_booking", "reschedule_permit")
-        )
-        sandboxed = environment == "sandbox" and writes
+        sandboxed = environment == "sandbox" and action.writes
         return await run_pipeline(session, ctx, simulate if sandboxed else executor)

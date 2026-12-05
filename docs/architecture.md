@@ -1,0 +1,219 @@
+# CeylonGate architecture
+
+This document describes how the system works today. For gaps and recommended changes, see [architecture-review.md](architecture-review.md).
+
+## 1. What the system does
+
+CeylonGate lets three kinds of caller use government services, each through a governed path:
+
+| Caller | How they reach government services | Example |
+|---|---|---|
+| **Partner agents** (private companies' AI agents) | Public MCP tools and an A2A endpoint on the gateway, with an agent key and, for anything personal, the guest's consent | A hotel agent books a train seat and a safari permit for a guest |
+| **Citizens** | The government web app and its multilingual AI assistant, signed in with their NIC | A citizen books seats in Sinhala, or asks the warden for a group permit |
+| **Government staff** | The government web app, signed in with an official account and MFA, limited by role, department and office | A warden closes a park block; an immigration officer decides a flagged ETA |
+
+Every call that touches a government system passes through the gateway's policy pipeline or an audited internal route, and lands in one tamper-evident audit chain.
+
+## 2. Components and networks
+
+```mermaid
+flowchart LR
+  subgraph edge["edge-net (public)"]
+    web["CeylonGate web :3000"]
+    cweb["Cinnamon web :3001 (demo)"]
+  end
+  subgraph partner["partner-net"]
+    hotel["Hotel agent :8100 (demo)"]
+  end
+  subgraph gov["gov-net (internal)"]
+    gw["Gateway :8000"]
+    portal["Gov portal API :8030"]
+    sov["Sovereign agent :8020"]
+    sbx["Ministry sandboxes :8010"]
+    pg[("PostgreSQL\ngw / sbx / sov / portal")]
+    redis[("Redis")]
+  end
+  idp["WSO2 Asgardeo"]
+  llm["Gemini / Gemma / vLLM"]
+
+  cweb --> hotel
+  hotel -- "MCP + A2A + consent API" --> gw
+  web -- "consent, partner portal" --> gw
+  web -- "staff, citizen, admin" --> portal
+  portal -- "internal" --> gw
+  portal -- "internal" --> sov
+  gw -- "internal" --> sbx
+  gw -- "A2A (internal)" --> sov
+  sov -- "internal" --> sbx
+  sov -- "task updates" --> gw
+  gw -- "citizen task updates" --> portal
+  gw & portal & sov & sbx --> pg
+  gw & portal --> redis
+  web & cweb & hotel -.-> idp
+  portal & sov & hotel -.-> llm
+```
+
+| Service | Exposed to | Owns | Talks to |
+|---|---|---|---|
+| Gateway (`cg_gateway`) | Partners (MCP, A2A, consent, partner portal), web app (consent, partner portal) | `gw` schema: partners, keys, consents, bookings index, meter events, audit chain, A2A routes, webhooks, service switches, gateway policy values | Sandboxes, sovereign agent, portal (citizen A2A callbacks), partner webhooks |
+| Ministry sandboxes (`cg_sandboxes`) | Internal only | `sbx` schema: trains, runs, rail bookings, parks, blocks, slots, permits, group requests, refunds, immigration records, ETAs, citizen registry, quota settings | Nothing |
+| Sovereign agent (`cg_sovereign`) | Internal only (gateway forwards A2A to it) | `sov` schema: cases, case events, pending queries, rule thresholds; `public.tasks` (A2A task store) | Sandboxes, gateway, LLM |
+| Gov portal API (`cg_portal`) | Web app | `portal` schema: departments, offices, staff, roles and permissions, field updates, capacity suggestions, policy values and changes, citizen sessions, messages, memory, pending actions, email outbox | Gateway, sovereign agent, LLM |
+| Hotel agent (`cg_hotel`, demo) | Cinnamon web app | In-memory trip sessions and room holds | Gateway only (public surface), LLM |
+
+`packages/cg_common` is shared by every Python service: settings, token verification, error model, DB and cache wrappers, audit hashing, ES256 signing, sealing (Fernet) for PII at rest, quota arithmetic, structured LLM calls and telemetry.
+
+## 3. Identity and trust
+
+### Token kinds
+
+`cg_common.auth.principal_from_claims` turns a verified JWT into a `Principal`:
+
+| Kind | How it is recognised | Channel | Used for |
+|---|---|---|---|
+| `partner_agent` | `cg_partner_id` claim, or Asgardeo `aut` of `AGENT`/`APPLICATION` | partner | Read-only MCP tools, consent requests |
+| `obo` | `act.sub` claim (RFC 8693 token exchange: guest token + agent token) | partner | Bookings and A2A tasks for a consenting guest |
+| `user` | anything else | citizen | Citizens, staff and partner-portal users in the web app |
+
+`AUTH_PROVIDER=wso2` verifies against the Asgardeo JWKS. `AUTH_PROVIDER=local` verifies HS256 tokens signed with `LOCAL_JWT_SECRET`; the gateway then also offers `POST /local/oauth2/token` (client credentials and token exchange) and the portal and hotel agent offer demo sign-in.
+
+### Binding rules
+
+- **App binding.** Tokens carry the client they were issued to (`aud`, `azp`). The portal accepts only the government web app's client IDs, the hotel agent only Cinnamon's, and consent approval and the partner portal only the government web app's. This stops a token from one app being replayed against another.
+- **Staff.** The portal maps the verified email to `portal.staff`, refuses suspended accounts, requires the staff client ID when configured, and requires an MFA method in `amr`/`acr` (from the access token or the `X-CG-Id-Token` ID token, which must match `sub`, app and `at_hash`).
+- **Partner agents.** The gateway resolves the partner from the agent's client ID, then requires a live registered key (not revoked, not expired, right environment, allowed IP), an active partner, and the scope on all three of token, partner grant and key.
+- **MCP resource.** `/mcp` answers 401 with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource`, and rejects user tokens.
+- **Internal calls.** Service-to-service calls carry `X-Internal-Token`. Internal routes trust the caller for the acting identity (officer ID, citizen NIC), so only the portal and other government services may hold this token.
+
+## 4. The gateway policy pipeline
+
+Every MCP tool call, every partner A2A task and every citizen booking runs `cg_gateway.pipeline.run_pipeline`. The checks run in order and stop at the first refusal:
+
+| Step | Refuses with | Rule |
+|---|---|---|
+| `authenticate` | `UNAUTHENTICATED`, `FORBIDDEN` | Valid token; partner tokens must map to a registered partner and carry the MCP resource audience |
+| `partner_status` | `PARTNER_REVOKED`, `PARTNER_PENDING` | Redis revocation cache first, then the database |
+| `credential` | `KEY_REVOKED`, `KEY_EXPIRED`, `WRONG_ENVIRONMENT`, `IP_NOT_ALLOWED` | Live key, matching `X-CG-Environment`, IP allowlist; sandbox keys never run delegated tasks |
+| `service_enabled` | `SERVICE_PAUSED` | Service switch in `gw.service_catalogue` (kill switch for partners and citizens) |
+| `scope` | `SCOPE_MISSING` | Scope on token, partner and key |
+| `idempotency` | (returns the stored result) | A retried booking with the same `Idempotency-Key` from the same partner gets the first result, before consent and limits are re-checked |
+| `consent` | `CONSENT_REQUIRED`, `CONSENT_INVALID`, `CONSENT_EXCEEDED` | Consent ID in `X-CG-Consent`, OBO token for the same guest, unexpired, item matches the action and target, single use, travellers covered, pax and fee within limits |
+| `rate_limit` | `RATE_LIMITED` | Per-partner token bucket in Redis |
+| `identity_limit` | `IDENTITY_LIMIT` | Per-traveller limits per run and per day across all channels |
+| `quota` | `NO_PARTNER_AVAILABILITY`, `NO_AVAILABILITY`, `RUN_CANCELLED`, `BLOCK_CLOSED` | Citizen reserve: partners cannot take seats or slots held for citizens until the release window |
+| `execute` | upstream errors | Calls the ministry system, or simulates for sandbox keys |
+
+After a successful call the gateway marks the consent item used, stores the idempotency result, appends an `allowed` audit entry, records the fee (unless billed on completion), and publishes events. A refused call rolls back and appends a `refused:<CODE>` audit entry naming the step.
+
+Citizens use the same pipeline through `POST /internal/citizen/tools/{tool}`: the portal authenticates the citizen and the gateway builds a citizen principal from the NIC. Partner-only steps are skipped; quota and identity limits still apply, and citizen fees are zero.
+
+## 5. Main flows
+
+### 5.1 Partner booking with consent (MCP)
+
+```mermaid
+sequenceDiagram
+  participant G as Guest
+  participant H as Hotel agent
+  participant GW as Gateway
+  participant W as Gov web app
+  participant S as Sandboxes
+  H->>GW: railways.search_trains, wildlife.search_slots (agent token)
+  H->>GW: POST /consents/requests (OBO token, items, travellers)
+  GW-->>H: consent_url + traveller tokens (documents sealed, never returned)
+  G->>W: open consent_url, sign in, approve
+  W->>GW: POST /consents/requests/{id}/approve
+  H->>GW: railways.book_seats (OBO token, X-CG-Consent, traveller tokens)
+  GW->>GW: pipeline checks
+  GW->>S: POST /railways/bookings (document numbers)
+  GW-->>H: booking, fee_lkr, trace_id
+```
+
+Partners never see passport or NIC numbers after the consent request: the gateway seals them and hands back per-traveller tokens.
+
+### 5.2 Delegated sensitive services (A2A)
+
+Partners (or citizens, for group permits) send `SendMessage` to `POST /a2a/sovereign`. The gateway runs the pipeline, replaces any caller metadata with its own (partner, consent, unsealed traveller documents), forwards to the sovereign agent, and records an `A2ARoute`.
+
+The sovereign agent opens a `Case` and moves it through a checked state machine (`state.py`):
+
+```
+submitted -> working -> input_required <-> working -> awaiting_officer -> completed | rejected
+```
+
+- **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief; the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
+- **Group safari permit.** Always goes to the warden, with an AI brief. The warden approves, rejects or counter-offers a start time; a counter-offer goes back to the requester as `input_required`.
+
+Every state change calls the gateway's `/internal/a2a/updates`, which syncs the route, bills on completion, sends a signed webhook to the partner (with retries) or, for citizens, notifies the portal so the assistant and mock email reflect it.
+
+### 5.3 Citizen assistant
+
+`cg_portal.citizen_ai` runs one turn per request:
+
+1. **Guardrails.** Pattern checks for prompt injection and abuse, optionally Google Model Armor.
+2. **PII vault.** NICs, passports and phone numbers are replaced with tokens (`SELF`, `NIC_1`, ...) before anything reaches the model; the vault is sealed in the session row.
+3. **Agents.** An ADK `LoopAgent` runs a coordinator with railways, wildlife and account specialists, then a response verifier that can send the draft back once.
+4. **Confirm before acting.** Tools that change anything (bookings, cancellations, group requests, refunds, consent withdrawal) only create a sealed `CitizenPendingAction`. Nothing happens until the citizen presses Confirm, which claims the action under a row lock and executes it through the gateway.
+5. **Memory.** Sessions keep a rolling summary and recent messages; per-citizen memory keeps preferred language, companions and open requests.
+
+### 5.4 Officer field updates (Command Box)
+
+Wardens and railways supervisors type what changed, in Sinhala, Tamil or English. The officer model parses it into structured changes (close or open a block, cancel, delay or restore a train, ...) restricted to the officer's own department and office. The draft shows the number of partner and citizen bookings affected. On confirm the portal calls the gateway's `/internal/state-changes`, which updates the ministry system, audits it and publishes `state.changed` for partners and dashboards. A manual park-operations page does the same without AI.
+
+### 5.5 Capacity and citizen quota
+
+Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%). Partners cannot book into it until `quota.release_hours` before departure. The portal scans the next 14 days every 30 seconds for runs above 85% load and suggests an extra carriage with an AI explanation; the supervisor approves, and the added seats are split by the same ratio.
+
+### 5.6 Policy governance
+
+Policy values (fees, limits, quota ratios, consent lifetime, ETA thresholds) live in `portal.policy_values`. A department or platform admin proposes a change with a reason and an effective date; a different platform admin must approve it (enforced by a database check constraint). Approved changes apply on their effective date and are pushed to the gateway (`/internal/policies`), the sovereign agent (`/internal/rules`) and, through the gateway, the sandboxes (`/admin/quota`).
+
+### 5.7 Partner lifecycle
+
+Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner sets the Redis flag, ends all its active consents and refuses the next call.
+
+### 5.8 Audit and events
+
+`gw.audit_log` is an append-only hash chain: each row's hash covers the previous hash and the row's fields. Appends are serialised with a PostgreSQL advisory lock. `/internal/audit/verify` recomputes the chain; `/internal/audit/export` returns a bundle with a detached ES256 signature. Auditors can follow one trace ID across audit rows, fees, bookings and webhooks.
+
+Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, ...) are published to a Redis channel with a replay buffer. Partners read their own events at `GET /events` on the gateway; staff read all events at `GET /events` on the portal. Both are SSE with `Last-Event-ID` replay.
+
+## 6. Errors
+
+Every service returns errors as `{"error": {"code", "message", "trace_id"}}`. Codes and HTTP statuses are defined once in `cg_common.errors`. Internal calls re-raise the upstream code, so a refusal deep in the sandboxes reaches the caller unchanged. MCP tools return the same body inside a `ToolError`; A2A returns it in the JSON-RPC `error.data`.
+
+## 7. Code layout
+
+Each Python service follows the same layers:
+
+```
+main.py           app factory, lifespan (connect, create tables, seed an empty dev database, background jobs)
+routers/          HTTP routes: validation, access checks, response models
+services/         business logic shared by routes and background jobs
+repositories/     SQLAlchemy queries for one aggregate
+models.py         ORM tables, one PostgreSQL schema per service
+schemas/          request and response models, where a service has many (sandboxes)
+seed.py           demo data
+```
+
+The gateway adds `pipeline/` (the policy checks), `tools.py` (MCP tool executors) and `mcp_server.py`. The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence). The sandboxes add `mcp_servers/` (internal operations MCP servers for railways and wildlife).
+
+The web apps use React Router views, TanStack Query hooks in `lib/queries.ts`, one fetch wrapper in `lib/api.ts`, and shadcn components in `components/ui`.
+
+## 8. Configuration
+
+All Python services read one `Settings` class (`cg_common.config`) from the environment or `.env`; `.env.example` lists every variable. Groups:
+
+- Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`
+- Secrets: `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
+- Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs, `STAFF_MFA_*`
+- Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `PARTNER_MODEL`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
+- Partner demo: `HOTEL_*`
+
+With `APP_ENV=production`, services refuse to start unless auth is WSO2, the internal token and PII key are not defaults, a signing key is configured and staff MFA is required.
+
+Web apps read `NEXT_PUBLIC_*` variables at build time (the prefix is kept from an earlier Next.js version).
+
+## 9. Testing
+
+`tests/system.py` starts every service in-process, wires their HTTP clients to each other with ASGI transports, resets each schema in the `ceylongate_test` database and pins the date. Model calls are replaced with deterministic stubs. `tests/scenario/` runs the same 17-step walkthrough as `make scenario`, which instead drives running services over HTTP.

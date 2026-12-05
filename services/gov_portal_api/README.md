@@ -1,6 +1,6 @@
 # Gov portal API (`cg_portal`, port 8030)
 
-Back end for the government web app: officers, administrators, auditors and citizens. Every staff route declares its permission (`access.py`), and role, department and office come from `portal.staff` (decision D3).
+Back end for the government web app: officers, administrators, auditors and citizens. Every staff route declares its permission (`access.py`). Role, department and office come from `portal.staff`, never from the token, so access changes take effect immediately.
 
 ## Routes
 
@@ -17,9 +17,13 @@ Back end for the government web app: officers, administrators, auditors and citi
 
 Background jobs: the capacity scan runs every 30 seconds, and approved policy changes are applied at their effective date every 60 seconds.
 
+## Layout
+
+`routers/` (one per area), `services/command_box.py`, `repositories/`, `access.py` (staff and citizen access), `catalogue.py` (roles, permissions, policy keys), `policies.py` (apply and push policy values), `demand.py` (capacity scan), and `citizen_ai/` (assistant runtime, ADK agents, tools, guardrails, PII vault, memory, persistence, mock email).
+
 ## Settings
 
-`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `INTERNAL_SERVICE_TOKEN`, `GATEWAY_URL`, `SOVEREIGN_AGENT_URL`, `OFFICER_MODEL_*`, `CITIZEN_MODEL_*`, `GOOGLE_API_KEY`. Without a model, the Command Box and capacity text fall back to rules, and the citizen assistant says it is unavailable.
+`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `INTERNAL_SERVICE_TOKEN`, `GATEWAY_URL`, `SOVEREIGN_AGENT_URL`, `OFFICER_MODEL_*`, `CITIZEN_MODEL_*`, `GOOGLE_API_KEY`. Without a model, the Command Box, capacity explanations and partner summaries return `SERVICE_UNAVAILABLE`, and the citizen assistant says it is unavailable. The manual park-operations page works without a model.
 
 ## Run alone
 

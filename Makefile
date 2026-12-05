@@ -73,6 +73,7 @@ lint:
 
 build-web:
 	pnpm --dir apps/ceylongate build
+	pnpm --dir apps/cinnamon-concierge build
 
 up:
 	docker compose up --build --remove-orphans

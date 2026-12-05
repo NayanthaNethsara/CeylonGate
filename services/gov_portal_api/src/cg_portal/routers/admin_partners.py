@@ -59,7 +59,8 @@ async def approve(application_id: str, body: ApproveIn, grant: ManagePartners) -
     return await gateway(
         "POST",
         f"/internal/applications/{application_id}/approve",
-        json={**body.model_dump(), "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(),
     )
 
 
@@ -72,7 +73,8 @@ async def reject(application_id: str, body: RejectIn, grant: ManagePartners) -> 
     return await gateway(
         "POST",
         f"/internal/applications/{application_id}/reject",
-        json={"note": body.note, "decided_by": grant.staff.id},
+        actor=grant.actor,
+        json={"note": body.note},
     )
 
 
@@ -85,6 +87,4 @@ async def partners(_grant: ManagePartners) -> list[dict[str, Any]]:
 async def partner_access(
     partner_id: str, action: Literal["revoke", "reinstate"], grant: ManagePartners
 ) -> dict[str, Any]:
-    return await gateway(
-        "POST", f"/internal/partners/{partner_id}/{action}", json={"decided_by": grant.staff.id}
-    )
+    return await gateway("POST", f"/internal/partners/{partner_id}/{action}", actor=grant.actor)

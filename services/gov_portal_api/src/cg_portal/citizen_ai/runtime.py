@@ -13,6 +13,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from cg_portal.access import citizen
 from cg_portal.citizen_ai.guardrails import (
     ModelArmorClient,
     build_adk_callbacks,
@@ -282,7 +283,8 @@ async def _dispatch_confirmed(
         result = await gateway(
             "POST",
             "/internal/wildlife/refunds",
-            json={"body": args, "officer_id": "citizen"},
+            actor=citizen(nic),
+            json={"body": args},
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
         await send_mock_email(
@@ -299,7 +301,7 @@ async def _dispatch_confirmed(
         result = await gateway(
             "POST",
             f"/internal/consents/{consent_id}/withdraw",
-            json={"user_ref": owner_ref},
+            actor=citizen(nic),
         )
         await store.record_trip_fact(owner_ref, {"type": "consent_withdrawn", "summary": summary})
         await send_mock_email(

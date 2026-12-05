@@ -8,7 +8,9 @@ from tests.pg_test_db import TEST_CACHE_URL, TEST_DATABASE_URL
 os.environ["AUTH_PROVIDER"] = "local"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["CACHE_URL"] = TEST_CACHE_URL
-os.environ["INTERNAL_SERVICE_TOKEN"] = "test-internal-token"
+os.environ["INTERNAL_TOKEN_PORTAL"] = "test-portal-token"
+os.environ["INTERNAL_TOKEN_GATEWAY"] = "test-gateway-token"
+os.environ["INTERNAL_TOKEN_SOVEREIGN"] = "test-sovereign-token"
 os.environ["PII_HASH_KEY"] = "test-pii-key"
 os.environ["GOOGLE_API_KEY"] = ""
 os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ""
@@ -31,13 +33,10 @@ os.environ["PUBLIC_GATEWAY_URL"] = "http://localhost:8000"
 os.environ["GOV_WEB_URL"] = "http://localhost:3000"
 os.environ["HOTEL_AGENT_URL"] = "http://localhost:8100"
 
-from tests.system import INTERNAL_HEADERS, Gateway, build_system  # noqa: E402
+from tests.system import Gateway, build_system  # noqa: E402
 
 
 @pytest.fixture
 async def gateway(monkeypatch) -> AsyncIterator[Gateway]:
     async for system in build_system(monkeypatch):
         yield system
-
-
-__all__ = ["INTERNAL_HEADERS"]

@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from tests.system import RUN, TODAY, Gateway
+from tests.system import RUN, TODAY, Gateway, as_citizen
 
 WARDEN = "k.perera@wildlife.gov.lk"
 OFFICER = "r.jayasinghe@immigration.gov.lk"
@@ -132,9 +132,9 @@ async def test_capacity_suggestion_and_split(gateway: Gateway) -> None:
         "POST",
         "/internal/citizen/tools/railways.book_seats",
         json={
-            "nic": "198845601234",
-            "args": {"run_id": RUN, "travellers": ["198845601234", "C2", "C3", "C4", "C5", "C6"]},
+            "args": {"run_id": RUN, "travellers": ["198845601234", "C2", "C3", "C4", "C5", "C6"]}
         },
+        actor=as_citizen("198845601234"),
     )
     from cg_portal.db import get_database
     from cg_portal.demand import scan
@@ -179,7 +179,8 @@ async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
     await gateway.internal(
         "POST",
         "/internal/citizen/tools/wildlife.book_permit",
-        json={"nic": "903450342V", "args": {"slot_id": "yala-b5-2026-12-06-morning", "pax": 4}},
+        json={"args": {"slot_id": "yala-b5-2026-12-06-morning", "pax": 4}},
+        actor=as_citizen("903450342V"),
     )
     bookings = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()
     assert bookings[0]["service"] == "wildlife" and bookings[0]["channel"] == "citizen"
@@ -338,7 +339,8 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
         await gateway.internal(
             "POST",
             "/internal/citizen/tools/railways.book_seats",
-            json={"nic": "903450342V", "args": {"run_id": RUN, "travellers": ["903450342V"]}},
+            json={"args": {"run_id": RUN, "travellers": ["903450342V"]}},
+            actor=as_citizen("903450342V"),
         )
     ).json()
     bookings = (

@@ -6,7 +6,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from httpx import ASGITransport, AsyncClient
 
 from tests.railways.conftest import TODAY
-from tests.system import INTERNAL_HEADERS
+from tests.system import GATEWAY_HEADERS
 
 RUN = "1005-2026-12-05-second"
 
@@ -128,7 +128,7 @@ async def test_railways_operations_mcp_server(railways_client: AsyncClient) -> N
     def factory(**kwargs) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             transport=ASGITransport(app=app),
-            headers={**INTERNAL_HEADERS, **(kwargs.get("headers") or {})},
+            headers={**GATEWAY_HEADERS, **(kwargs.get("headers") or {})},
             timeout=kwargs.get("timeout", 30.0),
         )
 

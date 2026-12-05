@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from cg_common.migrations import require_current
-from cg_common.web import create_service_app
+from cg_common.web import create_service_app, internal_only
 from fastapi import FastAPI
 
 from cg_sandboxes.db import get_database
@@ -31,8 +31,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await database.dispose()
 
 
+# Ministry systems answer only the gateway and the sovereign agent.
+CALLERS = ("gateway", "sovereign")
+
 app = create_service_app("sandboxes", lifespan=lifespan)
 for module in (railways, wildlife, immigration, citizens, admin):
-    app.include_router(module.router)
-app.mount("/mcp/railways", RequireInternalToken(railways_mcp_app))
-app.mount("/mcp/wildlife", RequireInternalToken(wildlife_mcp_app))
+    app.include_router(module.router, dependencies=[internal_only(*CALLERS)])
+app.mount("/mcp/railways", RequireInternalToken(railways_mcp_app, CALLERS))
+app.mount("/mcp/wildlife", RequireInternalToken(wildlife_mcp_app, CALLERS))

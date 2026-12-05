@@ -7,6 +7,7 @@ from typing import Annotated
 from cg_common.auth import Principal
 from cg_common.config import get_settings
 from cg_common.errors import CGError
+from cg_common.internal import Actor
 from cg_common.web import current_principal
 from fastapi import Depends
 from sqlalchemy import select
@@ -19,11 +20,30 @@ from cg_portal.models import RolePermission, Staff
 NIC_PATTERN = re.compile(r"^(\d{9}[VX]|\d{12})$")
 
 
+def officer(staff: Staff) -> Actor:
+    """The identity the portal signs when an officer acts through another service."""
+    return Actor(
+        kind="officer",
+        id=staff.id,
+        role=staff.role,
+        department=staff.department_id,
+        office=staff.office_id,
+    )
+
+
+def citizen(nic: str) -> Actor:
+    return Actor(kind="citizen", id=nic)
+
+
 @dataclass(frozen=True)
 class Grant:
     staff: Staff
     scope_rule: str
     qualifier: str | None
+
+    @property
+    def actor(self) -> Actor:
+        return officer(self.staff)
 
     def require_department(self, department_id: str) -> None:
         if self.scope_rule != "all" and self.staff.department_id != department_id:

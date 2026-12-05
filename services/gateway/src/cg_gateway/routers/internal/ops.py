@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.web import ActingActor, ActingOfficer
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
@@ -23,7 +24,6 @@ class StateChangeIn(BaseModel):
     to_date: date | None = None
     delay_minutes: int = 0
     reason: str | None = None
-    officer_id: str
 
 
 async def _affected(service: str, target: str, date_from: date, date_to: date) -> Any:
@@ -79,7 +79,9 @@ ACTIONS_BY_SERVICE = {
 
 
 @router.post("/state-changes")
-async def publish_state_change(body: StateChangeIn, session: Session) -> dict[str, Any]:
+async def publish_state_change(
+    body: StateChangeIn, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     if body.action not in ACTIONS_BY_SERVICE[body.service]:
         raise CGError("VALIDATION_ERROR", f"{body.action} is not a {body.service} change")
     railways = body.service == "railways"
@@ -92,7 +94,7 @@ async def publish_state_change(body: StateChangeIn, session: Session) -> dict[st
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.officer_id,
+        actor_id=officer.id,
         action=f"state.{body.action}",
         resource=body.target,
         outcome="allowed",
@@ -126,18 +128,19 @@ async def state_change_effect(
 class CapacityIn(BaseModel):
     run_id: str
     seats: int = Field(gt=0, le=200)
-    decided_by: str
 
 
 @router.post("/capacity")
-async def apply_capacity(body: CapacityIn, session: Session) -> dict[str, Any]:
+async def apply_capacity(
+    body: CapacityIn, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     run = await sandbox_call(
         "POST", f"/railways/runs/{body.run_id}/carriages", json={"seats": body.seats}
     )
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="state.add_carriage",
         resource=body.run_id,
         outcome="allowed",
@@ -185,7 +188,6 @@ class TrainCreateInternalIn(BaseModel):
     arrive_time: str
     classes: list[str]
     fares_lkr: dict[str, int] | None = None
-    decided_by: str
 
 
 class TrainUpdateInternalIn(BaseModel):
@@ -197,14 +199,12 @@ class TrainUpdateInternalIn(BaseModel):
     arrive_time: str | None = None
     fares_lkr: dict[str, int] | None = None
     active: bool | None = None
-    decided_by: str
 
 
 class RunGenerateInternalIn(BaseModel):
     train_no: str | None = None
     date_from: str
     date_to: str
-    decided_by: str
 
 
 class RunUpdateInternalIn(BaseModel):
@@ -213,18 +213,12 @@ class RunUpdateInternalIn(BaseModel):
     platform: str | None = None
     cancel_reason: str | None = None
     capacity: int | None = None
-    decided_by: str
 
 
 class CounterBookingInternalIn(BaseModel):
     run_id: str
     seats: int = Field(ge=1, le=12)
     passenger_ref: str = "COUNTER"
-    decided_by: str
-
-
-class DecisionBy(BaseModel):
-    decided_by: str
 
 
 @router.get("/railways/summary")
@@ -238,16 +232,18 @@ async def railway_catalog() -> list[dict[str, Any]]:
 
 
 @router.post("/railways/trains", status_code=201)
-async def create_railway_train(body: TrainCreateInternalIn, session: Session) -> dict[str, Any]:
+async def create_railway_train(
+    body: TrainCreateInternalIn, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     created = await sandbox_call(
         "POST",
         "/railways/trains",
-        json=body.model_dump(mode="json", exclude={"decided_by"}, exclude_none=True),
+        json=body.model_dump(mode="json", exclude_none=True),
     )
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.train.created",
         resource=body.train_no,
         outcome="allowed",
@@ -262,14 +258,14 @@ async def create_railway_train(body: TrainCreateInternalIn, session: Session) ->
 
 @router.patch("/railways/trains/{train_no}")
 async def update_railway_train(
-    train_no: str, body: TrainUpdateInternalIn, session: Session
+    train_no: str, body: TrainUpdateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    changes = body.model_dump(mode="json", exclude={"decided_by"}, exclude_none=True)
+    changes = body.model_dump(mode="json", exclude_none=True)
     updated = await sandbox_call("PATCH", f"/railways/trains/{train_no}", json=changes)
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.train.updated",
         resource=train_no,
         outcome="allowed",
@@ -283,12 +279,14 @@ async def update_railway_train(
 
 
 @router.delete("/railways/trains/{train_no}")
-async def retire_railway_train(train_no: str, decided_by: str, session: Session) -> dict[str, Any]:
+async def retire_railway_train(
+    train_no: str, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     retired = await sandbox_call("DELETE", f"/railways/trains/{train_no}")
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=decided_by,
+        actor_id=officer.id,
         action="railways.train.retired",
         resource=train_no,
         outcome="allowed",
@@ -301,16 +299,18 @@ async def retire_railway_train(train_no: str, decided_by: str, session: Session)
 
 
 @router.post("/railways/runs/generate")
-async def generate_railway_runs(body: RunGenerateInternalIn, session: Session) -> dict[str, Any]:
+async def generate_railway_runs(
+    body: RunGenerateInternalIn, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     result = await sandbox_call(
         "POST",
         "/railways/runs/generate",
-        json=body.model_dump(mode="json", exclude={"decided_by"}, exclude_none=True),
+        json=body.model_dump(mode="json", exclude_none=True),
     )
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.runs.generated",
         resource=body.train_no or "all",
         outcome="allowed",
@@ -325,14 +325,14 @@ async def generate_railway_runs(body: RunGenerateInternalIn, session: Session) -
 
 @router.patch("/railways/runs/{run_id}")
 async def update_railway_run(
-    run_id: str, body: RunUpdateInternalIn, session: Session
+    run_id: str, body: RunUpdateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    changes = body.model_dump(mode="json", exclude={"decided_by"}, exclude_none=True)
+    changes = body.model_dump(mode="json", exclude_none=True)
     updated = await sandbox_call("PATCH", f"/railways/runs/{run_id}", json=changes)
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.run.updated",
         resource=run_id,
         outcome="allowed",
@@ -367,7 +367,7 @@ async def railway_bookings(
 
 @router.post("/railways/bookings", status_code=201)
 async def create_counter_booking(
-    body: CounterBookingInternalIn, session: Session
+    body: CounterBookingInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
     travellers = [f"{body.passenger_ref}-{idx + 1}" for idx in range(body.seats)]
     created = await sandbox_call(
@@ -378,7 +378,7 @@ async def create_counter_booking(
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.booking.counter_created",
         resource=created["pnr"],
         outcome="allowed",
@@ -391,12 +391,14 @@ async def create_counter_booking(
 
 
 @router.post("/railways/bookings/{pnr}/check-in")
-async def checkin_railway_booking(pnr: str, body: DecisionBy, session: Session) -> dict[str, Any]:
+async def checkin_railway_booking(
+    pnr: str, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     checked = await sandbox_call("POST", f"/railways/bookings/{pnr}/check-in")
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.booking.checked_in",
         resource=pnr,
         outcome="allowed",
@@ -406,7 +408,9 @@ async def checkin_railway_booking(pnr: str, body: DecisionBy, session: Session) 
 
 
 @router.post("/railways/bookings/{pnr}/cancel")
-async def cancel_railway_booking(pnr: str, body: DecisionBy, session: Session) -> dict[str, Any]:
+async def cancel_railway_booking(
+    pnr: str, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     result = await sandbox_call("DELETE", f"/railways/bookings/{pnr}")
     mirrored = await AuditRepository(session).list_bookings_by_ref("railways", pnr)
     for row in mirrored:
@@ -414,7 +418,7 @@ async def cancel_railway_booking(pnr: str, body: DecisionBy, session: Session) -
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.decided_by,
+        actor_id=officer.id,
         action="railways.booking.cancelled",
         resource=pnr,
         outcome="allowed",
@@ -443,20 +447,28 @@ async def wildlife_read(
 
 class WildlifeWriteIn(BaseModel):
     body: dict[str, Any]
-    officer_id: str
 
 
 @router.post("/wildlife/{path:path}")
-async def wildlife_write(path: str, payload: WildlifeWriteIn, session: Session) -> Any:
+async def wildlife_write(
+    path: str, payload: WildlifeWriteIn, actor: ActingActor, session: Session
+) -> Any:
     if not path.startswith(("group-requests", "refunds")):
         raise CGError("NOT_FOUND", "Unknown wildlife resource")
+    if actor.kind == "citizen" and path != "refunds":
+        raise CGError("FORBIDDEN", "Citizens may only ask for a closure refund")
+    citizen = actor.kind == "citizen"
+    body = dict(payload.body)
+    if path.startswith("refunds/"):
+        body["approved_by"] = actor.id
     method = "PATCH" if path.count("/") >= 1 else "POST"
-    result = await sandbox_call(method, f"/wildlife/{path}", json=payload.body)
+    result = await sandbox_call(method, f"/wildlife/{path}", json=body)
     await append_audit(
         session,
-        actor_type="officer",
-        actor_id=payload.officer_id,
-        action=f"wildlife.{path.split('/')[0]}.{payload.body.get('status', 'create')}",
+        actor_type=actor.kind,
+        actor_id=actor.user_ref if citizen else actor.id,
+        on_behalf_of=actor.user_ref if citizen else None,
+        action=f"wildlife.{path.split('/')[0]}.{body.get('status', 'create')}",
         resource=path,
         outcome="allowed",
     )
@@ -483,12 +495,15 @@ async def list_services(session: Session) -> list[ServiceOut]:
 
 class ServiceSwitchIn(BaseModel):
     reason: str = Field(min_length=3)
-    by: str
 
 
 @router.post("/services/{service_id}/{state}", response_model=ServiceOut)
 async def switch_service(
-    service_id: str, state: Literal["enable", "disable"], body: ServiceSwitchIn, session: Session
+    service_id: str,
+    state: Literal["enable", "disable"],
+    body: ServiceSwitchIn,
+    officer: ActingOfficer,
+    session: Session,
 ) -> ServiceOut:
     repo = PartnerRepository(session)
     service = await repo.get_service(service_id)
@@ -496,13 +511,13 @@ async def switch_service(
         raise CGError("NOT_FOUND", "Service not found")
     service.enabled = state == "enable"
     service.disabled_reason = None if service.enabled else body.reason
-    service.updated_by = body.by
+    service.updated_by = officer.id
     service.updated_at = datetime.now(UTC)
     await repo.commit()
     await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.by,
+        actor_id=officer.id,
         action=f"service.{'resumed' if service.enabled else 'paused'}",
         resource=service_id,
         outcome="allowed",

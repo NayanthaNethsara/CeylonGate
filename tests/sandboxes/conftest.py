@@ -6,7 +6,7 @@ from cg_common.config import get_settings
 from httpx import ASGITransport, AsyncClient
 
 from tests.pg_test_db import TEST_DATABASE_URL, ensure_test_database, reset_schemas
-from tests.system import INTERNAL_HEADERS
+from tests.system import GATEWAY_HEADERS
 
 TODAY = date(2026, 11, 26)
 
@@ -28,7 +28,7 @@ async def sandbox_client(monkeypatch) -> AsyncIterator[AsyncClient]:
     async with database.session() as session:
         await reset_and_seed(session, today=TODAY)
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sbx", headers=INTERNAL_HEADERS
+        transport=ASGITransport(app=app), base_url="http://sbx", headers=GATEWAY_HEADERS
     ) as client:
         yield client
     await database.dispose()

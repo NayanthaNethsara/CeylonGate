@@ -1,7 +1,6 @@
 from dataclasses import asdict
 
 from cg_common.quota import citizen_quota
-from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -11,7 +10,7 @@ from cg_sandboxes.models import QuotaSetting
 from cg_sandboxes.repositories import QuotaRepository
 from cg_sandboxes.seed import reset_and_seed
 
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 class QuotaIn(BaseModel):

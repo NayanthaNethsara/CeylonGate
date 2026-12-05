@@ -3,7 +3,7 @@ import uuid
 from cg_common.signing import verify_claims
 
 from tests.gateway.test_pipeline import FAMILY, HILL, consent_for
-from tests.system import Gateway, guest_token
+from tests.system import Gateway, acting_as, as_officer, guest_token
 
 ETA_ITEM = {
     "action": "immigration.eta_application",
@@ -86,7 +86,8 @@ async def test_eta_round_trip_with_partner_answer_and_officer(gateway: Gateway) 
     assert "Partner agent answered" in notes
     decided = await sovereign.post(
         f"/internal/cases/{waiting[0]['id']}/decision",
-        json={"decision": "approve", "officer_id": "stf_jayasinghe", "note": "Spelling variant"},
+        json={"decision": "approve", "note": "Spelling variant"},
+        headers=acting_as(as_officer("stf_jayasinghe")),
     )
     assert decided.status_code == 200, decided.text
     assert decided.json()["override"] is False

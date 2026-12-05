@@ -21,7 +21,7 @@ async def main() -> int:
             portal=portal,
             sovereign=sovereign,
             hotel=hotel,
-            internal_token=settings.internal_service_token,
+            internal_token=settings.internal_token_portal,
             mcp_url=f"{settings.gateway_url.rstrip('/')}/mcp/",
         )
         try:

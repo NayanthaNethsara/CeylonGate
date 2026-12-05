@@ -1,8 +1,7 @@
-import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from cg_common.config import get_settings
+from cg_common.internal import caller_for
 from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI, Request, Response
@@ -32,8 +31,7 @@ async def require_gateway(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     if request.url.path.startswith(RPC_PATH):
-        token = request.headers.get("x-internal-token") or ""
-        if not hmac.compare_digest(token, get_settings().internal_service_token):
+        if caller_for(request.headers.get("x-internal-token")) != "gateway":
             return JSONResponse(
                 status_code=401,
                 content={"error": {"code": "UNAUTHENTICATED", "message": "Gateway only"}},

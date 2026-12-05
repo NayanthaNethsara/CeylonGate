@@ -105,7 +105,7 @@ async def invite(body: InviteIn, grant: ManageStaff, session: Session) -> StaffR
     )
     repo.add_staff(staff)
     await repo.commit()
-    await audit(grant.staff, "staff.invited", staff.id, {"role": staff.role})
+    await audit(grant.actor, "staff.invited", staff.id, {"role": staff.role})
     await publish_event("staff.invited", {"staff_id": staff.id, "by": grant.staff.id})
     return await _row(session, staff)
 
@@ -139,7 +139,7 @@ async def update_staff(
     if body.status:
         staff.status = body.status
     await repo.commit()
-    await audit(grant.staff, "staff.updated", staff.id, body.model_dump(exclude_none=True))
+    await audit(grant.actor, "staff.updated", staff.id, body.model_dump(exclude_none=True))
     return await _row(session, staff)
 
 

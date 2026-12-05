@@ -1,7 +1,6 @@
 from datetime import date
 
 from cg_common.errors import CGError
-from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -10,7 +9,7 @@ from cg_sandboxes.db import Session
 from cg_sandboxes.models import Eta
 from cg_sandboxes.repositories import ImmigrationRepository
 
-router = APIRouter(prefix="/immigration", tags=["immigration"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/immigration", tags=["immigration"])
 
 
 class TravellerOut(BaseModel):

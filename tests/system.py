@@ -5,6 +5,7 @@ from datetime import date, datetime, time
 from cg_common.auth import issue_local_token
 from cg_common.cache import set_cache
 from cg_common.config import get_settings
+from cg_common.internal import IDENTITY_HEADER, Actor, sign_actor
 from httpx import ASGITransport, AsyncClient
 
 from tests.pg_test_db import (
@@ -16,7 +17,8 @@ from tests.pg_test_db import (
     test_generate_structured,
 )
 
-INTERNAL_HEADERS = {"X-Internal-Token": "test-internal-token"}
+PORTAL_HEADERS = {"X-Internal-Token": "test-portal-token"}
+GATEWAY_HEADERS = {"X-Internal-Token": "test-gateway-token"}
 TODAY = date(2026, 11, 26)
 RUN = "1005-2026-12-05-second"
 SLOT = "yala-b5-2026-12-06-morning"
@@ -58,8 +60,10 @@ class Gateway:
         assert response.status_code == 200, response.text
         return response.json()["access_token"]
 
-    async def internal(self, method: str, path: str, **kwargs):
-        return await self.client.request(method, path, headers=INTERNAL_HEADERS, **kwargs)
+    async def internal(self, method: str, path: str, actor: Actor | None = None, **kwargs):
+        """Call a gateway internal route as the portal, optionally acting for someone."""
+        headers = {**PORTAL_HEADERS, **(acting_as(actor) if actor else {})}
+        return await self.client.request(method, path, headers=headers, **kwargs)
 
     async def tool(
         self,
@@ -80,6 +84,18 @@ class Gateway:
             )
         except CGError as error:
             return {"error": error.code}
+
+
+def as_officer(staff_id: str) -> Actor:
+    return Actor(kind="officer", id=staff_id, role="test")
+
+
+def as_citizen(nic: str) -> Actor:
+    return Actor(kind="citizen", id=nic)
+
+
+def acting_as(actor: Actor) -> dict[str, str]:
+    return {IDENTITY_HEADER: sign_actor(actor)}
 
 
 def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -> str:
@@ -185,7 +201,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
         AsyncClient(
             transport=ASGITransport(app=sovereign_app),
             base_url="http://sov",
-            headers=INTERNAL_HEADERS,
+            headers=PORTAL_HEADERS,
         ) as sovereign,
         AsyncClient(transport=ASGITransport(app=portal_app), base_url="http://portal") as portal,
     ):

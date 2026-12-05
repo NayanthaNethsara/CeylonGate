@@ -2,7 +2,6 @@ from datetime import datetime
 from typing import Literal
 
 from cg_common.errors import CGError
-from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -11,7 +10,7 @@ from cg_sandboxes.db import Session
 from cg_sandboxes.models import CitizenAlert
 from cg_sandboxes.repositories import CitizenRepository
 
-router = APIRouter(prefix="/citizens", tags=["citizens"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/citizens", tags=["citizens"])
 
 
 class CompanionOut(BaseModel):

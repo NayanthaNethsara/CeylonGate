@@ -3,11 +3,11 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
-from cg_common.web import InternalOnly
+from cg_common.web import internal_only
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from cg_portal.access import CurrentCitizen
+from cg_portal.access import CurrentCitizen, citizen
 from cg_portal.citizen_ai import (
     cancel_booking,
     citizen_turn,
@@ -20,7 +20,7 @@ from cg_portal.clients import gateway
 
 router = APIRouter(prefix="/citizen", tags=["citizen"])
 internal_router = APIRouter(
-    prefix="/internal/citizen", tags=["citizen-internal"], dependencies=[InternalOnly]
+    prefix="/internal/citizen", tags=["citizen-internal"], dependencies=[internal_only("gateway")]
 )
 
 PLAIN_ACTIONS = {
@@ -116,23 +116,23 @@ async def a2a_update(body: CitizenA2AUpdateIn) -> dict[str, Any]:
 
 @router.get("/me")
 async def me(nic: CurrentCitizen) -> dict[str, Any]:
-    citizen = await gateway("GET", f"/internal/citizens/{nic}")
+    record = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
     return {
         "nic": nic,
-        "name": citizen["name"],
-        "preferred_language": citizen["preferred_language"],
-        "companions": citizen.get("companions", []),
+        "name": record["name"],
+        "preferred_language": record["preferred_language"],
+        "companions": record.get("companions", []),
     }
 
 
 @router.get("/alerts")
 async def alerts(nic: CurrentCitizen) -> list[dict[str, Any]]:
-    return await gateway("GET", f"/internal/citizens/{nic}/alerts")
+    return await gateway("GET", "/internal/citizen/alerts", actor=citizen(nic))
 
 
 @router.post("/alerts/{alert_id}/ack")
 async def acknowledge_alert(alert_id: str, nic: CurrentCitizen) -> dict[str, Any]:
-    return await gateway("POST", f"/internal/citizens/{nic}/alerts/{alert_id}/ack")
+    return await gateway("POST", f"/internal/citizen/alerts/{alert_id}/ack", actor=citizen(nic))
 
 
 @router.get("/park-status")
@@ -160,7 +160,9 @@ async def cancel(booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
         if booking["service"] == "railways"
         else ("wildlife.cancel_permit", {"permit_no": booking["sandbox_ref"]})
     )
-    return await gateway("POST", f"/internal/citizen/tools/{tool}", json={"nic": nic, "args": args})
+    return await gateway(
+        "POST", f"/internal/citizen/tools/{tool}", actor=citizen(nic), json={"args": args}
+    )
 
 
 @router.post("/bookings/{booking_id}/decline-alternative")
@@ -171,12 +173,12 @@ async def decline_alternative(booking_id: str, nic: CurrentCitizen) -> dict[str,
     return await gateway(
         "POST",
         "/internal/wildlife/refunds",
+        actor=citizen(nic),
         json={
             "body": {
                 "permit_no": booking["sandbox_ref"],
                 "reason": "Declined the alternative block",
             },
-            "officer_id": "citizen",
         },
     )
 
@@ -209,13 +211,9 @@ async def consents(nic: CurrentCitizen) -> list[dict[str, Any]]:
 
 @router.post("/consents/{consent_id}/withdraw")
 async def withdraw(consent_id: str, nic: CurrentCitizen) -> dict[str, Any]:
-    return await gateway(
-        "POST", f"/internal/consents/{consent_id}/withdraw", json={"user_ref": user_ref(nic)}
-    )
+    return await gateway("POST", f"/internal/consents/{consent_id}/withdraw", actor=citizen(nic))
 
 
 @router.post("/consents/withdraw-all")
 async def withdraw_all(nic: CurrentCitizen) -> dict[str, Any]:
-    return await gateway(
-        "POST", "/internal/consents/withdraw-all", json={"user_ref": user_ref(nic)}
-    )
+    return await gateway("POST", "/internal/consents/withdraw-all", actor=citizen(nic))

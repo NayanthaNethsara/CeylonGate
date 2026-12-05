@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.sealing import unseal
-from cg_common.web import InternalOnly
+from cg_common.web import ActingOfficer, internal_only
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -16,7 +16,7 @@ from cg_sovereign.models import Case, RuleValue
 from cg_sovereign.policy import THRESHOLD_KEYS, thresholds
 from cg_sovereign.repositories import CaseRepository
 
-router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[InternalOnly])
+router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[internal_only("portal")])
 
 
 class CaseSummary(BaseModel):
@@ -175,26 +175,27 @@ async def read_case(case_id: str, session: Session) -> CaseDetail:
 
 class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "counter_offer"]
-    officer_id: str
     note: str | None = None
     travellers: list[str] | None = None
     start_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
 
 
 @router.post("/cases/{case_id}/decision", response_model=CaseDetail)
-async def decide(case_id: str, body: DecisionIn, session: Session) -> CaseDetail:
+async def decide(
+    case_id: str, body: DecisionIn, officer: ActingOfficer, session: Session
+) -> CaseDetail:
     case = await CaseRepository(session).get_case(case_id)
     if case.skill == "eta_application":
         if body.decision == "counter_offer":
             raise CGError("VALIDATION_ERROR", "ETA cases are approved or rejected")
         case = await officer_decide(
-            session, case, body.decision, body.officer_id, body.note, body.travellers
+            session, case, body.decision, officer.id, body.note, body.travellers
         )
     else:
         if body.decision == "counter_offer" and not body.start_time:
             raise CGError("VALIDATION_ERROR", "A counter-offer needs a start time")
         case = await warden_decide(
-            session, case, body.decision, body.start_time, body.officer_id, body.note
+            session, case, body.decision, body.start_time, officer.id, body.note
         )
     await sync_task(task_store(), case)
     return await _detail(session, case)
@@ -202,13 +203,14 @@ async def decide(case_id: str, body: DecisionIn, session: Session) -> CaseDetail
 
 class RequestInfoIn(BaseModel):
     question: str = Field(min_length=5)
-    officer_id: str
 
 
 @router.post("/cases/{case_id}/request-info", response_model=CaseDetail)
-async def request_info(case_id: str, body: RequestInfoIn, session: Session) -> CaseDetail:
+async def request_info(
+    case_id: str, body: RequestInfoIn, officer: ActingOfficer, session: Session
+) -> CaseDetail:
     case = await officer_request_info(
-        session, await CaseRepository(session).get_case(case_id), body.question, body.officer_id
+        session, await CaseRepository(session).get_case(case_id), body.question, officer.id
     )
     await sync_task(task_store(), case)
     return await _detail(session, case)

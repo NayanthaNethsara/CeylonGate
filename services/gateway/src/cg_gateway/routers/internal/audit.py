@@ -8,6 +8,7 @@ from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import EVENTS_CHANNEL, publish_event
 from cg_common.signing import canonical_body, detached_signature
+from cg_common.web import ActingCitizen, ActingOfficer
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -149,15 +150,14 @@ async def consent_log(
     ]
 
 
-class WithdrawIn(BaseModel):
-    user_ref: str
-
-
 @router.post("/consents/{consent_id}/withdraw", response_model=ConsentLogOut)
-async def withdraw_consent(consent_id: str, body: WithdrawIn, session: Session) -> ConsentLogOut:
+async def withdraw_consent(
+    consent_id: str, citizen: ActingCitizen, session: Session
+) -> ConsentLogOut:
+    owner = citizen.user_ref
     repo = AuditRepository(session)
     consent = await repo.get_consent(consent_id)
-    if consent is None or consent.user_ref != body.user_ref:
+    if consent is None or consent.user_ref != owner:
         raise CGError("NOT_FOUND", "Consent not found")
     if consent.revoked_at is None:
         consent.revoked_at = datetime.now(UTC)
@@ -166,21 +166,20 @@ async def withdraw_consent(consent_id: str, body: WithdrawIn, session: Session) 
         await append_audit(
             session,
             actor_type="user",
-            actor_id=body.user_ref,
-            on_behalf_of=body.user_ref,
+            actor_id=owner,
+            on_behalf_of=owner,
             action="consent.withdrawn",
             resource=consent_id,
             outcome="allowed",
         )
-    return next(
-        row for row in await consent_log(session, 200, body.user_ref) if row.id == consent_id
-    )
+    return next(row for row in await consent_log(session, 200, owner) if row.id == consent_id)
 
 
 @router.post("/consents/withdraw-all")
-async def withdraw_all_consents(body: WithdrawIn, session: Session) -> dict[str, Any]:
+async def withdraw_all_consents(citizen: ActingCitizen, session: Session) -> dict[str, Any]:
+    owner = citizen.user_ref
     repo = AuditRepository(session)
-    active = await repo.list_active_user_consents(body.user_ref)
+    active = await repo.list_active_user_consents(owner)
     now = datetime.now(UTC)
     consent_ids = [consent.id for consent in active]
     for consent in active:
@@ -191,16 +190,16 @@ async def withdraw_all_consents(body: WithdrawIn, session: Session) -> dict[str,
         await append_audit(
             session,
             actor_type="user",
-            actor_id=body.user_ref,
-            on_behalf_of=body.user_ref,
+            actor_id=owner,
+            on_behalf_of=owner,
             action="consent.withdrawn_all",
-            resource=body.user_ref,
+            resource=owner,
             outcome="allowed",
             details={"count": len(consent_ids), "consent_ids": consent_ids},
         )
         await publish_event(
             "consent.withdrawn_all",
-            {"user_ref": body.user_ref, "count": len(consent_ids)},
+            {"user_ref": owner, "count": len(consent_ids)},
         )
     return {"revoked_count": len(consent_ids), "consent_ids": consent_ids}
 
@@ -233,23 +232,23 @@ async def recent_events(after: int = 0, type: str | None = None) -> list[dict[st
 
 
 class StaffActionIn(BaseModel):
-    actor_id: str
-    role: str
     action: str
     resource: str
     details: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/audit", status_code=201)
-async def record_staff_action(body: StaffActionIn, session: Session) -> dict[str, Any]:
+async def record_staff_action(
+    body: StaffActionIn, officer: ActingOfficer, session: Session
+) -> dict[str, Any]:
     entry = await append_audit(
         session,
         actor_type="officer",
-        actor_id=body.actor_id,
+        actor_id=officer.id,
         action=body.action,
         resource=body.resource,
         outcome="allowed",
-        details={**body.details, "role": body.role},
+        details={**body.details, "role": officer.role},
     )
     return {"seq": entry.seq, "id": entry.id}
 

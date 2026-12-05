@@ -52,7 +52,8 @@ async def decide(case_id: str, body: DecisionIn, grant: Decide) -> dict[str, Any
     return await sovereign(
         "POST",
         f"/internal/cases/{case_id}/decision",
-        json={**body.model_dump(), "officer_id": grant.staff.id},
+        actor=grant.actor,
+        json=body.model_dump(),
     )
 
 
@@ -66,7 +67,8 @@ async def request_info(case_id: str, body: QuestionIn, grant: Decide) -> dict[st
     return await sovereign(
         "POST",
         f"/internal/cases/{case_id}/request-info",
-        json={"question": body.question, "officer_id": grant.staff.id},
+        actor=grant.actor,
+        json={"question": body.question},
     )
 
 
@@ -98,9 +100,9 @@ async def approve_refunds(body: RefundBatchIn, grant: Decide) -> list[dict[str, 
         await gateway(
             "POST",
             f"/internal/wildlife/refunds/{refund_id}",
+            actor=grant.actor,
             json={
-                "body": {"status": "approved", "approved_by": grant.staff.id},
-                "officer_id": grant.staff.id,
+                "body": {"status": "approved"},
             },
         )
         for refund_id in body.refund_ids

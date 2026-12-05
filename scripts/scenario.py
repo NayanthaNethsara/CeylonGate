@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
+from cg_common.internal import IDENTITY_HEADER, TOKEN_HEADER, Actor, sign_actor
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from httpx import AsyncClient
@@ -42,7 +43,11 @@ class Scenario:
 
     @property
     def internal(self) -> dict[str, str]:
-        return {"X-Internal-Token": self.clients.internal_token}
+        return {TOKEN_HEADER: self.clients.internal_token}
+
+    def as_citizen(self, nic: str) -> dict[str, str]:
+        """Stands in for the portal acting for a signed-in citizen."""
+        return {**self.internal, IDENTITY_HEADER: sign_actor(Actor(kind="citizen", id=nic))}
 
     async def web_token(self, email: str) -> str:
         response = await self.clients.portal.post("/auth/demo-login", json={"email": email})
@@ -354,19 +359,19 @@ async def step_9_citizen(s: Scenario) -> None:
     group = [CITIZEN_NIC, f"{CITIZEN_NIC}-G1", f"{CITIZEN_NIC}-G2", f"{CITIZEN_NIC}-G3"]
     train = await s.clients.gateway.post(
         "/internal/citizen/tools/railways.book_seats",
-        headers=s.internal,
-        json={"nic": CITIZEN_NIC, "args": {"run_id": run_id, "travellers": group}},
+        headers=s.as_citizen(CITIZEN_NIC),
+        json={"args": {"run_id": run_id, "travellers": group}},
     )
     closed_slot = s.state["slot"].replace("yala-b5", "yala-b1")
     refused = await s.clients.gateway.post(
         "/internal/citizen/tools/wildlife.book_permit",
-        headers=s.internal,
-        json={"nic": CITIZEN_NIC, "args": {"slot_id": closed_slot, "pax": 4}},
+        headers=s.as_citizen(CITIZEN_NIC),
+        json={"args": {"slot_id": closed_slot, "pax": 4}},
     )
     permit = await s.clients.gateway.post(
         "/internal/citizen/tools/wildlife.book_permit",
-        headers=s.internal,
-        json={"nic": CITIZEN_NIC, "args": {"slot_id": s.state["slot"], "pax": 4}},
+        headers=s.as_citizen(CITIZEN_NIC),
+        json={"args": {"slot_id": s.state["slot"], "pax": 4}},
     )
     assert train.json()["fee_lkr"] == 0, train.text
     assert refused.json()["error"]["code"] == "BLOCK_CLOSED"
@@ -400,8 +405,8 @@ async def step_10_capacity(s: Scenario) -> None:
         group = [f"SC{batch:02d}{index:02d}" for index in range(min(12, run["available_citizen"]))]
         await s.clients.gateway.post(
             "/internal/citizen/tools/railways.book_seats",
-            headers=s.internal,
-            json={"nic": "198845601234", "args": {"run_id": run_id, "travellers": group}},
+            headers=s.as_citizen("198845601234"),
+            json={"args": {"run_id": run_id, "travellers": group}},
         )
     await s.clients.portal.post("/supervisor/scan", headers=supervisor)
     open_items = (
@@ -588,8 +593,8 @@ async def step_16_service_switch(s: Scenario) -> None:
     partner = await s.mcp("wildlife.get_park_status", {"park": "yala"}, s.state["agent"])
     citizen = await s.clients.gateway.post(
         "/internal/citizen/tools/wildlife.get_park_status",
-        headers=s.internal,
-        json={"nic": CITIZEN_NIC, "args": {"park": "yala"}},
+        headers=s.as_citizen(CITIZEN_NIC),
+        json={"args": {"park": "yala"}},
     )
     assert (
         _code(partner) == "SERVICE_PAUSED" and citizen.json()["error"]["code"] == "SERVICE_PAUSED"

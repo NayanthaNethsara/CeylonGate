@@ -132,6 +132,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_portal.models import Base as PortalBase
     from cg_portal.routers import admin_partners as portal_admin_partners
     from cg_portal.routers import command_box as portal_command_box
+    from cg_portal.routers import railways as portal_railways
     from cg_portal.routers import supervisor as portal_supervisor
     from cg_portal.seed import reset_and_seed as seed_portal
     from cg_sandboxes import common as sandbox_common
@@ -159,6 +160,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
         portal_policies,
         portal_command_box,
         portal_supervisor,
+        portal_railways,
         hotel_planner,
     ):
         monkeypatch.setattr(mod, "_today", lambda: TODAY)

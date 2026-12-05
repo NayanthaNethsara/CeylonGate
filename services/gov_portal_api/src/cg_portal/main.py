@@ -24,6 +24,7 @@ from cg_portal.routers import (
     home,
     me,
     officer_mcp,
+    railways,
     supervisor,
     workbench,
 )
@@ -93,6 +94,7 @@ for module in (
     command_box,
     workbench,
     supervisor,
+    railways,
     auditor,
     citizen,
     events,

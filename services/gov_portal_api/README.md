@@ -11,6 +11,7 @@ Back end for the government web app: officers, administrators, auditors and citi
 | Command Box | `POST /command-box/interpret`, `POST /command-box/{id}/confirm`, `/cancel`, `GET /command-box/history`, `/park-status` (Yala blocks) |
 | Workbench | `GET /workbench/cases`, `GET /workbench/cases/{id}`, `POST /workbench/cases/{id}/decision`, `/request-info`, `/stats`, refunds |
 | Supervisor | `GET /supervisor/load`, `/suggestions`, `POST /supervisor/scan`, `/suggestions/{id}/approve`, `/decline` |
+| Railways | `GET /railways/summary`, `/trains` (fleet with status), `POST /railways/trains`, `PATCH`/`DELETE /railways/trains/{no}`, `POST /railways/trains/{no}/status`, `/runs/generate`, `PATCH /railways/runs/{id}`, `POST /railways/runs/{id}/carriages`, `GET`/`POST /railways/bookings`, `POST /railways/bookings/{pnr}/check-in`, `/cancel` |
 | Officer MCP | `POST /mcp/officer`: an officer's AI client connects with their staff sign-in. Needs the `publish_field_update` permission; the call is forwarded to the gateway's officer tools with the officer's signed identity |
 | Administration | `/admin/applications`, `/admin/partners`, `/admin/staff`, `/admin/roles`, `/admin/services`, `/admin/policies`, `/admin/policies/changes` (two-person approval) |
 | Auditor | `/auditor/metrics`, `/audit`, `/verify`, `/consents`, `/overrides`, `/refusals`, `/records` |

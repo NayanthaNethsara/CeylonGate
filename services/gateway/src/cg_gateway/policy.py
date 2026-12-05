@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from cg_common.policy import SNAPSHOT_KEY, PolicySnapshot
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.models import PolicyValue
@@ -37,6 +38,21 @@ async def set_policy_value(session: AsyncSession, key: str, value: Any) -> None:
         session.add(PolicyValue(key=key, value={"v": value}))
     else:
         row.value = {"v": value}
+
+
+async def applied_version(session: AsyncSession) -> int:
+    """The policy version this gateway last applied; locks it until the transaction ends."""
+    row = await session.get(PolicyValue, SNAPSHOT_KEY, with_for_update=True)
+    return int(row.value.get("version", 0)) if row else 0
+
+
+async def record_snapshot(session: AsyncSession, snapshot: PolicySnapshot) -> None:
+    marker = {"version": snapshot.version, "change_id": snapshot.change_id}
+    row = await session.get(PolicyValue, SNAPSHOT_KEY)
+    if row is None:
+        session.add(PolicyValue(key=SNAPSHOT_KEY, value=marker))
+    else:
+        row.value = marker
 
 
 QUOTA_KEYS = ("citizen_quota.railways", "citizen_quota.wildlife", "quota.release_hours")

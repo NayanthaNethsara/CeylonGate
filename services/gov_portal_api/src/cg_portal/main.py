@@ -42,6 +42,7 @@ async def _every(seconds: int, job: str) -> None:
                     await scan(session)
                 else:
                     await apply_due_changes(session)
+                    await push_values(session)
         except CGError as error:
             logger.warning("%s job skipped: %s", job, error.message)
 

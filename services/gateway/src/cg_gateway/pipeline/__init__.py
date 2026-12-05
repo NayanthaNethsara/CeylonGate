@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_gateway.audit_log import append_audit
 from cg_gateway.metering import record_fee
 from cg_gateway.models import IdempotencyKey
-from cg_gateway.pipeline.checks import CHECKS
+from cg_gateway.pipeline.checks import ACCESS_CHECKS, LIMIT_CHECKS, Check
 from cg_gateway.pipeline.context import ACTIONS, Action, CallContext
 
 Execute = Callable[[AsyncSession, CallContext], Awaitable[dict[str, Any]]]
@@ -59,6 +59,12 @@ async def _refuse(session: AsyncSession, ctx: CallContext, error: CGError, step:
     )
 
 
+async def _run_check(session: AsyncSession, ctx: CallContext, step: str, check: Check) -> None:
+    with _tracer.start_as_current_span(f"pipeline.{step}") as span:
+        span.set_attribute("cg.pipeline.step", step)
+        await check(session, ctx)
+
+
 async def run_pipeline(session: AsyncSession, ctx: CallContext, execute: Execute) -> dict[str, Any]:
     with _tracer.start_as_current_span(f"pipeline {ctx.action.name}") as span:
         span.set_attribute("cg.channel", ctx.channel)
@@ -66,14 +72,14 @@ async def run_pipeline(session: AsyncSession, ctx: CallContext, execute: Execute
             span.set_attribute("cg.partner_id", ctx.partner_id)
         step = "authenticate"
         try:
-            for step, check in CHECKS:
-                with _tracer.start_as_current_span(f"pipeline.{step}") as step_span:
-                    step_span.set_attribute("cg.pipeline.step", step)
-                    await check(session, ctx)
+            for step, check in ACCESS_CHECKS:
+                await _run_check(session, ctx, step, check)
             step = "idempotency"
             cached = await _idempotent_response(session, ctx)
             if cached is not None:
                 return cached
+            for step, check in LIMIT_CHECKS:
+                await _run_check(session, ctx, step, check)
             step = "execute"
             with _tracer.start_as_current_span("pipeline.execute"):
                 result = await execute(session, ctx)

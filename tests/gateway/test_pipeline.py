@@ -276,3 +276,20 @@ async def test_partner_id_resolved_from_client_id_claim(gateway: Gateway) -> Non
     assert (await gateway.tool("railways.search_trains", token, {"origin": "Kandy"}))["error"] == (
         "FORBIDDEN"
     )
+
+
+async def test_retried_booking_with_same_idempotency_key_returns_first_result(
+    gateway: Gateway,
+) -> None:
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    consent, tokens = await consent_for(gateway, agent, [TRAIN_ITEM], FAMILY, guest)
+    obo = await gateway.obo_token(guest, agent)
+    args = {"run_id": RUN, "travellers": tokens, "idempotency_key": "trip-42-train"}
+
+    first = await gateway.tool("railways.book_seats", obo, args, consent)
+    retry = await gateway.tool("railways.book_seats", obo, args, consent)
+
+    assert first["seats"] == 3
+    assert retry.get("error") is None, retry
+    assert retry["booking_id"] == first["booking_id"] and retry["pnr"] == first["pnr"]

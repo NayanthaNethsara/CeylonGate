@@ -263,12 +263,15 @@ async def quota(_session: AsyncSession, ctx: CallContext) -> None:
         raise CGError("NO_AVAILABILITY", "Not enough places left")
 
 
-CHECKS: list[tuple[str, Check]] = [
+ACCESS_CHECKS: list[tuple[str, Check]] = [
     ("authenticate", authenticate),
     ("partner_status", partner_status),
     ("credential", credential),
     ("service_enabled", service_enabled),
     ("scope", scope),
+]
+
+LIMIT_CHECKS: list[tuple[str, Check]] = [
     ("consent", consent),
     ("rate_limit", rate_limit),
     ("identity_limit", identity_limit),

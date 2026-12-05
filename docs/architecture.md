@@ -106,7 +106,7 @@ Every MCP tool call, every partner A2A task and every citizen booking runs `cg_g
 | Step | Refuses with | Rule |
 |---|---|---|
 | `authenticate` | `UNAUTHENTICATED`, `FORBIDDEN` | Valid token; partner tokens must map to a registered partner and carry the MCP resource audience |
-| `partner_status` | `PARTNER_REVOKED`, `PARTNER_PENDING` | Redis revocation cache first, then the database |
+| `partner_status` | `PARTNER_REVOKED`, `PARTNER_PENDING` | The partner's status in the database |
 | `credential` | `KEY_REVOKED`, `KEY_EXPIRED`, `WRONG_ENVIRONMENT`, `IP_NOT_ALLOWED` | Live key, matching `X-CG-Environment`, IP allowlist; sandbox keys never run delegated tasks |
 | `service_enabled` | `SERVICE_PAUSED` | Service switch in `gw.service_catalogue` (kill switch for partners and citizens) |
 | `scope` | `SCOPE_MISSING` | Scope on token, partner and key |
@@ -188,7 +188,7 @@ Only the portal may push policy. Each push is a snapshot (`cg_common.policy.Poli
 
 ### 5.7 Partner lifecycle
 
-Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner sets the Redis flag, ends all its active consents and refuses the next call.
+Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner marks it revoked, ends all its active consents and refuses the next call; a Redis flag also ends its open event streams (the seed resets these flags).
 
 ### 5.8 Audit and events
 

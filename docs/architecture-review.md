@@ -47,7 +47,7 @@ Every internal call uses one shared `X-Internal-Token`, and internal routes take
 A booking commits up to five times (key `last_used_at`, booking row, consent use plus idempotency key, audit entry, meter event). If anything fails after the sandbox call, the ministry system has a booking the gateway does not index, or a booking exists without its audit entry.
 *Recommendation:* commit the gateway's rows (booking, consent use, idempotency, meter, audit) in one transaction after the sandbox call. Pass the idempotency key to the sandbox so a retried call returns the same PNR rather than booking again. Add a small reconciliation job that compares recent sandbox bookings with `gw.bookings`.
 
-**5. Adopt migrations.**
+**5. Adopt migrations.** *Done: see architecture.md, section 8.*
 Tables are created with `create_all` at start-up, and the gateway patches columns with hand-written `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. The first column type change or rename on a live database will break.
 *Recommendation:* Alembic, one environment per service with its version table in the service's schema. Run migrations as a separate step (a compose job or init container), not in the app lifespan. Also move the A2A task store table from `public.tasks` into the `sov` schema.
 
@@ -61,7 +61,7 @@ If the model is down, ETA submissions and group permit requests fail with `SERVI
 The webhook retry loop (gateway) and the capacity scan and policy job (portal) run in every replica, so two replicas send duplicate webhooks and create duplicate suggestions.
 *Recommendation:* claim webhook rows one at a time with `SELECT ... FOR UPDATE SKIP LOCKED` and commit per row; run the portal jobs under a PostgreSQL advisory lock so only one replica works per tick.
 
-**8. Add CI.**
+**8. Add CI.** *Done: `.github/workflows/ci.yml`.*
 There is no `.github/` (or other) pipeline. Add one workflow: `ruff check`, `ruff format --check`, `pytest` with PostgreSQL and Redis service containers, and `pnpm build` plus `oxlint` for both web apps.
 
 **9. Replace the gateway's generic ministry passthroughs with typed routes.**
@@ -113,7 +113,7 @@ Asgardeo items to close for the demo: the local `.env` has `STAFF_MFA_REQUIRED=f
 
 ## Plan
 
-1. **Foundations:** CI (8) and Alembic migrations (5).
+1. **Foundations:** CI (8) and Alembic migrations (5). *Done.*
 2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1).
 3. **Officer and staff tools (first feature area):** ministry adapters in the gateway (9), officer MCP endpoint on the gateway (17), cases continue without a brief (6), staff event filtering (11), split of `capacity-page.tsx` and the supervisor router (16).
 4. **Data integrity and scale:** single-transaction gateway calls and reconciliation (4), replica-safe jobs (7), readiness (13).

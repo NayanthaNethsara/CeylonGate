@@ -34,7 +34,7 @@ Prerequisites: Python 3.12 with `uv`, Node 22 with `pnpm`, Docker.
 cp .env.example .env        # set GOOGLE_API_KEY for the AI features
 make sync                   # Python workspace + web app dependencies
 make infra-up               # PostgreSQL and Redis
-make seed                   # demo data in every schema
+make seed                   # apply migrations, then load demo data into every schema
 ```
 
 Run each service in its own terminal:
@@ -44,7 +44,9 @@ make dev-sandboxes   make dev-gateway   make dev-sovereign   make dev-portal
 make dev-hotel-agent make dev-ceylongate make dev-cinnamon
 ```
 
-Or run everything in containers with `make up`, then `make health`.
+Or run everything in containers with `make up`, then `make health`. Compose runs each service's migrations as a one-off job before the service starts.
+
+Services never create or change tables themselves: they refuse to start until the database is at the latest migration. After pulling changes that add a migration, run `make migrate`.
 
 `AUTH_PROVIDER=local` (the default) signs tokens locally so the demo runs without Asgardeo; the web apps then offer demo sign-in. Demo accounts are listed in `docs/demo-users.md` (kept out of git). Set `APP_ENV=production` in any real deployment: services then refuse to start with local auth or default secrets.
 
@@ -54,6 +56,7 @@ AI features need `GOOGLE_API_KEY` (or a vLLM URL). Without a model, AI calls fai
 
 | Command | What it does |
 |---|---|
+| `make migrate` | Apply every service's database migrations |
 | `make test` | Full pytest suite. Runs every service in-process against the `ceylongate_test` database and Redis db 1 |
 | `make scenario` | 17-step end-to-end walkthrough over HTTP against running services |
 | `make lint` / `make format` | ruff, oxlint and prettier |
@@ -65,10 +68,12 @@ AI features need `GOOGLE_API_KEY` (or a vLLM URL). Without a model, AI calls fai
 
 ```
 packages/cg_common/        shared library: auth, config, db, cache, errors, audit hashing, signing, telemetry
-services/<service>/src/    one FastAPI service per folder: routers -> services -> repositories -> models
+services/<service>/src/    one FastAPI service per folder: routers -> services -> repositories -> models,
+                           plus migrations/ (Alembic history for the service's schema)
 apps/<app>/src/            React + Vite apps: views (pages), components, lib (api client, auth, queries)
 scripts/                   seed, scenario, token and audit utilities
 tests/                     pytest, grouped by service; tests/system.py wires all services in-process
+.github/workflows/          CI: lint, migration check and tests; lint and build for both web apps
 docs/                      architecture and review
 ```
 

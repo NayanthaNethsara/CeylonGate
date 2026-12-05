@@ -34,6 +34,7 @@ Priorities: **P0** before any real deployment, **P1** before scaling or onboardi
 **1. Make policy changes enforceable only through the two-person flow.**
 Policy lives in four stores (`portal.policy_values`, `gw.policy_values`, `sov.rule_values`, `sbx.quota_settings`) and is pushed by the portal. The gateway's `PUT /internal/policies` and the sovereign agent's `PUT /internal/rules` accept any value from any holder of the internal token, which bypasses two-person approval, and a failed push at start-up is only logged, so stores can drift silently.
 *Recommendation:* keep the portal as the only writer. Push a versioned snapshot (`version`, `change_id`, values) and have each enforcer reject anything older than what it holds and audit what it applied. Re-push from the existing 60-second policy job whenever an enforcer reports an older version. This keeps today's shape and closes both holes.
+*Done: only the portal's token may push; pushes are versioned snapshots that enforcers apply only when newer (older ones get `CONFLICT`); the gateway audits `policy.applied`; the policy job re-pushes every minute. `tests/portal/test_policy_push.py` covers it.*
 
 **2. Stop trusting body-supplied identity on internal routes.**
 Every internal call uses one shared `X-Internal-Token`, and internal routes take the actor from the request body (`officer_id`, `decided_by`, `user_ref`, `nic`). Anyone holding the token can act as any officer or citizen, and the audit chain records whatever they claim.
@@ -115,7 +116,7 @@ Asgardeo items to close for the demo: the local `.env` has `STAFF_MFA_REQUIRED=f
 ## Plan
 
 1. **Foundations:** CI (8) and Alembic migrations (5). *Done.*
-2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1). *3 and 2 done.*
+2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1). *Done.*
 3. **Officer and staff tools (first feature area):** ministry adapters in the gateway (9), officer MCP endpoint on the gateway (17), cases continue without a brief (6), staff event filtering (11), split of `capacity-page.tsx` and the supervisor router (16).
 4. **Data integrity and scale:** single-transaction gateway calls and reconciliation (4), replica-safe jobs (7), readiness (13).
 5. **Remaining areas:** citizen assistant, admin, auditor and partner portal, Cinnamon flow, each verified on Asgardeo.

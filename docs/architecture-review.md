@@ -38,6 +38,7 @@ Policy lives in four stores (`portal.policy_values`, `gw.policy_values`, `sov.ru
 **2. Stop trusting body-supplied identity on internal routes.**
 Every internal call uses one shared `X-Internal-Token`, and internal routes take the actor from the request body (`officer_id`, `decided_by`, `user_ref`, `nic`). Anyone holding the token can act as any officer or citizen, and the audit chain records whatever they claim.
 *Recommendation:* the portal signs a short-lived "acting as" JWT (ES256, the key already exists) with staff ID, role, department or citizen ref, and the gateway and sovereign agent verify it and take the actor from it. Also give each service its own internal token so a compromised service cannot call routes it never needs.
+*Done: each service has its own token and every internal route names its allowed callers; the portal signs `X-Acting-Identity` with its own key and write routes take the officer or citizen from it. `tests/gateway/test_internal_identity.py` covers wrong callers and forged, expired or missing identities. Scoping secrets per container is left to the pilot deployment.*
 
 **3. Keep government secrets out of the partner container.** *Done: the hotel agent has its own settings, `.env.hotel`, errors, auth and AI client, depends on no government package, and its image holds no government source. `tests/hotel/test_partner_boundary.py` keeps it that way.*
 `docker-compose.yml` gives `hotel-agent` the full `.env`, including `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY`, `DATABASE_URL` and `LOCAL_JWT_SECRET`. That undoes the network isolation the compose file sets up and contradicts the demo's own story (a partner only sees the public surface).
@@ -114,7 +115,7 @@ Asgardeo items to close for the demo: the local `.env` has `STAFF_MFA_REQUIRED=f
 ## Plan
 
 1. **Foundations:** CI (8) and Alembic migrations (5). *Done.*
-2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1).
+2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1). *3 and 2 done.*
 3. **Officer and staff tools (first feature area):** ministry adapters in the gateway (9), officer MCP endpoint on the gateway (17), cases continue without a brief (6), staff event filtering (11), split of `capacity-page.tsx` and the supervisor router (16).
 4. **Data integrity and scale:** single-transaction gateway calls and reconciliation (4), replica-safe jobs (7), readiness (13).
 5. **Remaining areas:** citizen assistant, admin, auditor and partner portal, Cinnamon flow, each verified on Asgardeo.

@@ -10,7 +10,8 @@ The one front door. Every partner and citizen call runs through the policy pipel
 | Consent | `POST /consents/requests`, `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve`, `/deny` |
 | Partner portal | `/partner/me`, `/usage`, `/billing`, `/tasks`, `/services`, `/activity`, `/credentials` (create, rotate, revoke), `/webhook` (read, update, test, deliveries) |
 | Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz` |
-| Internal (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*`, `/wildlife/*`, `/services/{id}/enable`, `/disable`, `/policies`. Citizens: `/citizen/tools/{tool}`, `/citizens/{nic}`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. A2A: `/a2a/updates` (sovereign agent task updates) |
+| Internal, portal only (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*`, `/wildlife/*`, `/services/{id}/enable`, `/disable`, `/policies`. Citizens: `/citizen/tools/{tool}`, `/citizen/profile`, `/citizen/alerts`, `/citizen/companions`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. Writes take the officer or citizen from the signed `X-Acting-Identity` header |
+| Internal, sovereign agent only | `/internal/a2a/updates` (task updates) |
 | Local auth only | `POST /local/oauth2/token` (client credentials and token exchange) |
 
 Sandbox agent keys send `X-CG-Environment: sandbox`. Their bookings are simulated and never billed.
@@ -25,7 +26,7 @@ A background task retries failed partner webhooks every 15 seconds.
 
 ## Settings
 
-`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `WSO2_*`, `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `SOVEREIGN_AGENT_URL`, `PUBLIC_GATEWAY_URL`, `GOV_WEB_URL`, `HOTEL_AGENT_URL`. Fees, limits, quota ratios and consent lifetime come from policy values (`policy.py`, seeded from `fees.yaml`). Quota values are pushed to the sandboxes when they change.
+`DATABASE_URL`, `CACHE_URL`, `AUTH_PROVIDER`, `WSO2_*`, `INTERNAL_TOKEN_{GATEWAY,PORTAL,SOVEREIGN}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `PII_HASH_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `SOVEREIGN_AGENT_URL`, `PUBLIC_GATEWAY_URL`, `GOV_WEB_URL`, `HOTEL_AGENT_URL`. Fees, limits, quota ratios and consent lifetime come from policy values (`policy.py`, seeded from `fees.yaml`). Quota values are pushed to the sandboxes when they change.
 
 ## Run alone
 

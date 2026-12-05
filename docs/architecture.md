@@ -83,7 +83,18 @@ flowchart LR
 - **Staff.** The portal maps the verified email to `portal.staff`, refuses suspended accounts, requires the staff client ID when configured, and requires an MFA method in `amr`/`acr` (from the access token or the `X-CG-Id-Token` ID token, which must match `sub`, app and `at_hash`).
 - **Partner agents.** The gateway resolves the partner from the agent's client ID, then requires a live registered key (not revoked, not expired, right environment, allowed IP), an active partner, and the scope on all three of token, partner grant and key.
 - **MCP resource.** `/mcp` answers 401 with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource`, and rejects user tokens.
-- **Internal calls.** Service-to-service calls carry `X-Internal-Token`. Internal routes trust the caller for the acting identity (officer ID, citizen NIC), so only the portal and other government services may hold this token.
+- **Internal calls.** Each government service sends its own token in `X-Internal-Token` (`INTERNAL_TOKEN_PORTAL`, `_GATEWAY`, `_SOVEREIGN`), and every internal route names the services that may call it (`cg_common.web.internal_only`). Other callers get 401 (unknown token) or 403 (known service, wrong route).
+
+  | Receiver | Routes | Allowed callers |
+  |---|---|---|
+  | Gateway | `/internal/*` | portal |
+  | Gateway | `/internal/a2a/updates` | sovereign agent |
+  | Sovereign agent | `/internal/*` | portal |
+  | Sovereign agent | `/a2a` | gateway |
+  | Sandboxes | all routes and MCP servers | gateway, sovereign agent |
+  | Portal | `/internal/citizen/a2a-update` | gateway |
+
+- **Acting identity.** When an officer or citizen acts, the portal adds `X-Acting-Identity`: an ES256 token signed with `PORTAL_IDENTITY_KEY`, valid for 60 seconds, holding the staff ID, role, department and office, or the citizen's NIC (`cg_common.internal.Actor`). The gateway and sovereign agent hold only `PORTAL_IDENTITY_PUBLIC_KEY`. Write routes take the actor from this token (`ActingOfficer`, `ActingCitizen`), never from the request body, so the audit chain records who the portal says signed in. Citizen routes act only for the signed citizen (`/internal/citizen/profile`, `/alerts`, `/tools/{tool}`, `/a2a`; consent withdrawal). In development the key pair is derived from `LOCAL_JWT_SECRET`, so no set-up is needed.
 
 ## 4. The gateway policy pipeline
 
@@ -105,7 +116,7 @@ Every MCP tool call, every partner A2A task and every citizen booking runs `cg_g
 
 After a successful call the gateway marks the consent item used, stores the idempotency result, appends an `allowed` audit entry, records the fee (unless billed on completion), and publishes events. A refused call rolls back and appends a `refused:<CODE>` audit entry naming the step.
 
-Citizens use the same pipeline through `POST /internal/citizen/tools/{tool}`: the portal authenticates the citizen and the gateway builds a citizen principal from the NIC. Partner-only steps are skipped; quota and identity limits still apply, and citizen fees are zero.
+Citizens use the same pipeline through `POST /internal/citizen/tools/{tool}`: the portal authenticates the citizen and signs their identity, and the gateway builds a citizen principal from the signed NIC. Partner-only steps are skipped; quota and identity limits still apply, and citizen fees are zero.
 
 ## 5. Main flows
 
@@ -215,14 +226,14 @@ To change a table: edit the model, run `make migration pkg=cg_gateway m="add par
 All Python services read one `Settings` class (`cg_common.config`) from the environment or `.env`; `.env.example` lists every variable. Groups:
 
 - Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`
-- Secrets: `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
+- Secrets: `INTERNAL_TOKEN_{PORTAL,GATEWAY,SOVEREIGN}`, `PORTAL_IDENTITY_KEY` and `PORTAL_IDENTITY_PUBLIC_KEY` (PEM, path or one line with `\n`), `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
 - Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs, `STAFF_MFA_*`
 - Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `PARTNER_MODEL`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
 - Cinnamon as registered with the government: `HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_AGENT_ID`, `WSO2_CINNAMON_CLIENT_ID`
 
 The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. In local auth mode, `HOTEL_LOCAL_JWT_SECRET` must equal `LOCAL_JWT_SECRET`, because that secret stands in for the shared identity provider.
 
-With `APP_ENV=production`, services refuse to start unless auth is WSO2, the internal token and PII key are not defaults, a signing key is configured and staff MFA is required.
+With `APP_ENV=production`, services refuse to start unless auth is WSO2, the PII key and the service's own internal secrets are set and not defaults, a signing key is configured and staff MFA is required. Each service needs only its own secrets (`SERVICE_SECRETS` in `cg_common.config`): its own token, the tokens of the services that call it, and the portal identity key (private for the portal, public for the gateway and sovereign agent). `make internal-keys` prints a fresh set. One shared `.env` still gives every container every secret; for a pilot, give each container only its own lines.
 
 Web apps read `NEXT_PUBLIC_*` variables at build time (the prefix is kept from an earlier Next.js version).
 

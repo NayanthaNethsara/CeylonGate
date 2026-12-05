@@ -28,7 +28,9 @@ def build_adk_callbacks(
     """Create ADK before_model, before_tool, and after_model guardrail callbacks."""
     armor = armor_client or ModelArmorClient()
 
-    async def before_model_callback(_callback_context: Any, llm_request: LlmRequest) -> LlmResponse | None:
+    async def before_model_callback(
+        _callback_context: Any, llm_request: LlmRequest
+    ) -> LlmResponse | None:
         text = _latest_user_text(llm_request)
         if not text:
             return None
@@ -48,10 +50,19 @@ def build_adk_callbacks(
     ) -> dict[str, Any] | None:
         max_calls = get_settings().citizen_max_tool_calls_per_turn
         if ctx.tool_calls_count >= max_calls:
-            ctx.trace.append({"name": f"guardrail.tool_limit.{getattr(tool, 'name', 'tool')}", "kind": "mcp_resource", "status": "error"})
+            ctx.trace.append(
+                {
+                    "name": f"guardrail.tool_limit.{getattr(tool, 'name', 'tool')}",
+                    "kind": "mcp_resource",
+                    "status": "error",
+                }
+            )
             return {
                 "error": "TOOL_LIMIT",
-                "message": "Too many tool steps in one turn. Please answer using the information gathered so far.",
+                "message": (
+                    "Too many tool steps in one turn. "
+                    "Please answer using the information gathered so far."
+                ),
             }
         ctx.tool_calls_count += 1
         return None

@@ -16,7 +16,10 @@ def build_account_agent(
 ) -> LlmAgent:
     return LlmAgent(
         name="account_node",
-        description="Handles citizen profile, family companions, unread alerts, bookings list, data consents, and data log.",
+        description=(
+            "Handles citizen profile, family companions, unread alerts, bookings list, "
+            "data consents, and data log."
+        ),
         model=model,
         instruction=render_prompt("account_node", language=language, today=today),
         tools=build_account_tools(ctx),

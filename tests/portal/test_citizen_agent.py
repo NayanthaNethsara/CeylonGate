@@ -11,6 +11,7 @@ from cg_portal.citizen_ai.tools import (
     build_railways_tools,
     build_wildlife_tools,
 )
+
 from tests.gateway.test_pipeline import HILL, consent_for
 from tests.system import RUN, SLOT, Gateway
 
@@ -19,9 +20,7 @@ async def _tool_map(nic: str, session_id: str) -> tuple[dict[str, Any], ToolCont
     vault = PiiVault(self_nic=nic)
     ctx = ToolContext(nic=nic, session_id=session_id, language="en", vault=vault)
     tools: dict[str, Any] = {}
-    for fn in (
-        build_railways_tools(ctx) + build_wildlife_tools(ctx) + build_account_tools(ctx)
-    ):
+    for fn in build_railways_tools(ctx) + build_wildlife_tools(ctx) + build_account_tools(ctx):
         tools[fn.__name__] = fn
     return tools, ctx
 
@@ -44,7 +43,9 @@ async def test_profile_companions_and_persistent_bookings(gateway: Gateway) -> N
     # Tokenize and save a new companion via PII Vault
     tokenized_msg = ctx.vault.tokenize_text("Save my sister Nadee NIC 951234567V")
     assert "<PII:NIC_1>" in tokenized_msg
-    added = await tools["add_companion"](name="Nadee Perera", nic_token="<PII:NIC_1>", relation="sister")
+    added = await tools["add_companion"](
+        name="Nadee Perera", nic_token="<PII:NIC_1>", relation="sister"
+    )
     assert added["status"] == "saved"
     assert len(added["companions"]) == 3
 
@@ -159,7 +160,9 @@ async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway)
     assert len(log["entries"]) >= 1
 
 
-async def test_citizen_turn_fallbacks_and_guardrail_block(monkeypatch: Any, gateway: Gateway) -> None:
+async def test_citizen_turn_fallbacks_and_guardrail_block(
+    monkeypatch: Any, gateway: Gateway
+) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "citizen_model_provider", "gemini")
     monkeypatch.setattr(settings, "google_api_key", "")
@@ -254,7 +257,9 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
 
     # Warden counter-offers 07:30 -> triggers async Gateway -> Portal callback!
     waiting = (
-        await gateway.sovereign.get("/internal/cases?state=awaiting_officer&skill=group_permit_request")
+        await gateway.sovereign.get(
+            "/internal/cases?state=awaiting_officer&skill=group_permit_request"
+        )
     ).json()
     assert len(waiting) == 1
     decided = await gateway.sovereign.post(
@@ -276,7 +281,9 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
         and req.get("start_time") == "07:30"
         for req in memory.active_requests
     )
-    restored = (await gateway.portal.get(f"/citizen/sessions/{session_row.id}", headers=citizen)).json()
+    restored = (
+        await gateway.portal.get(f"/citizen/sessions/{session_row.id}", headers=citizen)
+    ).json()
     assert any("07:30" in msg["content"] for msg in restored["messages"])
     emails = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
     assert any(

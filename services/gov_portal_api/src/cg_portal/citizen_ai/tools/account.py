@@ -42,7 +42,7 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
         }
 
     async def add_companion(name: str, nic_token: str, relation: str) -> dict[str, Any]:
-        """Save a family companion to the citizen's profile using the tokenized <PII:NIC_...> token."""
+        """Save a family companion using the tokenized <PII:NIC_...> token."""
         resolved_nic = ctx.vault.resolve_nic(nic_token)
         if not resolved_nic:
             return {
@@ -104,9 +104,7 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
         """Prepare withdrawing a third-party business's data consent for the citizen to confirm."""
         if not consent_id.strip():
             return {"error": "VALIDATION_ERROR", "message": "consent_id is required."}
-        return await ctx.propose(
-            "consent.withdraw", {"consent_id": consent_id.strip()}, summary
-        )
+        return await ctx.propose("consent.withdraw", {"consent_id": consent_id.strip()}, summary)
 
     async def view_data_log(limit: int = 20) -> dict[str, Any]:
         """Show a plain-language log of actions and data access performed for the citizen."""

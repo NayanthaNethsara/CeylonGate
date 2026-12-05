@@ -299,7 +299,9 @@ async def upsert_active_request(owner_ref: str, entry: dict[str, Any]) -> None:
         if memory is None:
             memory = CitizenMemory(user_ref=owner_ref)
             db.add(memory)
-        existing = [item for item in (memory.active_requests or []) if item.get("task_id") != task_id]
+        existing = [
+            item for item in (memory.active_requests or []) if item.get("task_id") != task_id
+        ]
         merged = {
             **next(
                 (item for item in (memory.active_requests or []) if item.get("task_id") == task_id),

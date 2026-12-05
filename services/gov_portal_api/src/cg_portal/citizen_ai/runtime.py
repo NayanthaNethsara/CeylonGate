@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from cg_common.config import get_settings
 from cg_common.ids import user_ref
-from cg_common.models import get_model
 from google.adk.events import Event
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
@@ -21,6 +20,7 @@ from cg_portal.citizen_ai.guardrails import (
     localized_refusal,
 )
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
+from cg_portal.citizen_ai.model import get_model
 from cg_portal.citizen_ai.nodes import build_citizen_workflow
 from cg_portal.citizen_ai.notifications import send_mock_email
 from cg_portal.citizen_ai.persistence import store

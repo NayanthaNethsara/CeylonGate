@@ -27,6 +27,26 @@ class StaffRepository:
             query = query.where(Staff.name.ilike(needle) | Staff.email.ilike(needle))
         return list(await self.session.scalars(query))
 
+    async def list_ids_by_department(self, department_id: str) -> list[str]:
+        return list(
+            await self.session.scalars(select(Staff.id).where(Staff.department_id == department_id))
+        )
+
+    async def list_active_team_with_offices(
+        self, department_id: str, *, exclude_staff_id: str
+    ) -> list[tuple[Staff, str]]:
+        rows = await self.session.execute(
+            select(Staff, Office.name)
+            .join(Office, Office.id == Staff.office_id)
+            .where(
+                Staff.department_id == department_id,
+                Staff.status == "active",
+                Staff.id != exclude_staff_id,
+            )
+            .order_by(Staff.name)
+        )
+        return [(member, office) for member, office in rows.all()]
+
     def add_staff(self, staff: Staff) -> None:
         self.session.add(staff)
 

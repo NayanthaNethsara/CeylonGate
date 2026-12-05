@@ -248,6 +248,14 @@ async def submit_group_permit(
     if jeeps < 1 or jeeps > 40:
         raise CGError("VALIDATION_ERROR", "jeeps must be between 1 and 40")
     preferred_start = str(data.get("preferred_start", "06:00"))
+    request = {
+        "block": block,
+        "date": target_date,
+        "jeeps": jeeps,
+        "preferred_start": preferred_start,
+    }
+    slots = await sandbox("GET", "/wildlife/slots", params={"date": target_date, "block": block})
+    brief = await group_brief(request, {"slots": slots})
     created = await sandbox(
         "POST",
         "/wildlife/group-requests",
@@ -258,15 +266,7 @@ async def submit_group_permit(
             "start_time": preferred_start,
         },
     )
-    slots = await sandbox("GET", "/wildlife/slots", params={"date": target_date, "block": block})
-    request = {
-        "block": block,
-        "date": target_date,
-        "jeeps": jeeps,
-        "preferred_start": preferred_start,
-        "sandbox_request_id": created["request_id"],
-    }
-    brief = await group_brief(request, {"slots": slots})
+    request["sandbox_request_id"] = created["request_id"]
     case = Case(
         id=new_id("case"),
         a2a_task_id=inbound.task_id,

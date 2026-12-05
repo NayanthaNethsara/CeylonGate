@@ -3,9 +3,18 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 
 from cg_common.auth import issue_local_token
-from cg_common.cache import MemoryCache, set_cache
+from cg_common.cache import set_cache
 from cg_common.config import get_settings
 from httpx import ASGITransport, AsyncClient
+
+from tests.pg_test_db import (
+    TEST_CACHE_URL,
+    TEST_DATABASE_URL,
+    ensure_test_database,
+    flush_test_redis,
+    reset_schemas,
+    test_generate_structured,
+)
 
 INTERNAL_HEADERS = {"X-Internal-Token": "test-internal-token"}
 TODAY = date(2026, 11, 26)
@@ -83,12 +92,16 @@ def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -
     )
 
 
-async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
-    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/cg.db")
+async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
+    monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    monkeypatch.setenv("CACHE_URL", TEST_CACHE_URL)
     get_settings.cache_clear()
-    set_cache(MemoryCache())
+    await ensure_test_database()
+    redis_cache = await flush_test_redis()
+    set_cache(redis_cache)
     from cg_gateway import db as gateway_db
     from cg_gateway.main import app as gateway_app
+    from cg_gateway.models import SCHEMA as GATEWAY_SCHEMA
     from cg_gateway.models import Base as GatewayBase
     from cg_gateway.routers.a2a_proxy import use_portal_transport, use_sovereign_transport
     from cg_gateway.sandbox import use_transport
@@ -99,7 +112,9 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_portal import demand as portal_demand
     from cg_portal import policies as portal_policies
     from cg_portal.main import app as portal_app
+    from cg_portal.models import SCHEMA as PORTAL_SCHEMA
     from cg_portal.models import Base as PortalBase
+    from cg_portal.routers import admin_partners as portal_admin_partners
     from cg_portal.routers import command_box as portal_command_box
     from cg_portal.routers import supervisor as portal_supervisor
     from cg_portal.seed import reset_and_seed as seed_portal
@@ -107,14 +122,17 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     from cg_sandboxes import db as sandbox_db
     from cg_sandboxes import railways_ops as sandbox_railways_ops
     from cg_sandboxes.main import app as sandbox_app
+    from cg_sandboxes.models import SCHEMA as SANDBOX_SCHEMA
     from cg_sandboxes.models import Base as SandboxBase
     from cg_sandboxes.routers import admin as sandbox_admin
     from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed as seed_sandbox
     from cg_sovereign import a2a_app as sovereign_a2a
+    from cg_sovereign import briefs as sovereign_briefs
     from cg_sovereign import clients as sovereign_clients
     from cg_sovereign import db as sovereign_db
     from cg_sovereign.main import app as sovereign_app
+    from cg_sovereign.models import SCHEMA as SOVEREIGN_SCHEMA
     from cg_sovereign.models import Base as SovereignBase
 
     fixed_now = datetime.combine(TODAY, time(9, 0), tzinfo=sandbox_common.COLOMBO)
@@ -128,11 +146,22 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
         hotel_planner,
     ):
         monkeypatch.setattr(mod, "_today", lambda: TODAY)
+    for ai_mod in (
+        portal_command_box,
+        portal_admin_partners,
+        portal_demand,
+        sovereign_briefs,
+    ):
+        monkeypatch.setattr(ai_mod, "generate_structured", test_generate_structured)
 
     databases = (gateway_db, sandbox_db, sovereign_db, portal_db)
     for module in databases:
         module.get_database.cache_clear()
     sovereign_a2a.task_store.cache_clear()
+    await reset_schemas(sandbox_db.get_database(), (SANDBOX_SCHEMA,))
+    await reset_schemas(gateway_db.get_database(), (GATEWAY_SCHEMA,))
+    await reset_schemas(sovereign_db.get_database(), (SOVEREIGN_SCHEMA,), drop_tasks_table=True)
+    await reset_schemas(portal_db.get_database(), (PORTAL_SCHEMA,))
     await sandbox_db.get_database().create_all(SandboxBase)
     await gateway_db.get_database().create_all(GatewayBase)
     await sovereign_db.get_database().create_all(SovereignBase)
@@ -172,5 +201,7 @@ async def build_system(tmp_path, monkeypatch) -> AsyncIterator[Gateway]:
     for module in databases:
         await module.get_database().dispose()
         module.get_database.cache_clear()
+    await redis_cache.aclose()
+    set_cache(None)
     sovereign_a2a.task_store.cache_clear()
     get_settings.cache_clear()

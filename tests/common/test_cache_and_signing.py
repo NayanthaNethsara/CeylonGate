@@ -1,22 +1,39 @@
 import jwt
 import pytest
-from cg_common.cache import MemoryCache
+from cg_common.cache import RedisCache
+from cg_common.db import Database
 from cg_common.signing import detached_signature, public_jwks, sign_claims, verify_claims
+
+from tests.pg_test_db import flush_test_redis
 
 
 async def test_rate_limit_allows_capacity_then_refuses() -> None:
-    cache = MemoryCache()
-    results = [
-        await cache.rate_limit_take("ptr_x", capacity=3, refill_per_sec=0.0001) for _ in range(4)
-    ]
-    assert results == [True, True, True, False]
+    cache = await flush_test_redis()
+    try:
+        results = [
+            await cache.rate_limit_take("ptr_x", capacity=3, refill_per_sec=0.0001)
+            for _ in range(4)
+        ]
+        assert results == [True, True, True, False]
+    finally:
+        await cache.aclose()
 
 
 async def test_revocation_flag_round_trip() -> None:
-    cache = MemoryCache()
-    assert await cache.revocation_get("ptr_x") is None
-    await cache.revocation_set("ptr_x", True)
-    assert await cache.revocation_get("ptr_x") is True
+    cache = await flush_test_redis()
+    try:
+        assert await cache.revocation_get("ptr_x") is None
+        await cache.revocation_set("ptr_x", True)
+        assert await cache.revocation_get("ptr_x") is True
+    finally:
+        await cache.aclose()
+
+
+def test_sqlite_and_non_redis_urls_are_rejected() -> None:
+    with pytest.raises(ValueError, match="postgresql\\+asyncpg"):
+        Database("sqlite+aiosqlite:///./forbidden.db", ["gw"])
+    with pytest.raises(ValueError, match="redis://"):
+        RedisCache("")
 
 
 def test_signed_outcome_verifies_and_tampering_fails() -> None:

@@ -111,7 +111,7 @@ class MeterEvent(Base):
 
 class AuditEntry(Base):
     __tablename__ = "audit_log"
-    seq: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    seq: Mapped[int] = mapped_column(BigInteger(), primary_key=True)
     id: Mapped[str] = mapped_column(String(40), unique=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     actor_type: Mapped[str] = mapped_column(String(20))

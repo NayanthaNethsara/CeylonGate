@@ -5,20 +5,22 @@ import pytest
 from cg_common.config import get_settings
 from httpx import ASGITransport, AsyncClient
 
+from tests.pg_test_db import TEST_DATABASE_URL, ensure_test_database, reset_schemas
 from tests.system import INTERNAL_HEADERS
 
 TODAY = date(2026, 11, 26)
 
 
 @pytest.fixture
-async def railways_client(tmp_path, monkeypatch) -> AsyncIterator[AsyncClient]:
-    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/rail.db")
+async def railways_client(monkeypatch) -> AsyncIterator[AsyncClient]:
+    monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     get_settings.cache_clear()
+    await ensure_test_database()
     from cg_sandboxes import common as sandbox_common
     from cg_sandboxes import railways_ops as sandbox_railways_ops
     from cg_sandboxes.db import get_database
     from cg_sandboxes.main import app
-    from cg_sandboxes.models import Base
+    from cg_sandboxes.models import SCHEMA, Base
     from cg_sandboxes.routers import admin as sandbox_admin
     from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed
@@ -29,6 +31,7 @@ async def railways_client(tmp_path, monkeypatch) -> AsyncIterator[AsyncClient]:
 
     get_database.cache_clear()
     database = get_database()
+    await reset_schemas(database, (SCHEMA,))
     await database.create_all(Base)
     async with database.session() as session:
         await reset_and_seed(session, today=TODAY)

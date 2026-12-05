@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
+from cg_common.cache import get_cache
 from cg_common.errors import CGError
 from cg_common.web import create_service_app
 from fastapi import FastAPI
@@ -47,6 +48,9 @@ async def _every(seconds: int, job: str) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
+    cache = get_cache()
+    await database.verify_connection()
+    await cache.ping()
     await database.create_all(Base)
     async with database.session() as session:
         if not await is_seeded(session):
@@ -64,6 +68,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         job.cancel()
         with suppress(asyncio.CancelledError):
             await job
+    await cache.aclose()
     await database.dispose()
 
 

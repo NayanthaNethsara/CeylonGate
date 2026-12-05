@@ -9,8 +9,8 @@ ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN", "PARTNER"]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    database_url: str = "sqlite+aiosqlite:///./ceylongate.db"
-    cache_url: str = ""
+    database_url: str = "postgresql+asyncpg://ceylongate:ceylongate_dev@localhost:5432/ceylongate"
+    cache_url: str = "redis://localhost:6379/0"
 
     auth_provider: Literal["wso2", "local"] = "local"
     wso2_base_url: str = ""

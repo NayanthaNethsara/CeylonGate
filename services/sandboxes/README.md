@@ -6,11 +6,18 @@ Mock ministry systems for Railways, Wildlife, Immigration and the citizen regist
 
 | Router | Routes |
 |---|---|
-| Railways | `GET /railways/trains`, `GET /railways/runs/{run_id}`, `POST /railways/bookings`, `DELETE /railways/bookings/{pnr}`, `GET /railways/bookings/affected`, `POST /railways/runs/{run_id}/carriages`, `POST /railways/trains/{train_no}/status` |
+| Railways | Catalogue: `GET /railways/catalog`, `POST /railways/trains`, `GET`/`PATCH`/`DELETE /railways/trains/{train_no}`, `POST /railways/trains/{train_no}/status`. Runs: `GET /railways/trains` (search), `GET`/`PATCH /railways/runs/{run_id}`, `POST /railways/runs/generate`, `POST /railways/runs/{run_id}/carriages`. Bookings: `GET`/`POST /railways/bookings`, `GET`/`DELETE /railways/bookings/{pnr}`, `POST /railways/bookings/{pnr}/check-in`, `/rebook`, `GET /railways/bookings/affected`. `GET /railways/summary` |
 | Wildlife | `GET /wildlife/parks/{park}/status`, `POST /wildlife/blocks/{block}/status`, `GET /wildlife/slots`, `POST /wildlife/permits`, `DELETE /wildlife/permits/{no}`, `GET /wildlife/permits/affected`, group requests, refunds |
 | Immigration | `GET /immigration/travellers/{passport}`, `/history/{passport}`, `/watchlist/{passport}`, `POST /immigration/etas` |
-| Citizens | `GET /citizens/{nic}` |
+| Citizens | `GET /citizens/{nic}`, alerts and acknowledgement, companions |
+| Operations MCP | `/mcp/railways`, `/mcp/wildlife` (internal token). Not used by any service yet |
 | Admin | `POST /admin/reset`, `GET /admin/quota`, `PUT /admin/quota` |
+
+## Layout
+
+`routers/` (HTTP), `schemas/` (request and response models), `services/` (railways and wildlife rules), `repositories/`, `mcp_servers/`, `common.py` (quota policy, Colombo time, references), `seed.py`.
+
+## Behaviour
 
 Closed blocks return `409 BLOCK_CLOSED`. Cancelled train runs return `409 RUN_CANCELLED`. Citizen quota ratios and the release window live in `sbx.quota_settings`, set by the gateway.
 

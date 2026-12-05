@@ -31,6 +31,14 @@ def upgrade(package: str) -> None:
     command.upgrade(alembic_config(package), "head")
 
 
+def new_revision(package: str, message: str) -> None:
+    """Autogenerate the next numbered revision by comparing the models with a migrated database."""
+    config = alembic_config(package)
+    head = ScriptDirectory.from_config(config).get_current_head()
+    rev_id = f"{int(head) + 1:04d}" if head and head.isdigit() else "0001"
+    command.revision(config, message=message, autogenerate=True, rev_id=rev_id)
+
+
 def context_options(metadata: MetaData, schema: str) -> dict[str, Any]:
     def own_schema_only(name: str | None, type_: str, _parents: dict[str, str | None]) -> bool:
         return type_ != "schema" or name == schema

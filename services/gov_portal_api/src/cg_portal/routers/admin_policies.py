@@ -6,15 +6,15 @@ from cg_common.events import publish_event
 from cg_common.ids import new_id
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_portal import policies as policy_store
 from cg_portal.access import CurrentStaff, Grant, requires
 from cg_portal.catalogue import ETA_RULES, POLICIES
 from cg_portal.clients import audit, gateway
 from cg_portal.db import Session
-from cg_portal.models import PolicyChange, PolicyValue
+from cg_portal.models import PolicyChange
 from cg_portal.policies import apply_due_changes, current_value
+from cg_portal.repositories import PolicyRepository
 
 router = APIRouter(prefix="/admin", tags=["admin policies"])
 Propose = Annotated[Grant, Depends(requires("propose_policy_change"))]
@@ -74,12 +74,11 @@ class PoliciesOut(BaseModel):
 
 @router.get("/policies", response_model=PoliciesOut)
 async def read_policies(_staff: CurrentStaff, session: Session) -> PoliciesOut:
-    changes = list(
-        await session.scalars(select(PolicyChange).order_by(PolicyChange.proposed_at.desc()))
-    )
+    repo = PolicyRepository(session)
+    changes = await repo.list_changes_ordered()
     rows = []
     for key, policy in POLICIES.items():
-        value = await session.get(PolicyValue, key)
+        value = await repo.get_value(key)
         rows.append(
             PolicyRow(
                 key=key,
@@ -122,7 +121,8 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
         raise CGError("FORBIDDEN", "You can only propose changes for your own department")
     if body.effective_from < policy_store._today():
         raise CGError("VALIDATION_ERROR", "The effective date cannot be in the past")
-    value = await session.get(PolicyValue, body.key)
+    repo = PolicyRepository(session)
+    value = await repo.get_value(body.key)
     change = PolicyChange(
         id=new_id("pch"),
         key=body.key,
@@ -132,15 +132,15 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
         reason=body.reason,
         proposed_by=grant.staff.id,
     )
-    session.add(change)
-    await session.commit()
+    repo.add_change(change)
+    await repo.commit()
     await audit(grant.staff, "policy.proposed", change.id, {"key": change.key})
     await publish_event("policy.proposed", {"change_id": change.id, "key": change.key})
     return _change_out(change)
 
 
 async def _pending(session: Session, change_id: str) -> PolicyChange:
-    change = await session.get(PolicyChange, change_id)
+    change = await PolicyRepository(session).get_change(change_id)
     if change is None:
         raise CGError("NOT_FOUND", "Policy change not found")
     if change.status != "pending":
@@ -156,7 +156,7 @@ async def approve(change_id: str, grant: Approve, session: Session) -> ChangeOut
     change.status = "approved"
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
-    await session.commit()
+    await PolicyRepository(session).commit()
     await audit(grant.staff, "policy.approved", change.id, {"key": change.key})
     await publish_event("policy.approved", {"change_id": change.id, "key": change.key})
     await apply_due_changes(session)
@@ -171,7 +171,7 @@ async def send_back(change_id: str, grant: Approve, session: Session) -> ChangeO
     change.status = "sent_back"
     change.decided_by = grant.staff.id
     change.decided_at = datetime.now(UTC)
-    await session.commit()
+    await PolicyRepository(session).commit()
     await audit(grant.staff, "policy.sent_back", change.id, {"key": change.key})
     return _change_out(change)
 

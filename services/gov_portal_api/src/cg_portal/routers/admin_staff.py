@@ -6,13 +6,13 @@ from cg_common.events import publish_event
 from cg_common.ids import new_id
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.catalogue import ROLES
 from cg_portal.clients import audit
 from cg_portal.db import Session
-from cg_portal.models import Department, Office, Role, RolePermission, Staff
+from cg_portal.models import Office, Staff
+from cg_portal.repositories import StaffRepository
 
 router = APIRouter(prefix="/admin", tags=["admin staff"])
 ManageStaff = Annotated[Grant, Depends(requires("manage_staff"))]
@@ -34,7 +34,7 @@ class StaffRow(BaseModel):
 
 
 async def _row(session: Session, staff: Staff) -> StaffRow:
-    office = await session.get(Office, staff.office_id)
+    office = await StaffRepository(session).get_office(staff.office_id)
     return StaffRow(
         id=staff.id,
         name=staff.name,
@@ -55,15 +55,9 @@ async def _row(session: Session, staff: Staff) -> StaffRow:
 async def list_staff(
     grant: ManageStaff, session: Session, department: str | None = None, search: str | None = None
 ) -> list[StaffRow]:
-    query = select(Staff).order_by(Staff.name)
-    if grant.scope_rule != "all":
-        query = query.where(Staff.department_id == grant.staff.department_id)
-    elif department:
-        query = query.where(Staff.department_id == department)
-    if search:
-        needle = f"%{search.lower()}%"
-        query = query.where(Staff.name.ilike(needle) | Staff.email.ilike(needle))
-    return [await _row(session, staff) for staff in await session.scalars(query)]
+    scoped_department = grant.staff.department_id if grant.scope_rule != "all" else department
+    rows = await StaffRepository(session).list_staff(department_id=scoped_department, search=search)
+    return [await _row(session, staff) for staff in rows]
 
 
 class InviteIn(BaseModel):
@@ -81,7 +75,7 @@ class InviteIn(BaseModel):
 
 
 async def _office(session: Session, grant: Grant, office_id: str) -> Office:
-    office = await session.get(Office, office_id)
+    office = await StaffRepository(session).get_office(office_id)
     if office is None:
         raise CGError("NOT_FOUND", "Office not found")
     grant.require_department(office.department_id)
@@ -95,9 +89,10 @@ def _check_role(grant: Grant, role: str) -> None:
 
 @router.post("/staff", response_model=StaffRow, status_code=201)
 async def invite(body: InviteIn, grant: ManageStaff, session: Session) -> StaffRow:
+    repo = StaffRepository(session)
     office = await _office(session, grant, body.office_id)
     _check_role(grant, body.role)
-    if await session.scalar(select(Staff).where(Staff.email == body.email.lower())):
+    if await repo.get_by_email(body.email.lower()):
         raise CGError("CONFLICT", "A staff account with this email exists")
     staff = Staff(
         id=new_id("stf"),
@@ -108,8 +103,8 @@ async def invite(body: InviteIn, grant: ManageStaff, session: Session) -> StaffR
         role=body.role,
         status="invited",
     )
-    session.add(staff)
-    await session.commit()
+    repo.add_staff(staff)
+    await repo.commit()
     await audit(grant.staff, "staff.invited", staff.id, {"role": staff.role})
     await publish_event("staff.invited", {"staff_id": staff.id, "by": grant.staff.id})
     return await _row(session, staff)
@@ -125,7 +120,8 @@ class StaffPatch(BaseModel):
 async def update_staff(
     staff_id: str, body: StaffPatch, grant: ManageStaff, session: Session
 ) -> StaffRow:
-    staff = await session.get(Staff, staff_id)
+    repo = StaffRepository(session)
+    staff = await repo.get_by_id(staff_id)
     if staff is None:
         raise CGError("NOT_FOUND", "Staff member not found")
     grant.require_department(staff.department_id)
@@ -142,7 +138,7 @@ async def update_staff(
         staff.department_id = office.department_id
     if body.status:
         staff.status = body.status
-    await session.commit()
+    await repo.commit()
     await audit(grant.staff, "staff.updated", staff.id, body.model_dump(exclude_none=True))
     return await _row(session, staff)
 
@@ -156,10 +152,11 @@ class RoleTable(BaseModel):
 
 @router.get("/roles", response_model=RoleTable)
 async def roles(_grant: ManageStaff, session: Session) -> RoleTable:
+    repo = StaffRepository(session)
     return RoleTable(
         roles=[
             {"role": role.role, "label": role.label, "description": role.description}
-            for role in await session.scalars(select(Role))
+            for role in await repo.list_roles()
         ],
         permissions=[
             {
@@ -168,14 +165,14 @@ async def roles(_grant: ManageStaff, session: Session) -> RoleTable:
                 "scope_rule": row.scope_rule,
                 "qualifier": row.qualifier,
             }
-            for row in await session.scalars(select(RolePermission))
+            for row in await repo.list_role_permissions()
         ],
         departments=[
             {"id": department.id, "name": department.name}
-            for department in await session.scalars(select(Department))
+            for department in await repo.list_departments()
         ],
         offices=[
             {"id": office.id, "department_id": office.department_id, "name": office.name}
-            for office in await session.scalars(select(Office))
+            for office in await repo.list_offices()
         ],
     )

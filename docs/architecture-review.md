@@ -39,7 +39,7 @@ Policy lives in four stores (`portal.policy_values`, `gw.policy_values`, `sov.ru
 Every internal call uses one shared `X-Internal-Token`, and internal routes take the actor from the request body (`officer_id`, `decided_by`, `user_ref`, `nic`). Anyone holding the token can act as any officer or citizen, and the audit chain records whatever they claim.
 *Recommendation:* the portal signs a short-lived "acting as" JWT (ES256, the key already exists) with staff ID, role, department or citizen ref, and the gateway and sovereign agent verify it and take the actor from it. Also give each service its own internal token so a compromised service cannot call routes it never needs.
 
-**3. Keep government secrets out of the partner container.**
+**3. Keep government secrets out of the partner container.** *Done: the hotel agent has its own settings, `.env.hotel`, errors, auth and AI client, depends on no government package, and its image holds no government source. `tests/hotel/test_partner_boundary.py` keeps it that way.*
 `docker-compose.yml` gives `hotel-agent` the full `.env`, including `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY`, `DATABASE_URL` and `LOCAL_JWT_SECRET`. That undoes the network isolation the compose file sets up and contradicts the demo's own story (a partner only sees the public surface).
 *Recommendation:* give the hotel agent its own env file with only `GATEWAY_URL`, `HOTEL_*`, `WSO2_*`, model settings and `CORS_ORIGINS`. Longer term, let `cg_hotel` depend on a small client package rather than `cg_common`, so the demo partner shares no code or settings with government services.
 

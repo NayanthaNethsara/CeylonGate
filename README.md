@@ -31,7 +31,8 @@ Identity is WSO2 Asgardeo (OAuth 2.1 with PKCE, token exchange for on-behalf-of,
 Prerequisites: Python 3.12 with `uv`, Node 22 with `pnpm`, Docker.
 
 ```bash
-cp .env.example .env        # set GOOGLE_API_KEY for the AI features
+cp .env.example .env              # government services; set GOOGLE_API_KEY for the AI features
+cp .env.hotel.example .env.hotel  # Cinnamon demo partner, kept separate on purpose
 make sync                   # Python workspace + web app dependencies
 make infra-up               # PostgreSQL and Redis
 make seed                   # apply migrations, then load demo data into every schema

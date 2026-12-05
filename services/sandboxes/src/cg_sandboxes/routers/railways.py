@@ -4,9 +4,8 @@ from typing import Annotated
 from cg_common.web import InternalOnly
 from fastapi import APIRouter, Query
 
-from cg_sandboxes import railways_ops as ops
 from cg_sandboxes.db import Session
-from cg_sandboxes.railways_ops import (
+from cg_sandboxes.schemas.railways import (
     AffectedBookings,
     BookingDetailOut,
     BookingIn,
@@ -26,6 +25,7 @@ from cg_sandboxes.railways_ops import (
     TrainStatusOut,
     TrainUpdateIn,
 )
+from cg_sandboxes.services import railways as ops
 
 router = APIRouter(prefix="/railways", tags=["railways"], dependencies=[InternalOnly])
 

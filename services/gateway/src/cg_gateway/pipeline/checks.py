@@ -52,11 +52,7 @@ async def authenticate(session: AsyncSession, ctx: CallContext) -> None:
         require_resource_audience(ctx.principal)
 
 
-async def partner_status(session: AsyncSession, ctx: CallContext) -> None:
-    if ctx.channel != "partner":
-        return
-    partner_id = ctx.partner_id
-    assert partner_id is not None
+async def active_partner(session: AsyncSession, partner_id: str) -> Partner:
     if await get_cache().revocation_get(partner_id):
         raise CGError("PARTNER_REVOKED", "This partner's access has been switched off")
     partner = await session.get(Partner, partner_id)
@@ -66,7 +62,14 @@ async def partner_status(session: AsyncSession, ctx: CallContext) -> None:
         raise CGError("PARTNER_REVOKED", "This partner's access has been switched off")
     if partner.status != "active":
         raise CGError("PARTNER_PENDING", "This partner has not been approved yet")
-    ctx.partner = partner
+    return partner
+
+
+async def partner_status(session: AsyncSession, ctx: CallContext) -> None:
+    if ctx.channel != "partner":
+        return
+    assert ctx.partner_id is not None
+    ctx.partner = await active_partner(session, ctx.partner_id)
 
 
 async def live_key(session: AsyncSession, principal: Principal) -> PartnerCredential:
@@ -83,6 +86,16 @@ async def live_key(session: AsyncSession, principal: Principal) -> PartnerCreden
     if _aware(key.expires_at) <= datetime.now(UTC):
         raise CGError("KEY_EXPIRED", "This agent key has expired")
     return key
+
+
+async def live_partner_agent(session: AsyncSession, principal: Principal) -> Partner:
+    """For partner routes outside the pipeline: an approved partner calling with a live key."""
+    require_resource_audience(principal)
+    if not await resolve_partner_id(session, principal):
+        raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
+    partner = await active_partner(session, str(principal.partner_id))
+    await live_key(session, principal)
+    return partner
 
 
 async def credential(session: AsyncSession, ctx: CallContext) -> None:

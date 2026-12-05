@@ -1,6 +1,6 @@
 # Sandboxes (`cg_sandboxes`, port 8010)
 
-Mock ministry systems for Railways, Wildlife, Immigration and the citizen registry. Internal only: every route and MCP server accepts only the gateway's `X-Internal-Token`; other services reach them through the gateway.
+Mock ministry systems for Railways, Wildlife, Immigration and the citizen registry. Internal only: every route accepts only the gateway's `X-Internal-Token`; other services reach them through the gateway.
 
 ## Routes
 
@@ -10,12 +10,11 @@ Mock ministry systems for Railways, Wildlife, Immigration and the citizen regist
 | Wildlife | `GET /wildlife/parks/{park}/status`, `POST /wildlife/blocks/{block}/status`, `GET /wildlife/slots`, `POST /wildlife/permits`, `DELETE /wildlife/permits/{no}`, `GET /wildlife/permits/affected`, group requests, refunds |
 | Immigration | `GET /immigration/travellers/{passport}`, `/history/{passport}`, `/watchlist/{passport}`, `POST /immigration/etas` |
 | Citizens | `GET /citizens/{nic}`, alerts and acknowledgement, companions |
-| Operations MCP | `/mcp/railways`, `/mcp/wildlife` (internal token). Not used by any service yet |
 | Admin | `POST /admin/reset`, `GET /admin/quota`, `PUT /admin/quota` |
 
 ## Layout
 
-`routers/` (HTTP), `schemas/` (request and response models), `services/` (railways and wildlife rules), `repositories/`, `mcp_servers/`, `common.py` (quota policy, Colombo time, references), `seed.py`.
+`routers/` (HTTP), `schemas/` (request and response models), `services/` (railways and wildlife rules), `repositories/`, `common.py` (quota policy, Colombo time, references), `seed.py`.
 
 ## Behaviour
 

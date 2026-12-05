@@ -95,7 +95,7 @@ Most repositories expose `commit()`, and routes call it several times. Commit on
 ### P2: maintainability
 
 16. **Large files.** `apps/ceylongate/src/views/staff/capacity-page.tsx` (1283 lines) and `portal/routers/supervisor.py` (446 lines, capacity suggestions plus all railways operations) should split by concern: a `railways` router for trains, runs and bookings, and page sub-components.
-17. **Sandbox MCP servers.** `/mcp/railways` and `/mcp/wildlife` have no consumer outside tests, and the wildlife server calls router functions directly. Decide whether officer-side MCP is on the roadmap; if not, remove them. If so, have them call `services/` like the routers.
+17. **Sandbox MCP servers.** `/mcp/railways` and `/mcp/wildlife` have no consumer outside tests, and the wildlife server calls router functions directly. Decide whether officer-side MCP is on the roadmap; if not, remove them. If so, have them call `services/` like the routers. *Done: officer tools are an MCP server on the gateway (`/internal/mcp`), reached through the portal's `/mcp/officer` with a staff sign-in and limited to the officer's department; they share `services/operations.py` with the staff routes. The sandbox MCP servers are removed.*
 18. **Citizen fallback text.** The "assistant offline" message is English in the Sinhala and Tamil entries of `citizen_ai/runtime.py`; it needs proper translations.
 19. **ADK `LoopAgent` is deprecated** in favour of `Workflow`; plan the move once `Workflow` can host `LlmAgent` sub-agents.
 20. **Web env prefix.** `NEXT_PUBLIC_*` is left over from Next.js; rename to `VITE_*` (or `CG_PUBLIC_*`) when convenient.

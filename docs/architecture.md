@@ -87,14 +87,16 @@ flowchart LR
   | Receiver | Routes | Allowed callers |
   |---|---|---|
   | Gateway | `/internal/*` | portal |
+  | Gateway | `/internal/mcp` (officer MCP tools) | portal, with a signed officer identity |
   | Gateway | `/internal/wildlife/slots`, `/internal/wildlife/parks/{park}/status` | portal, sovereign agent |
   | Gateway | `/internal/a2a/updates`, `/internal/immigration/*`, `/internal/wildlife/group-requests/*` | sovereign agent |
   | Sovereign agent | `/internal/*` | portal |
   | Sovereign agent | `/a2a` | gateway |
-  | Sandboxes | all routes and MCP servers | gateway |
+  | Sandboxes | all routes | gateway |
   | Portal | `/internal/citizen/a2a-update` | gateway |
 
 - **Ministry systems.** Only the gateway calls them, through `cg_gateway/ministries/` (one module per ministry with typed functions). The portal reaches them through typed gateway routes, and the sovereign agent reads traveller records, issues ETAs and files group safari requests through sovereign-only gateway routes (`routers/internal/cases.py`). Every write is audited at the gateway (`services/actions.record_action`); writes the sovereign agent makes are recorded as `sovereign-agent`, with the case and the deciding officer in the details. Moving a ministry from its sandbox to its real API means replacing its adapter module.
+- **Officer MCP.** An officer's AI client connects to the portal's `POST /mcp/officer` with their staff sign-in. The portal checks the operations permission (`publish_field_update`) and forwards the request to the gateway's `/internal/mcp` with the officer's signed identity. The gateway gives railway tools only to railways officers and wildlife tools only to wildlife officers, and runs changes through the same code as the staff screens (`services/operations.py`), so they are audited under the officer's name.
 - **Acting identity.** When an officer or citizen acts, the portal adds `X-Acting-Identity`: an ES256 token signed with `PORTAL_IDENTITY_KEY`, valid for 60 seconds, holding the staff ID, role, department and office, or the citizen's NIC (`cg_common.internal.Actor`). The gateway and sovereign agent hold only `PORTAL_IDENTITY_PUBLIC_KEY`. Write routes take the actor from this token (`ActingOfficer`, `ActingCitizen`), never from the request body, so the audit chain records who the portal says signed in. Citizen routes act only for the signed citizen (`/internal/citizen/profile`, `/alerts`, `/tools/{tool}`, `/a2a`; consent withdrawal). In development the key pair is derived from `LOCAL_JWT_SECRET`, so no set-up is needed.
 
 ## 4. The gateway policy pipeline
@@ -215,7 +217,7 @@ schemas/          request and response models, where a service has many (sandbox
 seed.py           demo data
 ```
 
-The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors) and `mcp_server.py`. The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence). The sandboxes add `mcp_servers/` (internal operations MCP servers for railways and wildlife).
+The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence).
 
 The web apps use React Router views, TanStack Query hooks in `lib/queries.ts`, one fetch wrapper in `lib/api.ts`, and shadcn components in `components/ui`.
 

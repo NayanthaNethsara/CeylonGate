@@ -142,8 +142,10 @@ async def test_group_brief_rejects_closed_block_and_eta_brief_strips_sealed_docs
         return None
 
     monkeypatch.setattr(briefs, "generate_structured", no_model)
-    with pytest.raises(CGError, match="unavailable"):
-        await briefs.eta_brief([], {"arrival_date": "2026-12-03", "departure_date": "2026-12-10"})
+    no_brief = await briefs.eta_brief(
+        [], {"arrival_date": "2026-12-03", "departure_date": "2026-12-10"}
+    )
+    assert no_brief is None
 
 
 async def test_submit_eta_and_group_permit_validation() -> None:

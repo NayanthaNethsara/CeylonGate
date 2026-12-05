@@ -18,9 +18,64 @@ from cg_sovereign.policy import (
     evaluate_traveller,
     thresholds,
 )
-from cg_sovereign.state import move
+from cg_sovereign.state import move, note
 
 OFFICER_SLA = timedelta(hours=4)
+BRIEF_UNAVAILABLE = (
+    "AI brief unavailable; decide from the rule flags. It is added when the model is back"
+)
+
+
+async def attach_brief(
+    session: AsyncSession, case: Case, slots: list[dict[str, Any]] | None = None
+) -> bool:
+    """Ask the model for the officer's brief. The rules have already decided what needs an
+    officer, so without a model the case goes on without a brief and gets one later."""
+    if case.skill == "eta_application":
+        travellers = case.travellers
+        brief = await eta_brief(
+            [
+                {"label": traveller["label"], "flags": traveller["flags"]}
+                for traveller in travellers
+                if traveller.get("decision") is None
+            ],
+            {
+                "arrival_date": case.request["arrival_date"],
+                "departure_date": case.request["departure_date"],
+                "purpose": case.request.get("purpose", "tourism"),
+                "travellers": len(travellers),
+                "accommodation_confirmed": not accommodation_missing(case.request),
+            },
+        )
+    else:
+        request = {key: case.request[key] for key in ("block", "date", "jeeps", "preferred_start")}
+        if slots is None:
+            slots = await sandbox(
+                "GET",
+                "/wildlife/slots",
+                params={"date": request["date"], "block": request["block"]},
+            )
+        brief = await group_brief(request, {"slots": slots})
+    if brief is None:
+        return False
+    case.brief = brief.model_dump()
+    case.recommendation = brief.recommendation
+    return True
+
+
+async def fill_missing_briefs(session: AsyncSession) -> list[str]:
+    """Add briefs to cases that reached an officer while the model was down."""
+    waiting = await session.scalars(select(Case).where(Case.state == "awaiting_officer"))
+    filled = []
+    for case in [case for case in waiting if not case.brief]:
+        if not await attach_brief(session, case):
+            break
+        note(session, case, "ai", "AI brief added")
+        filled.append(case.id)
+    await session.commit()
+    return filled
+
+
 ACCOMMODATION_FIELDS = ["property_name", "booking_ref", "check_in", "check_out", "guest_count"]
 
 
@@ -149,18 +204,7 @@ async def _evaluate_eta(session: AsyncSession, case: Case) -> None:
         for traveller in travellers
         if traveller.get("decision") is None
     ]
-    brief = await eta_brief(
-        flagged,
-        {
-            "arrival_date": case.request["arrival_date"],
-            "departure_date": case.request["departure_date"],
-            "purpose": case.request.get("purpose", "tourism"),
-            "travellers": len(travellers),
-            "accommodation_confirmed": not accommodation_missing(case.request),
-        },
-    )
-    case.brief = brief.model_dump()
-    case.recommendation = brief.recommendation
+    has_brief = await attach_brief(session, case)
     case.sla_due_at = datetime.now(UTC) + OFFICER_SLA
     approved = sum(1 for traveller in travellers if traveller.get("decision") == "approved")
     move(
@@ -170,6 +214,8 @@ async def _evaluate_eta(session: AsyncSession, case: Case) -> None:
         "policy",
         f"{approved} approved by policy, {len(flagged)} flagged for an officer",
     )
+    if not has_brief:
+        note(session, case, "ai", BRIEF_UNAVAILABLE)
 
 
 def _parse_iso_date(value: Any, field: str) -> date:
@@ -255,7 +301,6 @@ async def submit_group_permit(
         "preferred_start": preferred_start,
     }
     slots = await sandbox("GET", "/wildlife/slots", params={"date": target_date, "block": block})
-    brief = await group_brief(request, {"slots": slots})
     created = await sandbox(
         "POST",
         "/wildlife/group-requests",
@@ -277,8 +322,6 @@ async def submit_group_permit(
         skill="group_permit_request",
         state="",
         request=request,
-        brief=brief.model_dump(),
-        recommendation=brief.recommendation,
         sla_due_at=datetime.now(UTC) + OFFICER_SLA,
         trace_id=current_trace_id(),
     )
@@ -286,6 +329,8 @@ async def submit_group_permit(
     move(session, case, "submitted", "partner_agent", "Submitted by partner agent")
     move(session, case, "working", "policy", "Checks started")
     move(session, case, "awaiting_officer", "policy", "Group permits always go to the warden")
+    if not await attach_brief(session, case, slots):
+        note(session, case, "ai", BRIEF_UNAVAILABLE)
     await session.commit()
     return case
 

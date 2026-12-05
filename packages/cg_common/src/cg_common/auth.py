@@ -25,10 +25,8 @@ class Principal(BaseModel):
     user_ref: str | None = None
     nic: str | None = None
     email: str | None = None
-    display_name: str | None = None
     scopes: set[str]
     channel: Channel
-    token_id: str
     issued_for: frozenset[str] = frozenset()
     auth_methods: frozenset[str] = frozenset()
     email_verified: bool = False
@@ -105,15 +103,10 @@ def _as_set(raw: Any) -> frozenset[str]:
 def principal_from_claims(payload: dict[str, Any]) -> Principal:
     subject = str(payload["sub"])
     scopes = _scopes(payload)
-    token_id = str(payload.get("jti") or f"{subject}:{payload.get('iat', '')}")
     act = payload.get("act")
     client_id = payload.get("client_id") or payload.get("azp")
     partner_id = payload.get("cg_partner_id")
     email = payload.get("email")
-    given_name = str(payload.get("given_name") or "").strip()
-    family_name = str(payload.get("family_name") or "").strip()
-    full_name = f"{given_name} {family_name}".strip()
-    name = payload.get("name") or full_name or payload.get("preferred_username")
     raw_nic = payload.get("nic")
     nic = str(raw_nic).strip().upper() if raw_nic else None
     aut = str(payload.get("aut") or "").upper()
@@ -124,9 +117,7 @@ def principal_from_claims(payload: dict[str, Any]) -> Principal:
     common: dict[str, Any] = {
         "subject": subject,
         "scopes": scopes,
-        "token_id": token_id,
         "email": str(email).lower() if email else None,
-        "display_name": str(name) if name else None,
         "issued_for": issued_for,
         "auth_methods": frozenset(method.lower() for method in methods),
         "email_verified": payload.get("email_verified") in (True, "true"),

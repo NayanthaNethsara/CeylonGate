@@ -24,7 +24,6 @@ async def citizen_tool(tool: str, body: CitizenToolIn, citizen: ActingCitizen) -
         user_ref=citizen.user_ref,
         scopes=set(),
         channel="citizen",
-        token_id=f"citizen:{nic}",
     )
     args = dict(body.args)
     if tool.endswith(("book_seats", "book_permit")) and not args.get("travellers"):

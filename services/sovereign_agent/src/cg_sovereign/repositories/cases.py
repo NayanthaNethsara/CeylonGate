@@ -66,8 +66,5 @@ class CaseRepository:
         else:
             row.value = value
 
-    def add_rule_value(self, rule_value: RuleValue) -> None:
-        self.session.add(rule_value)
-
     async def commit(self) -> None:
         await self.session.commit()

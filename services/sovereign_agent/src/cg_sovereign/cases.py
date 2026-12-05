@@ -94,13 +94,6 @@ async def case_for_task(session: AsyncSession, task_id: str) -> Case | None:
     return await session.scalar(select(Case).where(Case.a2a_task_id == task_id))
 
 
-async def load_case(session: AsyncSession, case_id: str) -> Case:
-    case = await session.get(Case, case_id)
-    if case is None:
-        raise CGError("NOT_FOUND", "Case not found")
-    return case
-
-
 def _doc(traveller: dict[str, Any]) -> str:
     return str(unseal(traveller["doc_sealed"]))
 

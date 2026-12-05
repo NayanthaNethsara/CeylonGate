@@ -9,7 +9,7 @@ The one front door. Every partner and citizen call runs through the policy pipel
 | Partner agents | `/mcp` (7 MCP tools), `POST /a2a/sovereign` (A2A proxy), `GET /events` (SSE, `Last-Event-ID` replay; token in the `Authorization` header, live key required) |
 | Consent | `POST /consents/requests`, `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve`, `/deny` |
 | Partner portal | `/partner/me`, `/usage`, `/billing`, `/tasks`, `/services`, `/activity`, `/credentials` (create, rotate, revoke), `/webhook` (read, update, test, deliveries) |
-| Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz` |
+| Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz`, `/readyz` (PostgreSQL and Redis) |
 | Internal, portal only (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*` (trains, runs, counter bookings), `/wildlife/refunds` (a citizen only for a permit they own), `/wildlife/refunds/{id}/decision`, `/services/{id}/enable`, `/disable`, `/policies` (versioned snapshot; older versions are refused). Citizens: `/citizen/tools/{tool}`, `/citizen/profile`, `/citizen/alerts`, `/citizen/companions`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. Writes take the officer or citizen from the signed `X-Acting-Identity` header |
 | Internal, portal only, for an officer | `/internal/mcp` (officer MCP tools, see below) |
 | Internal, portal and sovereign agent | `/internal/wildlife/slots`, `/internal/wildlife/parks/{park}/status` |
@@ -24,7 +24,7 @@ People's routes (consent pages, partner portal) need a token issued to the gover
 
 ## Layout
 
-`routers/` (public, `internal/` for government services, one module per area), `ministries/` (one adapter per ministry system; the only code that calls them), `pipeline/` (policy checks), `services/` (A2A routing, webhooks with retries, `record_action` for audit and events, `operations` for officer changes), `repositories/`, `tools.py` (MCP tool executors), `mcp_server.py` (partner tools), `officer_mcp.py` (officer tools), `audit_log.py` (hash chain), `policy.py` and `fees.yaml`.
+`routers/` (public, `internal/` for government services, one module per area), `ministries/` (one adapter per ministry system; the only code that calls them), `pipeline/` (policy checks), `services/` (A2A routing, webhooks with retries, `record_action` for audit and events, `operations` for officer changes), `repositories/`, `tools.py` (MCP tool executors), `mcp_server.py` (partner tools), `officer_mcp.py` (officer tools), `audit_log.py` (hash chain), `periods.py` (today and this month in Colombo time, for dashboards and billing), `policy.py` and `fees.yaml`.
 
 A background task retries failed partner webhooks every 15 seconds.
 

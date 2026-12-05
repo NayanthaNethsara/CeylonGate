@@ -6,6 +6,7 @@ Back end for the government web app: officers, administrators, auditors and citi
 
 | Area | Routes |
 |---|---|
+| Health | `GET /healthz`, `GET /readyz` (PostgreSQL and Redis) |
 | Sign-in | `POST /auth/demo-login` (local auth only), `GET /me`, `GET /me/permissions`, `GET /events` (SSE, filtered by role and department; see `event_access.py`) |
 | My work | `GET /tasks`, `POST /tasks/{id}/done`, `GET /home/summary` |
 | Command Box | `POST /command-box/interpret`, `POST /command-box/{id}/confirm`, `/cancel`, `GET /command-box/history`, `/park-status` (Yala blocks) |
@@ -21,7 +22,7 @@ Background jobs: the capacity scan runs every 30 seconds, and approved policy ch
 
 ## Layout
 
-`routers/` (one per area), `services/command_box.py`, `repositories/`, `access.py` (staff and citizen access), `catalogue.py` (roles, permissions, policy keys), `policies.py` (apply and push policy values), `demand.py` (capacity scan), and `citizen_ai/` (assistant runtime, ADK agents, tools, guardrails, PII vault, memory, persistence, mock email).
+`routers/` (one per area), `services/command_box.py`, `repositories/`, `access.py` (staff and citizen access), `catalogue.py` (roles, permissions, policy keys), `policies.py` (apply and push policy values), `demand.py` (capacity scan), `clock.py` (today's date, fixed by the tests), and `citizen_ai/` (assistant runtime, model selection, ADK agents, tools, guardrails, PII vault, memory, persistence, mock email).
 
 ## Settings
 

@@ -5,12 +5,12 @@ from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_sandboxes.db import get_database
+from cg_sandboxes.mcp_servers.auth import RequireInternalToken
+from cg_sandboxes.mcp_servers.railways import mcp as railways_mcp
+from cg_sandboxes.mcp_servers.wildlife import mcp as wildlife_mcp
 from cg_sandboxes.models import Base
-from cg_sandboxes.railways_mcp import RequireInternalToken
-from cg_sandboxes.railways_mcp import mcp as railways_mcp
 from cg_sandboxes.routers import admin, citizens, immigration, railways, wildlife
 from cg_sandboxes.seed import is_seeded, reset_and_seed
-from cg_sandboxes.wildlife_mcp import mcp as wildlife_mcp
 
 railways_mcp_app = railways_mcp.http_app(path="/")
 wildlife_mcp_app = wildlife_mcp.http_app(path="/")

@@ -1,19 +1,15 @@
-import hmac
 import json
 from datetime import date, time
 from typing import Annotated, Any, Literal
 
-from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.telemetry import current_trace_id
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
-from starlette.types import ASGIApp, Receive, Scope, Send
 
-from cg_sandboxes import railways_ops as ops
 from cg_sandboxes.db import get_database
-from cg_sandboxes.railways_ops import (
+from cg_sandboxes.schemas.railways import (
     BookingIn,
     RunGenerateIn,
     TrainCreateIn,
@@ -21,6 +17,7 @@ from cg_sandboxes.railways_ops import (
     TrainUpdateIn,
     TravelClass,
 )
+from cg_sandboxes.services import railways as ops
 
 mcp = FastMCP(
     "Sri Lanka Railways Operations",
@@ -30,41 +27,6 @@ mcp = FastMCP(
         "and PNR check-ins."
     ),
 )
-
-
-class RequireInternalToken:
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        headers = {key.decode().lower(): value.decode() for key, value in scope["headers"]}
-        token = headers.get("x-internal-token", "")
-        if hmac.compare_digest(token, get_settings().internal_service_token):
-            await self.app(scope, receive, send)
-            return
-        body = json.dumps(
-            {
-                "error": {
-                    "code": "UNAUTHENTICATED",
-                    "message": "Internal token required",
-                    "trace_id": None,
-                }
-            }
-        ).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode()),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
 
 
 def _serialize(value: Any) -> Any:

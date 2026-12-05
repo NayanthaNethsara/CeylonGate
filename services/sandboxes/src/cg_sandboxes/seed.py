@@ -18,10 +18,8 @@ from cg_sandboxes.models import (
     VisitHistory,
     WatchlistEntry,
 )
+from cg_sandboxes.services.railways import CLASS_CAPACITY, SEED_DAYS
 
-SEED_DAYS = 21
-CLASS_CAPACITY = {"first": 60, "second": 120, "observation": 40}
-DEFAULT_FARES_LKR = {"first": 3000, "second": 1500, "observation": 4000}
 SLOT_CAPACITY = 20
 BACKGROUND_LOAD = 0.8
 

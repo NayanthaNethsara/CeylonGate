@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 from cg_common.errors import CGError
 from cg_common.ids import new_id
 from cg_common.structured import generate_structured
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
@@ -461,6 +461,93 @@ async def history(grant: Publish, session: Session) -> list[StateChangeOut]:
 @router.get("/park-status")
 async def park_status(_grant: Publish) -> list[dict[str, Any]]:
     return await gateway("GET", "/internal/wildlife/parks/yala/status")
+
+
+@router.get("/park-slots")
+async def park_slots(
+    grant: Publish,
+    day: Annotated[date | None, Query(alias="date")] = None,
+    block: str | None = None,
+) -> list[dict[str, Any]]:
+    if grant.staff.department_id != "wildlife":
+        raise CGError("FORBIDDEN", "Park slots are available to wildlife staff only")
+    params = {"park": "yala", "date": (day or _today()).isoformat()}
+    if block:
+        params["block"] = block
+    return await gateway("GET", "/internal/wildlife/slots", params=params)
+
+
+class ManualBlockStatusIn(BaseModel):
+    status: Literal["open", "closed"]
+    from_date: date | None = None
+    to_date: date | None = None
+    reason: str | None = None
+
+
+@router.post("/blocks/{block_id}/status")
+async def set_block_status(
+    block_id: str,
+    body: ManualBlockStatusIn,
+    grant: Publish,
+    session: Session,
+) -> dict[str, Any]:
+    if grant.staff.department_id != "wildlife":
+        raise CGError("FORBIDDEN", "Park blocks are updated by wildlife staff only")
+    if not re.fullmatch(r"yala-b[1-5]", block_id):
+        raise CGError("VALIDATION_ERROR", "Unknown Yala block")
+    grant.require_office(park_office(block_id))
+
+    closing = body.status == "closed"
+    from_date = (body.from_date or _today()) if closing else None
+    to_date = (body.to_date or from_date) if closing and from_date else None
+    if from_date and to_date and to_date < from_date:
+        raise CGError("VALIDATION_ERROR", "End date must be on or after start date")
+    reason = body.reason.strip() if body.reason else None
+
+    result = await gateway(
+        "POST",
+        "/internal/state-changes",
+        json={
+            "service": "wildlife",
+            "action": "close_block" if closing else "open_block",
+            "target": block_id,
+            "from_date": from_date.isoformat() if from_date else None,
+            "to_date": to_date.isoformat() if to_date else None,
+            "delay_minutes": 0,
+            "reason": reason if closing else None,
+            "officer_id": grant.staff.id,
+        },
+    )
+    block_name = f"Block {block_id.replace('yala-b', '')}"
+    summary_text = (
+        f"Manual update: close {block_name} from {from_date.isoformat()} to "
+        f"{to_date.isoformat()}" + (f" ({reason})" if reason else "")
+        if closing and from_date and to_date
+        else f"Manual update: reopen {block_name}"
+    )
+    change = ParsedChange(
+        service="wildlife",
+        action="close_block" if closing else "open_block",
+        target=block_id,
+        from_date=from_date,
+        to_date=to_date,
+        reason=reason if closing else None,
+        interpretation=summary_text,
+    )
+    session.add(
+        StateChange(
+            id=new_id("chg"),
+            officer_id=grant.staff.id,
+            raw_text=summary_text,
+            language="en",
+            parsed=[change.model_dump(mode="json")],
+            status="confirmed",
+            published_at=datetime.now(UTC),
+            result={"source": "manual", "published": 1},
+        )
+    )
+    await session.commit()
+    return result
 
 
 class TrainStatusOut(BaseModel):

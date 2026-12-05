@@ -429,10 +429,20 @@ async def cancel_railway_booking(pnr: str, body: DecisionBy, session: Session) -
 
 
 @router.get("/wildlife/{path:path}")
-async def wildlife_read(path: str, block: str | None = None, status: str | None = None) -> Any:
+async def wildlife_read(
+    path: str,
+    block: str | None = None,
+    status: str | None = None,
+    date: str | None = None,
+    park: str | None = None,
+) -> Any:
     if not path.startswith(("parks/", "slots", "group-requests/", "refunds")):
         raise CGError("NOT_FOUND", "Unknown wildlife resource")
-    params = {key: value for key, value in {"block": block, "status": status}.items() if value}
+    params = {
+        key: value
+        for key, value in {"block": block, "status": status, "date": date, "park": park}.items()
+        if value
+    }
     return await sandbox_call("GET", f"/wildlife/{path}", params=params)
 
 

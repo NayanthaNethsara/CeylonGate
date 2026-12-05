@@ -2,6 +2,7 @@ import type { NavItem } from "@/components/portal-layout";
 
 const TOOL_LINKS: Record<string, NavItem> = {
   my_work: { label: "My work", to: "/staff" },
+  park_ops: { label: "Park & blocks", to: "/staff/park" },
   command_box: { label: "Command Box", to: "/staff/command" },
   permit_requests: { label: "Permit requests", to: "/staff/workbench" },
   workbench: { label: "Workbench", to: "/staff/workbench" },

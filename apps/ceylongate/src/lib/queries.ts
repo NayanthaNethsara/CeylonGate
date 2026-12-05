@@ -25,6 +25,7 @@ import {
   type LoadForecast,
   type Me,
   type ParkBlock,
+  type ParkSlot,
   type TrainStatus,
   type ParsedChange,
   type PartnerApplicationIn,
@@ -140,6 +141,11 @@ export function useMarkTaskDone() {
 export const useHomeSummary = () => useApi<HomeSummary>(["summary"], "/home/summary");
 export const useParkStatus = (enabled = true) =>
   useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null);
+export const useParkSlots = (date: string, enabled = true) =>
+  useApi<ParkSlot[]>(
+    ["park-slots", date],
+    enabled ? `/command-box/park-slots?date=${encodeURIComponent(date)}` : null,
+  );
 export const useTrainStatus = (enabled = true) =>
   useApi<TrainStatus[]>(["train-status"], enabled ? "/command-box/train-status" : null);
 export const useCommandHistory = () =>
@@ -156,7 +162,24 @@ export const useConfirmChange = () =>
       path: `/command-box/${id}/confirm`,
       body: changes ? { changes } : {},
     }),
-    ["park", "train-status", "load", "command-history", "tasks", "summary"],
+    ["park", "park-slots", "train-status", "load", "command-history", "tasks", "summary"],
+  );
+export const useSetBlockStatus = () =>
+  useAction<
+    {
+      blockId: string;
+      status: "open" | "closed";
+      from_date?: string | null;
+      to_date?: string | null;
+      reason?: string | null;
+    },
+    {
+      block: ParkBlock;
+      affected?: { total: number; partner: number; citizen: number } | null;
+    }
+  >(
+    ({ blockId, ...body }) => ({ path: `/command-box/blocks/${blockId}/status`, body }),
+    ["park", "park-slots", "command-history", "tasks", "summary"],
   );
 export const useCancelChange = () =>
   useAction<{ id: string }, StateChangeRecord>(
@@ -495,6 +518,7 @@ const EVENT_INVALIDATIONS: Record<string, string[]> = {
   "task.done": ["tasks", "summary"],
   "state.changed": [
     "park",
+    "park-slots",
     "train-status",
     "supervisor-trains",
     "command-history",
@@ -523,8 +547,24 @@ const EVENT_INVALIDATIONS: Record<string, string[]> = {
   "service.paused": ["services"],
   "service.resumed": ["services"],
   "staff.invited": ["staff"],
-  "booking.created": ["metrics", "audit", "records", "summary", "supervisor-bookings", "load"],
-  "booking.cancelled": ["metrics", "audit", "records", "summary", "supervisor-bookings", "load"],
+  "booking.created": [
+    "metrics",
+    "audit",
+    "records",
+    "summary",
+    "supervisor-bookings",
+    "load",
+    "park-slots",
+  ],
+  "booking.cancelled": [
+    "metrics",
+    "audit",
+    "records",
+    "summary",
+    "supervisor-bookings",
+    "load",
+    "park-slots",
+  ],
   "meter.recorded": ["metrics", "summary"],
   "call.refused": ["metrics", "audit", "refusals", "summary"],
   "consent.granted": ["metrics", "audit", "consents", "summary"],

@@ -110,6 +110,21 @@ export type ParkBlock = {
   reason: string | null;
 };
 
+export type ParkSlot = {
+  slot_id: string;
+  block_id: string;
+  block_name: string;
+  block_status: "open" | "closed";
+  date: string;
+  session: string;
+  capacity: number;
+  citizen_quota: number;
+  booked_partner: number;
+  booked_citizen: number;
+  available_partner: number;
+  available_citizen: number;
+};
+
 export type ParsedChange = {
   service: "wildlife" | "railways";
   action:

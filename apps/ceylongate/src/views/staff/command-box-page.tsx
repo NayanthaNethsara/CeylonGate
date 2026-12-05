@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Loader2Icon } from "lucide-react";
+import { Link } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -41,6 +42,37 @@ const languages = [
 const EXAMPLES: Record<string, string> = {
   wildlife: "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
   railways: "Delay train 1015 by 30 minutes due to signal fault.",
+};
+
+const PRESETS: Record<string, { label: string; command: string }[]> = {
+  wildlife: [
+    {
+      label: "Close Block 1 (flooding)",
+      command: "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
+    },
+    {
+      label: "Close Block 2 (rain)",
+      command: "Close Yala Block 2 for 2 days due to heavy rain.",
+    },
+    {
+      label: "Reopen Block 1",
+      command: "Reopen Yala Block 1.",
+    },
+  ],
+  railways: [
+    {
+      label: "Delay 1015 (30m)",
+      command: "Delay train 1015 by 30 minutes due to signal fault.",
+    },
+    {
+      label: "Cancel 1005 (landslide)",
+      command: "Cancel train 1005 for 2 days due to landslide risk.",
+    },
+    {
+      label: "Restore 1005",
+      command: "Restore train 1005.",
+    },
+  ],
 };
 
 const ACTION_LABELS: Record<ParsedChange["action"], string> = {
@@ -101,13 +133,11 @@ export function CommandBoxPage() {
   const confirmChange = useConfirmChange();
   const cancelChange = useCancelChange();
 
-  function handleInterpret(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = text.trim();
-    if (trimmed.length < 3) return;
+  function runCommand(commandText: string, cmdLang = language) {
     setPublishedRecord(null);
+    setTextDraft(commandText);
     interpret.mutate(
-      { text: trimmed, language },
+      { text: commandText, language: cmdLang },
       {
         onSuccess: (record) => {
           setDraft(record);
@@ -115,6 +145,13 @@ export function CommandBoxPage() {
         },
       },
     );
+  }
+
+  function handleInterpret(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = text.trim();
+    if (trimmed.length < 3) return;
+    runCommand(trimmed);
   }
 
   function updateChange(index: number, patch: Partial<ParsedChange>) {
@@ -155,8 +192,19 @@ export function CommandBoxPage() {
     <StaffPortal>
       <PageHeader
         eyebrow={staff ? `${staff.department} · ${staff.office}` : "Loading workspace…"}
-        title="Publish a field update"
-        description="Write what changed in your own words. Nothing goes live until you confirm."
+        title="AI Command Box"
+        description="Write what changed in Sinhala, Tamil, or English. Nothing goes live until you review and confirm."
+        action={
+          isWildlife ? (
+            <Link to="/staff/park" className={buttonVariants({ variant: "outline" })}>
+              Park &amp; blocks dashboard
+            </Link>
+          ) : isRailways ? (
+            <Link to="/staff/capacity" className={buttonVariants({ variant: "outline" })}>
+              Trains &amp; capacity
+            </Link>
+          ) : undefined
+        }
       />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
@@ -174,6 +222,25 @@ export function CommandBoxPage() {
                   value={language}
                   onChange={setLanguage}
                 />
+                {staff && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground">Presets:</span>
+                    {(PRESETS[service] ?? []).map((preset) => (
+                      <Button
+                        key={preset.label}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setTextDraft(preset.command);
+                          if (draft) setDraft(null);
+                        }}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <Field>
                   <FieldLabel htmlFor="command-text" className="sr-only">
                     What changed?
@@ -388,8 +455,11 @@ export function CommandBoxPage() {
                   <Item key={entry.id} variant="muted" size="sm">
                     <ItemContent>
                       <ItemTitle>{entry.raw_text}</ItemTitle>
-                      <ItemDescription>
-                        {formatColomboDateTime(entry.published_at ?? entry.created_at)}
+                      <ItemDescription className="flex items-center gap-2">
+                        <span>{formatColomboDateTime(entry.published_at ?? entry.created_at)}</span>
+                        <Badge variant="outline">
+                          {entry.source === "manual" ? "Manual" : "AI"}
+                        </Badge>
                       </ItemDescription>
                     </ItemContent>
                   </Item>

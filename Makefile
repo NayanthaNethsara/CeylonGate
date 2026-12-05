@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down migrate migration seed seed-pg scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
+.PHONY: sync infra-up infra-down migrate migration seed seed-pg scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
@@ -32,6 +32,9 @@ verify-audit:
 
 tokens:
 	uv run python -m scripts.dev_tokens
+
+internal-keys:
+	@uv run python -m scripts.internal_keys
 
 dev-sandboxes:
 	uv run uvicorn cg_sandboxes.main:app --reload --port 8010

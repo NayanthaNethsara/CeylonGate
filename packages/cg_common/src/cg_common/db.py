@@ -23,7 +23,11 @@ class Database:
             )
         self.url = url
         self.schemas = tuple(schemas)
-        self.engine: AsyncEngine = create_async_engine(url, pool_pre_ping=True)
+        self.engine: AsyncEngine = create_async_engine(
+            url,
+            pool_pre_ping=True,
+            connect_args={"server_settings": {"search_path": ",".join((*self.schemas, "public"))}},
+        )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def verify_connection(self) -> None:

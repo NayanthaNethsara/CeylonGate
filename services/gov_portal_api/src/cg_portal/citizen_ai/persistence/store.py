@@ -183,7 +183,7 @@ async def pop_pending_action(
         session_row = await db.get(CitizenSession, session_id)
         if session_row is None or session_row.user_ref != owner_ref:
             raise CGError("NOT_FOUND", "This conversation has ended. Please ask again.")
-        row = await db.get(CitizenPendingAction, booking_id)
+        row = await db.get(CitizenPendingAction, booking_id, with_for_update=True)
         if (
             row is None
             or row.session_id != session_id

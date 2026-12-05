@@ -94,7 +94,7 @@ Most repositories expose `commit()`, and routes call it several times. Commit on
 
 ### P2: maintainability
 
-16. **Large files.** `apps/ceylongate/src/views/staff/capacity-page.tsx` (1283 lines) and `portal/routers/supervisor.py` (446 lines, capacity suggestions plus all railways operations) should split by concern: a `railways` router for trains, runs and bookings, and page sub-components.
+16. **Large files.** `apps/ceylongate/src/views/staff/capacity-page.tsx` (1283 lines) and `portal/routers/supervisor.py` (446 lines, capacity suggestions plus all railways operations) should split by concern: a `railways` router for trains, runs and bookings, and page sub-components. *Done: the portal's `routers/railways.py` (`/railways/*`) holds trains, runs and bookings, and `supervisor.py` keeps capacity suggestions and the load chart. The page is split into `views/staff/railways/` (demand, fleet and bookings sections, one train form for adding and editing, the service-window form); `capacity-page.tsx` keeps the header, figures and tabs.*
 17. **Sandbox MCP servers.** `/mcp/railways` and `/mcp/wildlife` have no consumer outside tests, and the wildlife server calls router functions directly. Decide whether officer-side MCP is on the roadmap; if not, remove them. If so, have them call `services/` like the routers. *Done: officer tools are an MCP server on the gateway (`/internal/mcp`), reached through the portal's `/mcp/officer` with a staff sign-in and limited to the officer's department; they share `services/operations.py` with the staff routes. The sandbox MCP servers are removed.*
 18. **Citizen fallback text.** The "assistant offline" message is English in the Sinhala and Tamil entries of `citizen_ai/runtime.py`; it needs proper translations.
 19. **ADK `LoopAgent` is deprecated** in favour of `Workflow`; plan the move once `Workflow` can host `LlmAgent` sub-agents.
@@ -121,6 +121,6 @@ Asgardeo items to close for the demo: the local `.env` has `STAFF_MFA_REQUIRED=f
 
 1. **Foundations:** CI (8) and Alembic migrations (5). *Done.*
 2. **Security now:** Cinnamon separated with its own env (3), signed acting-as identity and per-service internal tokens (2), versioned policy push (1). *Done.*
-3. **Officer and staff tools (first feature area):** ministry adapters in the gateway (9), officer MCP endpoint on the gateway (17), cases continue without a brief (6), staff event filtering (11), split of `capacity-page.tsx` and the supervisor router (16).
+3. **Officer and staff tools (first feature area):** ministry adapters in the gateway (9), officer MCP endpoint on the gateway (17), cases continue without a brief (6), staff event filtering (11), split of `capacity-page.tsx` and the supervisor router (16). *Done.*
 4. **Data integrity and scale:** single-transaction gateway calls and reconciliation (4), replica-safe jobs (7), readiness (13).
 5. **Remaining areas:** citizen assistant, admin, auditor and partner portal, Cinnamon flow, each verified on Asgardeo.

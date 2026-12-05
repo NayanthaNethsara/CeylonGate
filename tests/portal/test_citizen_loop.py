@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from cg_common.config import get_settings
-from cg_portal import citizen_agent
+from cg_portal import citizen_ai
 from cg_portal.citizen_ai.nodes import build_citizen_workflow, build_verifier_agent
 from cg_portal.citizen_ai.privacy import PiiVault
 from cg_portal.citizen_ai.tools import ToolContext
@@ -85,7 +85,7 @@ async def test_citizen_turn_loop_refines_and_hides_verifier_feedback(
             yield _event("response_verifier", "Approved.")
 
     monkeypatch.setattr(runtime_mod, "Runner", LoopingRunner)
-    reply, session_id, trace, _pending = await citizen_agent.citizen_turn(
+    reply, session_id, trace, _pending = await citizen_ai.citizen_turn(
         "903450342V",
         "Check Kandy to Ella train and Yala safari slots",
         "en",

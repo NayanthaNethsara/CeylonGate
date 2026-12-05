@@ -1,6 +1,6 @@
 # Sovereign agent (`cg_sovereign`, port 8020)
 
-A2A server for sensitive services: `eta_application` and `group_permit_request`. Reached only through the gateway (`/a2a` needs `X-Internal-Token`). Outcomes are decided by the rules in `rules.yaml` (`policy.py`). The model only writes the officer's case brief (`briefs.py`). Approved ETAs carry a signed outcome (ES256 JWS).
+A2A server for sensitive services: `eta_application` and `group_permit_request`. Reached only through the gateway (`/a2a` accepts only the gateway's `X-Internal-Token`; `/internal/*` accepts only the portal's, and officer decisions take the officer from the signed `X-Acting-Identity`). Outcomes are decided by the rules in `rules.yaml` (`policy.py`). The model only writes the officer's case brief (`briefs.py`). Approved ETAs carry a signed outcome (ES256 JWS).
 
 ## Routes
 
@@ -13,7 +13,7 @@ Missing accommodation moves the task to `input-required` with a structured `proo
 
 ## Settings
 
-`DATABASE_URL`, `INTERNAL_SERVICE_TOKEN`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, case briefs fail with `SERVICE_UNAVAILABLE` and the submission is refused; see the architecture review for the recommended change.
+`DATABASE_URL`, `INTERNAL_TOKEN_{SOVEREIGN,PORTAL,GATEWAY}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, case briefs fail with `SERVICE_UNAVAILABLE` and the submission is refused; see the architecture review for the recommended change.
 
 ## Run alone
 

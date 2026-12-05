@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.metering import record_fee
 from cg_gateway.models import A2ARoute
+from cg_gateway.repositories import A2ARouteRepository
 
 SKILL_ACTIONS = {
     "eta_application": "immigration.eta_application",
@@ -125,6 +126,63 @@ def status_text(task: dict[str, Any]) -> str | None:
         if "text" in part:
             return str(part["text"])
     return None
+
+
+def with_gateway_metadata(rpc: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+    """Replace any caller metadata on the RPC message with the gateway's own `cg` block."""
+    params = dict(rpc.get("params") or {})
+    if "message" in params:
+        message = {key: value for key, value in params["message"].items() if key != "metadata"}
+        params["message"] = {**message, "metadata": {"cg": meta}}
+    return {**rpc, "params": params}
+
+
+async def open_task(
+    session: AsyncSession,
+    rpc: dict[str, Any],
+    *,
+    owner_id: str,
+    skill: str,
+    consent_id: str | None,
+    push_url: str | None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Forward a new task to the sovereign agent and record the route that owns it."""
+    forwarded = await forward_sovereign(rpc)
+    task = extract_task(forwarded)
+    if task is not None:
+        route = A2ARoute(
+            task_id=task["id"],
+            partner_id=owner_id,
+            consent_id=consent_id,
+            skill=skill,
+            status="submitted",
+            push_url=push_url,
+        )
+        repo = A2ARouteRepository(session)
+        repo.add_route(route)
+        await repo.commit()
+        await sync_route(
+            session, route, STATE_NAMES.get(task["status"]["state"], "working"), status_text(task)
+        )
+    return forwarded, task
+
+
+async def relay_to_route(
+    session: AsyncSession, route: A2ARoute, rpc: dict[str, Any]
+) -> dict[str, Any]:
+    """Forward a follow-up call on an existing task and sync the route's state."""
+    forwarded = await forward_sovereign(
+        with_gateway_metadata(rpc, {"partner_id": route.partner_id})
+    )
+    task = extract_task(forwarded)
+    if task is not None:
+        await sync_route(
+            session,
+            route,
+            STATE_NAMES.get(task["status"]["state"], route.status),
+            status_text(task),
+        )
+    return forwarded
 
 
 async def sync_route(

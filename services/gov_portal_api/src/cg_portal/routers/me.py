@@ -17,7 +17,7 @@ from cg_portal.models import Department, Office, Staff
 router = APIRouter(tags=["me"])
 
 TOOLS = {
-    "warden": ["my_work", "command_box", "permit_requests"],
+    "warden": ["my_work", "park_ops", "command_box", "permit_requests"],
     "immigration_officer": ["my_work", "workbench"],
     "railways_supervisor": ["my_work", "command_box", "capacity"],
     "dept_admin": ["my_work", "staff", "policies"],

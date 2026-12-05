@@ -13,7 +13,8 @@ AUDITOR = "d.silva@ceylongate.gov.lk"
 async def test_me_and_menus_follow_role(gateway: Gateway) -> None:
     me = (await gateway.portal.get("/me", headers=await gateway.staff(WARDEN))).json()
     assert me["kind"] == "staff" and me["staff"]["role"] == "warden"
-    assert "command_box" in me["tools"] and "partners" not in me["tools"]
+    assert "command_box" in me["tools"] and "park_ops" in me["tools"]
+    assert "partners" not in me["tools"]
     assert {grant["permission"] for grant in me["permissions"]} == {
         "publish_field_update",
         "decide_case",
@@ -405,3 +406,57 @@ async def test_railways_counter_checkin_summary_and_ai_command_box(gateway: Gate
 
     summary = (await gateway.portal.get("/supervisor/summary", headers=supervisor)).json()
     assert summary["bookings_checked_in"] >= 1 and summary["fare_revenue_lkr"] >= 3000
+
+
+async def test_warden_park_slots_endpoint_and_role_guard(gateway: Gateway) -> None:
+    warden = await gateway.staff(WARDEN)
+    supervisor = await gateway.staff(SUPERVISOR)
+
+    slots_resp = await gateway.portal.get("/command-box/park-slots?date=2026-12-06", headers=warden)
+    assert slots_resp.status_code == 200, slots_resp.text
+    slots = slots_resp.json()
+    assert len(slots) == 10
+    assert all(slot["date"] == "2026-12-06" for slot in slots)
+    assert any(slot["block_id"] == "yala-b5" and slot["session"] == "morning" for slot in slots)
+
+    forbidden = await gateway.portal.get(
+        "/command-box/park-slots?date=2026-12-06", headers=supervisor
+    )
+    assert forbidden.status_code == 403
+
+
+async def test_manual_block_update_without_ai_and_office_rbac(gateway: Gateway) -> None:
+    warden = await gateway.staff(WARDEN)
+    supervisor = await gateway.staff(SUPERVISOR)
+
+    forbidden = await gateway.portal.post(
+        "/command-box/blocks/yala-b2/status",
+        headers=supervisor,
+        json={"status": "closed", "reason": "Flooding"},
+    )
+    assert forbidden.status_code == 403
+
+    closed = await gateway.portal.post(
+        "/command-box/blocks/yala-b2/status",
+        headers=warden,
+        json={
+            "status": "closed",
+            "from_date": "2026-11-26",
+            "to_date": "2026-11-28",
+            "reason": "Track maintenance",
+        },
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["block"]["status"] == "closed"
+    assert closed.json()["block"]["reason"] == "Track maintenance"
+
+    reopened = await gateway.portal.post(
+        "/command-box/blocks/yala-b2/status",
+        headers=warden,
+        json={"status": "open"},
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["block"]["status"] == "open"
+
+    history = (await gateway.portal.get("/command-box/history", headers=warden)).json()
+    assert any(entry["source"] == "manual" and "Block 2" in entry["raw_text"] for entry in history)

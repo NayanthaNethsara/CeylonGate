@@ -5,11 +5,11 @@ from cg_common.errors import CGError
 from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_sandboxes.common import reference
 from cg_sandboxes.db import Session
-from cg_sandboxes.models import Citizen, CitizenAlert
+from cg_sandboxes.models import CitizenAlert
+from cg_sandboxes.repositories import CitizenRepository
 
 router = APIRouter(prefix="/citizens", tags=["citizens"], dependencies=[InternalOnly])
 
@@ -56,7 +56,7 @@ class AlertOut(BaseModel):
 
 @router.get("/{nic_no}", response_model=CitizenOut)
 async def read_citizen(nic_no: str, session: Session) -> CitizenOut:
-    citizen = await session.get(Citizen, nic_no.upper())
+    citizen = await CitizenRepository(session).get_citizen(nic_no.upper())
     if citizen is None:
         raise CGError("NOT_FOUND", "No citizen record for this NIC")
     return CitizenOut(
@@ -70,7 +70,8 @@ async def read_citizen(nic_no: str, session: Session) -> CitizenOut:
 
 @router.post("/{nic_no}/companions", response_model=CitizenOut, status_code=201)
 async def add_companion(nic_no: str, body: CompanionIn, session: Session) -> CitizenOut:
-    citizen = await session.get(Citizen, nic_no.upper())
+    repo = CitizenRepository(session)
+    citizen = await repo.get_citizen(nic_no.upper())
     if citizen is None:
         raise CGError("NOT_FOUND", "No citizen record for this NIC")
     companions = list(citizen.companions or [])
@@ -80,7 +81,7 @@ async def add_companion(nic_no: str, body: CompanionIn, session: Session) -> Cit
         {"name": body.name.strip(), "nic_no": normalized_nic, "relation": body.relation.strip()}
     )
     citizen.companions = companions
-    await session.commit()
+    await repo.commit()
     return await read_citizen(nic_no, session)
 
 
@@ -88,16 +89,16 @@ async def add_companion(nic_no: str, body: CompanionIn, session: Session) -> Cit
 async def list_alerts(
     nic_no: str, session: Session, include_acknowledged: bool = False
 ) -> list[AlertOut]:
-    query = select(CitizenAlert).where(CitizenAlert.nic_no == nic_no.upper())
-    if not include_acknowledged:
-        query = query.where(CitizenAlert.acknowledged.is_(False))
-    rows = await session.scalars(query.order_by(CitizenAlert.created_at.desc()))
+    rows = await CitizenRepository(session).list_alerts(
+        nic_no.upper(), include_acknowledged=include_acknowledged
+    )
     return [AlertOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.post("/{nic_no}/alerts", response_model=AlertOut, status_code=201)
 async def create_alert(nic_no: str, body: AlertIn, session: Session) -> AlertOut:
-    citizen = await session.get(Citizen, nic_no.upper())
+    repo = CitizenRepository(session)
+    citizen = await repo.get_citizen(nic_no.upper())
     if citizen is None:
         raise CGError("NOT_FOUND", "No citizen record for this NIC")
     alert = CitizenAlert(
@@ -109,16 +110,17 @@ async def create_alert(nic_no: str, body: AlertIn, session: Session) -> AlertOut
         message=body.message,
         ref=body.ref,
     )
-    session.add(alert)
-    await session.commit()
+    repo.add_alert(alert)
+    await repo.commit()
     return AlertOut.model_validate(alert, from_attributes=True)
 
 
 @router.post("/{nic_no}/alerts/{alert_id}/ack", response_model=AlertOut)
 async def acknowledge_alert(nic_no: str, alert_id: str, session: Session) -> AlertOut:
-    alert = await session.get(CitizenAlert, alert_id)
+    repo = CitizenRepository(session)
+    alert = await repo.get_alert(alert_id)
     if alert is None or alert.nic_no != nic_no.upper():
         raise CGError("NOT_FOUND", f"Alert {alert_id} not found")
     alert.acknowledged = True
-    await session.commit()
+    await repo.commit()
     return AlertOut.model_validate(alert, from_attributes=True)

@@ -1,14 +1,11 @@
 import logging
 import re
-import time
 import uuid
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from cg_common.config import get_settings
-from cg_common.errors import CGError
 from cg_common.ids import user_ref
 from cg_common.models import get_model
 from google.adk.events import Event
@@ -67,18 +64,6 @@ FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
         "ta": "உங்கள் முன்பதிவு திட்டம் கீழே தயார் செய்யப்பட்டுள்ளது. சரியாக இருந்தால் Confirm அழுத்தவும்.",
     },
 }
-
-
-@dataclass
-class Conversation:
-    """Legacy in-memory conversation container retained for compatibility with older tests."""
-
-    nic: str
-    last_seen: float
-    pending: dict[str, PendingBooking] = field(default_factory=dict)
-
-
-_conversations: dict[str, Conversation] = {}
 
 
 def _fallback_text(language: str, kind: str) -> str:
@@ -340,32 +325,13 @@ async def _dispatch_confirmed(
 
 
 async def confirm_booking(nic: str, session_id: str, booking_id: str) -> dict[str, Any]:
-    """Confirm and execute a prepared proposal from either persistent DB or legacy test cache."""
-    legacy = _conversations.get(session_id)
-    if legacy is not None:
-        if legacy.nic != nic:
-            raise CGError("NOT_FOUND", "This conversation has ended. Please ask again.")
-        pending = legacy.pending.pop(booking_id, None)
-        if pending is None:
-            raise CGError("NOT_FOUND", "This booking is no longer waiting for you")
-        return await _dispatch_confirmed(
-            nic, user_ref(nic), session_id, pending.tool, pending.args, pending.summary
-        )
-
+    """Claim a prepared proposal and execute it on the citizen's behalf."""
     row, args = await store.pop_pending_action(nic, session_id, booking_id, "confirmed")
     return await _dispatch_confirmed(nic, row.user_ref, session_id, row.tool, args, row.summary)
 
 
 async def cancel_booking(nic: str, session_id: str, booking_id: str) -> None:
     """Cancel a waiting confirmation proposal."""
-    legacy = _conversations.get(session_id)
-    if legacy is not None:
-        if legacy.nic != nic:
-            raise CGError("NOT_FOUND", "This conversation has ended. Please ask again.")
-        if booking_id not in legacy.pending:
-            raise CGError("NOT_FOUND", "This booking is no longer waiting for you")
-        del legacy.pending[booking_id]
-        return
     await store.pop_pending_action(nic, session_id, booking_id, "cancelled")
 
 
@@ -429,7 +395,3 @@ async def handle_a2a_async_update(
         ref_id=task_id,
     )
     return {"updated": True, "task_id": task_id, "state": state, "email_id": email["id"]}
-
-
-# Retain unused import warning suppression if time module is used by callers
-_ = time.monotonic

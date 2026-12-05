@@ -186,18 +186,35 @@ async def step_1_admin_approves(s: Scenario) -> None:
 
 async def step_2_warden_closes_block(s: Scenario) -> None:
     warden = await s.staff("k.perera@wildlife.gov.lk")
-    draft = (
-        await s.clients.portal.post(
-            "/command-box/interpret",
+    interpreted = await s.clients.portal.post(
+        "/command-box/interpret",
+        headers=warden,
+        json={"text": "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open."},
+    )
+    if interpreted.status_code == 503:
+        # No AI model: the warden closes the block on Park & blocks instead.
+        closed = await s.clients.portal.post(
+            "/command-box/blocks/yala-b1/status",
             headers=warden,
-            json={"text": "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open."},
+            json={
+                "status": "closed",
+                "from_date": s.today.isoformat(),
+                "to_date": (s.today + timedelta(days=2)).isoformat(),
+                "reason": "Flooding",
+            },
         )
-    ).json()
-    assert draft["changes"][0]["action"] == "close_block", draft
-    confirmed = (
-        await s.clients.portal.post(f"/command-box/{draft['id']}/confirm", headers=warden, json={})
-    ).json()
-    assert confirmed["status"] == "confirmed"
+        assert closed.status_code == 200, closed.text
+        how = "Park & blocks, no AI model"
+    else:
+        draft = interpreted.json()
+        assert draft["changes"][0]["action"] == "close_block", draft
+        confirmed = (
+            await s.clients.portal.post(
+                f"/command-box/{draft['id']}/confirm", headers=warden, json={}
+            )
+        ).json()
+        assert confirmed["status"] == "confirmed"
+        how = "Command Box"
     blocks = (await s.clients.portal.get("/command-box/park-status", headers=warden)).json()
     block_one = next(block for block in blocks if block["block_id"] == "yala-b1")
     assert block_one["status"] == "closed"
@@ -208,7 +225,9 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
         )
     ).json()
     assert any(event["data"]["target"] == "yala-b1" for event in events), events
-    s.record(2, "Warden closes Block 1", f"closed until {block_one['closed_to']}, event sent")
+    s.record(
+        2, "Warden closes Block 1", f"{how}: closed until {block_one['closed_to']}, event sent"
+    )
 
 
 async def step_3_partner_plans(s: Scenario) -> None:
@@ -337,7 +356,9 @@ async def step_8_officer(s: Scenario) -> None:
         )
     ).json()
     assert decided["summary"]["state"] == "completed"
-    assert decided["override"] == (detail["brief"]["recommendation"] != "approve")
+    # Without an AI model there is no recommendation, so no decision overrides it
+    recommendation = (detail.get("brief") or {}).get("recommendation")
+    assert decided["override"] == (recommendation not in (None, "approve"))
     status = (
         await s.clients.hotel.get(
             f"/api/concierge/sessions/{s.state['trip']}/status", headers=s.state["guest"]

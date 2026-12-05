@@ -59,9 +59,9 @@ flowchart LR
 | Ministry sandboxes (`cg_sandboxes`) | Internal only | `sbx` schema: trains, runs, rail bookings, parks, blocks, slots, permits, group requests, refunds, immigration records, ETAs, citizen registry, quota settings | Nothing |
 | Sovereign agent (`cg_sovereign`) | Internal only (gateway forwards A2A to it) | `sov` schema: cases, case events, pending queries, rule thresholds, A2A task store (`sov.tasks`) | Sandboxes, gateway, LLM |
 | Gov portal API (`cg_portal`) | Web app | `portal` schema: departments, offices, staff, roles and permissions, field updates, capacity suggestions, policy values and changes, citizen sessions, messages, memory, pending actions, email outbox | Gateway, sovereign agent, LLM |
-| Hotel agent (`cg_hotel`, demo) | Cinnamon web app | In-memory trip sessions and room holds | Gateway only (public surface), LLM |
+| Hotel agent (`cg_hotel`, demo) | Cinnamon web app | In-memory trip sessions and room holds | Gateway only (public surface), LLM. Shares no code or settings with government services |
 
-`packages/cg_common` is shared by every Python service: settings, token verification, error model, DB and cache wrappers, audit hashing, ES256 signing, sealing (Fernet) for PII at rest, quota arithmetic, structured LLM calls and telemetry.
+`packages/cg_common` is shared by every government Python service (not the hotel agent): settings, token verification, error model, DB and cache wrappers, audit hashing, ES256 signing, sealing (Fernet) for PII at rest, quota arithmetic, structured LLM calls and telemetry.
 
 ## 3. Identity and trust
 
@@ -218,7 +218,9 @@ All Python services read one `Settings` class (`cg_common.config`) from the envi
 - Secrets: `INTERNAL_SERVICE_TOKEN`, `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
 - Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs, `STAFF_MFA_*`
 - Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `PARTNER_MODEL`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
-- Partner demo: `HOTEL_*`
+- Cinnamon as registered with the government: `HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_AGENT_ID`, `WSO2_CINNAMON_CLIENT_ID`
+
+The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. In local auth mode, `HOTEL_LOCAL_JWT_SECRET` must equal `LOCAL_JWT_SECRET`, because that secret stands in for the shared identity provider.
 
 With `APP_ENV=production`, services refuse to start unless auth is WSO2, the internal token and PII key are not defaults, a signing key is configured and staff MFA is required.
 

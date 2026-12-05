@@ -23,6 +23,7 @@ from cg_portal.routers import (
     events,
     home,
     me,
+    officer_mcp,
     supervisor,
     workbench,
 )
@@ -95,6 +96,7 @@ for module in (
     auditor,
     citizen,
     events,
+    officer_mcp,
 ):
     app.include_router(module.router)
 app.include_router(citizen.internal_router)

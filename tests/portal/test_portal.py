@@ -102,7 +102,7 @@ async def test_command_box_interprets_then_publishes_on_confirm(gateway: Gateway
         )
     ).json()
     assert [change["action"] for change in draft["changes"]] == ["close_block", "no_change"]
-    assert draft["status"] == "draft" and draft["source"] == "rules"
+    assert draft["status"] == "draft" and draft["source"] == "model"
     status = (await gateway.portal.get("/command-box/park-status", headers=warden)).json()
     assert all(block["closed_to"] is None for block in status)
 
@@ -161,7 +161,7 @@ async def test_partner_onboarding_from_admin(gateway: Gateway) -> None:
     admin = await gateway.staff(ADMIN)
     applications = (await gateway.portal.get("/admin/applications", headers=admin)).json()
     cinnamon = next(item for item in applications if item["partner_name"] == "Cinnamon Life")
-    assert cinnamon["ai_summary"]["source"] == "rules"
+    assert cinnamon["ai_summary"]["source"] == "model"
     approved = await gateway.portal.post(
         f"/admin/applications/{cinnamon['id']}/approve",
         headers=admin,

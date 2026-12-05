@@ -106,11 +106,13 @@ async def test_group_brief_rejects_closed_block_and_eta_brief_strips_sealed_docs
 ) -> None:
     from cg_sovereign import briefs
 
+    from tests.pg_test_db import test_generate_structured
+
     captured_prompts: list[str] = []
 
-    async def fake_generate(_role, _sys, prompt: str, _schema):
+    async def fake_generate(role, sys_prompt: str, prompt: str, schema):
         captured_prompts.append(prompt)
-        return None
+        return await test_generate_structured(role, sys_prompt, prompt, schema)
 
     monkeypatch.setattr(briefs, "generate_structured", fake_generate)
 
@@ -135,6 +137,13 @@ async def test_group_brief_rejects_closed_block_and_eta_brief_strips_sealed_docs
     assert len(captured_prompts) == 2
     assert "fernet_ciphertext_secret" not in captured_prompts[1]
     assert "tok_secret_1" not in captured_prompts[1]
+
+    async def no_model(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(briefs, "generate_structured", no_model)
+    with pytest.raises(CGError, match="unavailable"):
+        await briefs.eta_brief([], {"arrival_date": "2026-12-03", "departure_date": "2026-12-10"})
 
 
 async def test_submit_eta_and_group_permit_validation() -> None:

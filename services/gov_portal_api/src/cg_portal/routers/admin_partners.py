@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+from cg_common.errors import CGError
 from cg_common.structured import generate_structured
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -20,20 +21,6 @@ class ApplicationSummary(BaseModel):
     risk_notes: list[str]
 
 
-async def _fallback(application: dict[str, Any]) -> ApplicationSummary:
-    policies = await gateway("GET", "/internal/policies")
-    return ApplicationSummary(
-        summary=(
-            f"{application['partner_name']} asks for "
-            f"{len(application['requested_scopes'])} services. "
-            f"Stated purpose: {application['purpose']}"
-        ),
-        suggested_scopes=application["requested_scopes"],
-        suggested_rate_limit=int(policies["partner.default_rate_limit"]),
-        risk_notes=["Prepared without the model; read the purpose before approving."],
-    )
-
-
 async def _with_summary(application: dict[str, Any]) -> dict[str, Any]:
     if application["ai_summary"] or application["status"] != "pending":
         return application
@@ -42,8 +29,10 @@ async def _with_summary(application: dict[str, Any]) -> dict[str, Any]:
         f"Requested scopes: {application['requested_scopes']}"
     )
     summary = await generate_structured("OFFICER", PROMPT, prompt, ApplicationSummary)
-    stored = (summary or await _fallback(application)).model_dump()
-    stored["source"] = "model" if summary else "rules"
+    if summary is None:
+        raise CGError("SERVICE_UNAVAILABLE", "AI partner summary model is unavailable.")
+    stored = summary.model_dump()
+    stored["source"] = "model"
     return await gateway(
         "PUT", f"/internal/applications/{application['id']}/summary", json={"ai_summary": stored}
     )

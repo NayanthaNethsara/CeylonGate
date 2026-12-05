@@ -268,7 +268,8 @@ export function WorkbenchPage() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <p className="text-sm leading-relaxed text-foreground">
-                    {detail.brief.summary ?? "No AI brief was attached to this case."}
+                    {detail.brief.summary ??
+                      "No AI brief yet. The model was unavailable; the brief is added when it is back."}
                   </p>
                   {(detail.brief.flags?.length ?? 0) > 0 && (
                     <ItemGroup className="gap-2">

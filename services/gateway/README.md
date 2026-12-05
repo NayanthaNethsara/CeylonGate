@@ -10,12 +10,18 @@ The one front door. Every partner and citizen call runs through the policy pipel
 | Consent | `POST /consents/requests`, `GET /consents/requests/{id}`, `POST /consents/requests/{id}/approve`, `/deny` |
 | Partner portal | `/partner/me`, `/usage`, `/billing`, `/tasks`, `/services`, `/activity`, `/credentials` (create, rotate, revoke), `/webhook` (read, update, test, deliveries) |
 | Public | `POST /partners/applications`, `/.well-known/agent-card.json`, `/.well-known/jwks.json`, `/.well-known/oauth-protected-resource`, `/healthz` |
-| Internal (`X-Internal-Token`) | `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`, `/state-changes`, `/capacity`, `/citizen/tools/{tool}`, `/railways/runs`, `/wildlife/*`, `/audit`, `/audit/verify`, `/metrics`, `/consents`, `/bookings`, `/services/{id}/enable`, `/disable`, `/policies`, `/events`, `/a2a/updates` |
+| Internal (`X-Internal-Token`) | Partners: `/internal/applications`, `/partners/{id}/revoke`, `/reinstate`. Operations: `/state-changes`, `/capacity`, `/railways/*`, `/wildlife/*`, `/services/{id}/enable`, `/disable`, `/policies`. Citizens: `/citizen/tools/{tool}`, `/citizens/{nic}`, `/citizen/a2a`, `/citizen/a2a/tasks`. Audit: `/audit`, `/audit/verify`, `/audit/trace/{id}`, `/audit/export`, `/metrics`, `/consents`, `/bookings`, `/events`. A2A: `/a2a/updates` (sovereign agent task updates) |
 | Local auth only | `POST /local/oauth2/token` (client credentials and token exchange) |
 
 Sandbox agent keys send `X-CG-Environment: sandbox`. Their bookings are simulated and never billed.
 
-`/mcp` answers missing or invalid tokens with 401 and a `WWW-Authenticate` header that points to `/.well-known/oauth-protected-resource`. Partner calls need a live, registered agent key. People's routes (consent pages, partner portal) need a token issued to the government web app (decision D15).
+`/mcp` answers missing or invalid tokens with 401 and a `WWW-Authenticate` header that points to `/.well-known/oauth-protected-resource`. Partner calls need a live, registered agent key. People's routes (consent pages, partner portal) need a token issued to the government web app, so a token from another app cannot be replayed here.
+
+## Layout
+
+`routers/` (public, `internal/` for government services), `pipeline/` (policy checks), `services/` (A2A routing, webhooks with retries), `repositories/`, `tools.py` (MCP tool executors), `mcp_server.py`, `audit_log.py` (hash chain), `policy.py` and `fees.yaml`.
+
+A background task retries failed partner webhooks every 15 seconds.
 
 ## Settings
 

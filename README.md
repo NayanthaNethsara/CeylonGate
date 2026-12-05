@@ -1,87 +1,80 @@
 # CeylonGate
 
-Governed Agentic Digital Public Infrastructure (DPI) for Sri Lanka, built for Google DevFest Sri Lanka 2026 (Track 1: Government Digitalisation).
+Governed agentic digital public infrastructure for Sri Lanka. Government services (Sri Lanka Railways, Department of Wildlife Conservation, Immigration ETA) are exposed to approved private-sector AI agents and to citizens through one governed front door, with consent, quotas, metering and a tamper-evident audit trail.
 
-CeylonGate lets private companies combine government services (Railways, Wildlife, Immigration ETA) with their own products inside a sovereign governance boundary using **WSO2 Asgardeo** (OAuth 2.1 + PKCE, Token Exchange, Agent Identities, MCP Resources), **FastMCP** (Streamable HTTP MCP Gateway), **A2A** (Sovereign Government Agent delegation), and **Google AI** (`google-genai` and Google ADK).
+The repository holds two things:
 
-## Architecture
+| Part | What it is | Code |
+|---|---|---|
+| **Government platform** (the product) | The gateway, ministry systems, sovereign government agent, the government portal API and the government web app used by citizens, officers, admins, auditors and partner companies. | `services/gateway`, `services/sandboxes`, `services/sovereign_agent`, `services/gov_portal_api`, `apps/ceylongate`, `packages/cg_common` |
+| **Cinnamon demo** (a sample partner) | A hotel concierge (Cinnamon Life) that plans trips by calling the platform's public MCP tools and A2A agent with the guest's consent, exactly as a real partner would. | `services/hotel_agent`, `apps/cinnamon-concierge` |
 
-| Component | Port | Package / Path | Responsibility |
+Both parts are still in development. See [docs/architecture-review.md](docs/architecture-review.md) for what is finished, known gaps and the recommended next steps.
+
+## Components
+
+| Component | Port | Package | Responsibility |
 |---|---|---|---|
-| MCP Gateway | `8000` | `services/gateway` (`cg_gateway`) | Auth & partner checks, consent enforcement, quota split, tamper-evident audit chain, LKR metering, MCP tools, A2A proxy, partner portal API |
-| Ministry Sandboxes | `8010` | `services/sandboxes` (`cg_sandboxes`) | Internal-only Sri Lanka Railways, Yala Wildlife, Immigration ETA, and citizen registry stores |
-| Sovereign Gov Agent | `8020` | `services/sovereign_agent` (`cg_sovereign`) | A2A server handling Immigration ETA applications and Wildlife group permit requests with deterministic policy engine and officer escalations |
-| Gov Portal API | `8030` | `services/gov_portal_api` (`cg_portal`) | Officer Workbench, Command Box, Staff/Role Admin, Auditor Oversight, and Multilingual Citizen Assistant |
-| Hotel Partner Agent | `8100` | `services/hotel_agent` (`cg_hotel`) | External partner concierge agent (`Cinnamon Life`) calling public MCP tools, requesting consent, exchanging guest OBO tokens, and routing A2A tasks |
-| CeylonGate Web | `3000` | `apps/ceylongate` | React + Vite + shadcn UI for citizens (Sinhala, Tamil, English), officers, admins, auditors, partners, and consent approval |
-| Cinnamon Concierge Web | `3001` | `apps/cinnamon-concierge` | Hotel guest concierge UI with protocol trace and consent handoff |
-| Infra | `5432`, `6379` | `docker-compose.yml` | PostgreSQL 16 (`postgres-gov`) and Redis (`redis`) |
+| Gateway | 8000 | `cg_gateway` | The only public entry for partners. MCP tools, A2A proxy, consent, policy pipeline, quotas, metering, audit chain, partner portal API, SSE events |
+| Ministry sandboxes | 8010 | `cg_sandboxes` | Internal stand-ins for the ministry systems of record: Railways, Wildlife, Immigration, citizen registry |
+| Sovereign agent | 8020 | `cg_sovereign` | A2A server for sensitive services (ETA applications, group safari permits). Rules decide, AI writes the officer brief, officers decide flagged cases |
+| Gov portal API | 8030 | `cg_portal` | Back end for the government web app: officer tools, admin, auditor, multilingual citizen assistant |
+| Hotel agent (demo) | 8100 | `cg_hotel` | Cinnamon Life partner agent |
+| CeylonGate web | 3000 | `apps/ceylongate` | React app for citizens, staff, admins, auditors, partner companies and consent approval |
+| Cinnamon web (demo) | 3001 | `apps/cinnamon-concierge` | Hotel guest concierge with a live protocol trace |
+| PostgreSQL 16, Redis 7 | 5432, 6379 | `docker-compose.yml` | One database, one schema per service (`gw`, `sbx`, `sov`, `portal`); Redis for rate limits, revocation cache and the event bus |
 
-Shared libraries live in `packages/cg_common`.
+Identity is WSO2 Asgardeo (OAuth 2.1 with PKCE, token exchange for on-behalf-of, agent identities). AI runs on Google Gemini or Gemma through `google-genai` and Google ADK, or any OpenAI-compatible endpoint (vLLM).
 
 ## Quickstart
 
-### 1. Prerequisites
-
-- Python `3.12+` with `uv`
-- Node `22+` with `pnpm`
-- Docker Desktop
-- `GOOGLE_API_KEY` (optional; deterministic fallback planning runs when unset)
-
-### 2. Local Development (SQLite or Compose Infra)
+Prerequisites: Python 3.12 with `uv`, Node 22 with `pnpm`, Docker.
 
 ```bash
-cp .env.example .env
-make sync
-make seed
+cp .env.example .env        # set GOOGLE_API_KEY for the AI features
+make sync                   # Python workspace + web app dependencies
+make infra-up               # PostgreSQL and Redis
+make seed                   # demo data in every schema
 ```
 
-Start each service in a separate terminal:
+Run each service in its own terminal:
 
 ```bash
-make dev-sandboxes     # Port 8010
-make dev-gateway       # Port 8000
-make dev-sovereign     # Port 8020
-make dev-portal        # Port 8030
-make dev-hotel-agent   # Port 8100
-make dev-ceylongate    # Port 3000
-make dev-cinnamon      # Port 3001
+make dev-sandboxes   make dev-gateway   make dev-sovereign   make dev-portal
+make dev-hotel-agent make dev-ceylongate make dev-cinnamon
 ```
 
-Or run everything in Docker Compose:
+Or run everything in containers with `make up`, then `make health`.
 
-```bash
-make up
+`AUTH_PROVIDER=local` (the default) signs tokens locally so the demo runs without Asgardeo; the web apps then offer demo sign-in. Demo accounts are listed in `docs/demo-users.md` (kept out of git). Set `APP_ENV=production` in any real deployment: services then refuse to start with local auth or default secrets.
+
+AI features need `GOOGLE_API_KEY` (or a vLLM URL). Without a model, AI calls fail with `SERVICE_UNAVAILABLE`, the citizen assistant says it is unavailable, and the hotel agent falls back to a rules parser.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `make test` | Full pytest suite. Runs every service in-process against the `ceylongate_test` database and Redis db 1 |
+| `make scenario` | 17-step end-to-end walkthrough over HTTP against running services |
+| `make lint` / `make format` | ruff, oxlint and prettier |
+| `make verify-audit` | Verify the audit hash chain |
+| `make tokens` | Print local dev tokens |
+| `make up` / `make down` / `make logs s=gateway` | Docker Compose |
+
+## Repository layout
+
 ```
-
-Then seed Postgres:
-
-```bash
-DATABASE_URL=postgresql+asyncpg://ceylongate:ceylongate_dev@localhost:5432/ceylongate uv run python -m scripts.seed --reset
+packages/cg_common/        shared library: auth, config, db, cache, errors, audit hashing, signing, telemetry
+services/<service>/src/    one FastAPI service per folder: routers -> services -> repositories -> models
+apps/<app>/src/            React + Vite apps: views (pages), components, lib (api client, auth, queries)
+scripts/                   seed, scenario, token and audit utilities
+tests/                     pytest, grouped by service; tests/system.py wires all services in-process
+docs/                      architecture and review
 ```
-
-Check health:
-
-```bash
-make health
-```
-
-## Verification & Scenarios
-
-```bash
-make lint       # ruff check/format, oxlint, prettier across web apps
-make test       # pytest across gateway, sovereign, portal, hotel, sandboxes, common, scenario
-make scenario   # end-to-end scripted walkthrough
-make verify-audit
-```
-
-`make scenario` drives the five backend services over HTTP, including the hotel agent for planning, booking and the ETA flow, so start all of them first (or run `make up`). `make test` runs the same 17 steps in-process.
 
 ## Documentation
 
-- [Concept and System Behaviour](docs/CeylonGate_Concept.md)
-- [Implementation Guide](docs/CeylonGate_Implementation_Guide.md)
-- [Architecture Decisions](docs/decisions.md)
-- [Web Apps and Demo Walkthrough](docs/web-apps.md)
-- [Migration Inventory](docs/migration/inventory.md)
+- [Architecture](docs/architecture.md): components, trust boundaries, data ownership and the main flows
+- [Architecture review](docs/architecture-review.md): current state, known gaps and recommended improvements
 - Service READMEs: [gateway](services/gateway/README.md), [sandboxes](services/sandboxes/README.md), [sovereign agent](services/sovereign_agent/README.md), [gov portal API](services/gov_portal_api/README.md), [hotel agent](services/hotel_agent/README.md)
+- [AGENT.md](AGENT.md): coding conventions for this repository

@@ -1,6 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 from cg_common.audit import ChainReport
 from cg_common.cache import get_cache
@@ -12,22 +11,13 @@ from cg_common.web import ActingCitizen, ActingOfficer
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from cg_gateway import periods
 from cg_gateway.audit_log import append_audit, entry_dict, verify_audit
 from cg_gateway.db import Session
 from cg_gateway.models import AuditEntry, Consent
 from cg_gateway.repositories import AuditRepository
 
-COLOMBO = ZoneInfo("Asia/Colombo")
-
 router = APIRouter()
-
-
-def _today_start() -> datetime:
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-
-
-def _month_start() -> datetime:
-    return _today_start().replace(day=1)
 
 
 @router.get("/audit/verify", response_model=ChainReport)
@@ -80,9 +70,9 @@ class Metrics(BaseModel):
 @router.get("/metrics", response_model=Metrics)
 async def metrics(session: Session, period: Literal["today", "week", "month"] = "today") -> Metrics:
     since = {
-        "today": _today_start(),
-        "week": _today_start() - timedelta(days=6),
-        "month": _month_start(),
+        "today": periods.today_start(),
+        "week": periods.today_start() - timedelta(days=6),
+        "month": periods.month_start(),
     }[period]
     repo = AuditRepository(session)
     events = await repo.list_meter_events_since(since)
@@ -98,7 +88,7 @@ async def metrics(session: Session, period: Literal["today", "week", "month"] = 
             event.created_at if event.created_at.tzinfo else event.created_at.replace(tzinfo=UTC)
         )
         channel = "citizen" if event.channel == "citizen" else "partner"
-        hours[created.astimezone(COLOMBO).hour][channel] += 1
+        hours[created.astimezone(periods.COLOMBO).hour][channel] += 1
     return Metrics(
         revenue_lkr=sum(event.fee_lkr for event in events),
         partner_calls=sum(1 for event in events if event.channel == "partner"),

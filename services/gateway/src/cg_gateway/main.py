@@ -4,13 +4,13 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from cg_common.cache import get_cache
 from cg_common.config import get_settings
+from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
-from cg_gateway.db import ensure_webhook_delivery_columns, get_database
+from cg_gateway.db import get_database
 from cg_gateway.mcp_auth import RequireAgentToken
 from cg_gateway.mcp_server import mcp
-from cg_gateway.models import Base
 from cg_gateway.routers import (
     a2a_proxy,
     consents,
@@ -32,8 +32,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     cache = get_cache()
     await database.verify_connection()
     await cache.ping()
-    await database.create_all(Base)
-    await ensure_webhook_delivery_columns(database)
+    await require_current(database, "cg_gateway")
     async with database.session() as session:
         if get_settings().app_env == "development" and not await is_seeded(session):
             await reset_and_seed(session)

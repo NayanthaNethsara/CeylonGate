@@ -3,13 +3,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from cg_common.config import get_settings
+from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from cg_sovereign.a2a_app import RPC_PATH, a2a_routes, task_store
+from cg_sovereign.a2a_app import RPC_PATH, a2a_routes
 from cg_sovereign.db import get_database
-from cg_sovereign.models import Base
 from cg_sovereign.routers import internal
 
 
@@ -17,8 +17,7 @@ from cg_sovereign.routers import internal
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
     await database.verify_connection()
-    await database.create_all(Base)
-    await task_store().initialize()
+    await require_current(database, "cg_sovereign")
     yield
     await database.dispose()
 

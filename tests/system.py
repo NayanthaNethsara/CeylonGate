@@ -160,12 +160,11 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     sovereign_a2a.task_store.cache_clear()
     await reset_schemas(sandbox_db.get_database(), (SANDBOX_SCHEMA,))
     await reset_schemas(gateway_db.get_database(), (GATEWAY_SCHEMA,))
-    await reset_schemas(sovereign_db.get_database(), (SOVEREIGN_SCHEMA,), drop_tasks_table=True)
+    await reset_schemas(sovereign_db.get_database(), (SOVEREIGN_SCHEMA,))
     await reset_schemas(portal_db.get_database(), (PORTAL_SCHEMA,))
     await sandbox_db.get_database().create_all(SandboxBase)
     await gateway_db.get_database().create_all(GatewayBase)
     await sovereign_db.get_database().create_all(SovereignBase)
-    await sovereign_a2a.task_store().initialize()
     await portal_db.get_database().create_all(PortalBase)
     async with portal_db.get_database().session() as session:
         await seed_portal(session, today=TODAY)

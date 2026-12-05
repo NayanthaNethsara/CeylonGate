@@ -6,7 +6,7 @@ Back end for the government web app: officers, administrators, auditors and citi
 
 | Area | Routes |
 |---|---|
-| Sign-in | `POST /auth/demo-login` (local auth only), `GET /me`, `GET /me/permissions`, `GET /events` (SSE) |
+| Sign-in | `POST /auth/demo-login` (local auth only), `GET /me`, `GET /me/permissions`, `GET /events` (SSE, filtered by role and department; see `event_access.py`) |
 | My work | `GET /tasks`, `POST /tasks/{id}/done`, `GET /home/summary` |
 | Command Box | `POST /command-box/interpret`, `POST /command-box/{id}/confirm`, `/cancel`, `GET /command-box/history`, `/park-status` (Yala blocks) |
 | Workbench | `GET /workbench/cases`, `GET /workbench/cases/{id}`, `POST /workbench/cases/{id}/decision`, `/request-info`, `/stats`, refunds |

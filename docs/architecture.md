@@ -189,7 +189,10 @@ Companies apply at `POST /partners/applications`; the officer model summarises t
 
 `gw.audit_log` is an append-only hash chain: each row's hash covers the previous hash and the row's fields. Appends are serialised with a PostgreSQL advisory lock. `/internal/audit/verify` recomputes the chain; `/internal/audit/export` returns a bundle with a detached ES256 signature. Auditors can follow one trace ID across audit rows, fees, bookings and webhooks.
 
-Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, ...) are published to a Redis channel with a replay buffer. Partners read their own events at `GET /events` on the gateway; staff read all events at `GET /events` on the portal. Both are SSE with `Last-Event-ID` replay.
+Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, ...) are published to a Redis channel with a replay buffer. Both streams are SSE with `Last-Event-ID` replay.
+
+- **Partners** read `GET /events` on the gateway. The token must be in the `Authorization` header (never the URL, which ends up in logs), and the same checks as MCP apply: an approved partner and a live agent key. A partner sees public operational events (`state.changed`, `service.paused`, `service.resumed`) and events carrying its own `partner_id`; the stream ends if the partner is revoked.
+- **Staff** read `GET /events` on the portal (browsers cannot set headers on `EventSource`, so the token is a query parameter). Each event type has a visibility rule in `cg_portal/event_access.py`: bookings go to their own ministry, cases to the officers who decide that kind of case, capacity suggestions to railways supervisors, partner, credential and traffic events to platform admins, policy events to those who propose or approve policy, and staff events to staff managers. Auditors with platform-wide audit access see everything except staff management. An event type without a rule is hidden from everyone; a test fails if a published event has no rule.
 
 ## 6. Errors
 

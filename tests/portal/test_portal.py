@@ -157,6 +157,43 @@ async def test_capacity_suggestion_and_split(gateway: Gateway) -> None:
     assert approved["run"]["citizen_quota"] == 54
 
 
+async def test_concurrent_scans_add_each_suggestion_once(gateway: Gateway, monkeypatch) -> None:
+    import asyncio
+
+    from cg_portal import demand
+    from cg_portal.db import get_database
+    from cg_portal.demand import scan
+
+    explain = demand.generate_structured
+
+    async def slow_explain(*args, **kwargs):
+        await asyncio.sleep(0.05)  # a real model takes seconds, so scans overlap
+        return await explain(*args, **kwargs)
+
+    monkeypatch.setattr(demand, "generate_structured", slow_explain)
+
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/railways.book_seats",
+        json={
+            "args": {"run_id": RUN, "travellers": ["198845601234", "C2", "C3", "C4", "C5", "C6"]}
+        },
+        actor=as_citizen("198845601234"),
+    )
+
+    async def one_scan() -> list[str]:
+        async with get_database().session() as session:
+            return await scan(session, today=TODAY)
+
+    first, second = await asyncio.gather(one_scan(), one_scan())
+    supervisor = await gateway.staff(SUPERVISOR)
+    suggestions = (
+        await gateway.portal.get("/supervisor/suggestions?status=open", headers=supervisor)
+    ).json()
+    assert len(first) + len(second) == len(suggestions) > 0
+    assert len({item["target"] for item in suggestions}) == len(suggestions)
+
+
 async def test_partner_onboarding_from_admin(gateway: Gateway) -> None:
     admin = await gateway.staff(ADMIN)
     applications = (await gateway.portal.get("/admin/applications", headers=admin)).json()

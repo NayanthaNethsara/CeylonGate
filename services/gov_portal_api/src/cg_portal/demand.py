@@ -9,6 +9,7 @@ from cg_common.quota import split_added_capacity
 from cg_common.structured import generate_structured
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.clients import gateway
@@ -78,18 +79,25 @@ async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
         explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
         if explained is None:
             raise CGError("SERVICE_UNAVAILABLE", "AI demand explanation model is unavailable.")
-        text = explained.text
-        suggestion = Suggestion(
-            id=new_id("sug"),
-            type="add_carriage",
-            target=run["run_id"],
-            evidence=evidence,
-            ai_text=text,
+        # Another scan (the background job, a manual scan or another replica) may have added
+        # this run meanwhile; the unique target makes the second insert a no-op.
+        suggestion_id = await session.scalar(
+            insert(Suggestion)
+            .values(
+                id=new_id("sug"),
+                type="add_carriage",
+                target=run["run_id"],
+                evidence=evidence,
+                ai_text=explained.text,
+            )
+            .on_conflict_do_nothing(index_elements=[Suggestion.target])
+            .returning(Suggestion.id)
         )
-        session.add(suggestion)
         await session.commit()
-        created.append(suggestion.id)
+        if suggestion_id is None:
+            continue
+        created.append(suggestion_id)
         await publish_event(
-            "suggestion.created", {"suggestion_id": suggestion.id, "run_id": run["run_id"]}
+            "suggestion.created", {"suggestion_id": suggestion_id, "run_id": run["run_id"]}
         )
     return created

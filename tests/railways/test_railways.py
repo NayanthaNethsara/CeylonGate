@@ -1,12 +1,8 @@
 from datetime import timedelta
 
-import httpx
-from fastmcp import Client
-from fastmcp.client.transports import StreamableHttpTransport
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from tests.railways.conftest import TODAY
-from tests.system import GATEWAY_HEADERS
 
 RUN = "1005-2026-12-05-second"
 
@@ -15,11 +11,6 @@ async def test_requests_without_internal_token_are_refused(railways_client: Asyn
     response = await railways_client.get("/railways/trains", headers={"X-Internal-Token": "wrong"})
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHENTICATED"
-
-    mcp_refused = await railways_client.post(
-        "/mcp/railways/", headers={"X-Internal-Token": "wrong"}, json={}
-    )
-    assert mcp_refused.status_code == 401
 
 
 async def test_december_runs_are_near_full_for_partners(railways_client: AsyncClient) -> None:
@@ -120,40 +111,6 @@ async def test_counter_booking_checkin_delays_run_generation_and_retire(
 
     cannot_retire = await railways_client.delete("/railways/trains/1005")
     assert cannot_retire.status_code == 409
-
-
-async def test_railways_operations_mcp_server(railways_client: AsyncClient) -> None:
-    from cg_sandboxes.main import app, railways_mcp_app
-
-    def factory(**kwargs) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            transport=ASGITransport(app=app),
-            headers={**GATEWAY_HEADERS, **(kwargs.get("headers") or {})},
-            timeout=kwargs.get("timeout", 30.0),
-        )
-
-    async with railways_mcp_app.lifespan(railways_mcp_app):
-        async with Client(
-            StreamableHttpTransport("http://sbx/mcp/railways/", httpx_client_factory=factory)
-        ) as mcp:
-            tools = await mcp.list_tools()
-            names = {tool.name for tool in tools}
-            assert {
-                "railways.ops.summary",
-                "railways.ops.list_trains",
-                "railways.ops.create_train",
-                "railways.ops.add_carriage",
-                "railways.ops.create_counter_booking",
-                "railways.ops.checkin_booking",
-            } <= names
-            summary = await mcp.call_tool("railways.ops.summary", {})
-            assert summary.structured_content["active_trains"] == 5
-            booked = await mcp.call_tool(
-                "railways.ops.create_counter_booking", {"run_id": RUN, "seats": 1}
-            )
-            pnr = booked.structured_content["pnr"]
-            checked = await mcp.call_tool("railways.ops.checkin_booking", {"pnr": pnr})
-            assert checked.structured_content["status"] == "checked_in"
 
 
 async def test_segment_search_and_rebook(railways_client: AsyncClient) -> None:

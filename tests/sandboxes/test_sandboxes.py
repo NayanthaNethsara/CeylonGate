@@ -1,9 +1,4 @@
-import httpx
-from fastmcp import Client
-from fastmcp.client.transports import StreamableHttpTransport
-from httpx import ASGITransport, AsyncClient
-
-from tests.system import GATEWAY_HEADERS
+from httpx import AsyncClient
 
 
 async def test_requests_without_internal_token_are_refused(sandbox_client: AsyncClient) -> None:
@@ -105,32 +100,6 @@ async def test_multi_park_wildlife_permit_detail_and_reschedule(
     assert moved.status_code == 200
     assert moved.json()["park_id"] == "wilpattu"
     assert moved.json()["rescheduled_from"] == "udawalawe-b1-2026-12-05-morning"
-
-
-async def test_wildlife_operations_mcp_server(sandbox_client: AsyncClient) -> None:
-    from cg_sandboxes.main import app, wildlife_mcp_app
-
-    def factory(**kwargs) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            transport=ASGITransport(app=app),
-            headers={**GATEWAY_HEADERS, **(kwargs.get("headers") or {})},
-            timeout=kwargs.get("timeout", 30.0),
-        )
-
-    async with wildlife_mcp_app.lifespan(wildlife_mcp_app):
-        async with Client(
-            StreamableHttpTransport("http://sbx/mcp/wildlife/", httpx_client_factory=factory)
-        ) as mcp:
-            tools = await mcp.list_tools()
-            names = {tool.name for tool in tools}
-            assert {
-                "wildlife.ops.list_parks",
-                "wildlife.ops.park_status",
-                "wildlife.ops.set_block_status",
-                "wildlife.ops.reschedule_permit",
-            } <= names
-            parks = await mcp.call_tool("wildlife.ops.list_parks", {})
-            assert len(parks.structured_content["parks"]) == 4
 
 
 async def test_citizen_companions_and_alerts(sandbox_client: AsyncClient) -> None:

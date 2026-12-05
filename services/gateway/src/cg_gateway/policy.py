@@ -5,8 +5,8 @@ import yaml
 from cg_common.policy import SNAPSHOT_KEY, PolicySnapshot
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_gateway.ministries import quota
 from cg_gateway.models import PolicyValue
-from cg_gateway.sandbox import sandbox_call
 
 FEES = yaml.safe_load((Path(__file__).parent / "fees.yaml").read_text())
 
@@ -59,9 +59,8 @@ QUOTA_KEYS = ("citizen_quota.railways", "citizen_quota.wildlife", "quota.release
 
 
 async def push_quota(session: AsyncSession) -> None:
-    payload = {
-        "railways_ratio": await policy_value(session, "citizen_quota.railways"),
-        "wildlife_ratio": await policy_value(session, "citizen_quota.wildlife"),
-        "release_hours": await policy_value(session, "quota.release_hours"),
-    }
-    await sandbox_call("PUT", "/admin/quota", json=payload)
+    await quota.set_citizen_reserve(
+        railways_ratio=await policy_value(session, "citizen_quota.railways"),
+        wildlife_ratio=await policy_value(session, "citizen_quota.wildlife"),
+        release_hours=await policy_value(session, "quota.release_hours"),
+    )

@@ -11,10 +11,10 @@ from cg_common.sealing import unseal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_gateway.ministries import railways, wildlife
 from cg_gateway.models import Booking, Consent, Partner, PartnerCredential, ServiceEntry
 from cg_gateway.pipeline.context import CallContext
 from cg_gateway.policy import policy_value
-from cg_gateway.sandbox import sandbox_call
 
 Check = Callable[[AsyncSession, CallContext], Awaitable[None]]
 
@@ -211,7 +211,7 @@ def slot_date(slot_id: str) -> date:
 
 async def _service_date(ctx: CallContext) -> date:
     if ctx.action.name == "railways.book_seats":
-        run = await sandbox_call("GET", f"/railways/runs/{ctx.params['run_id']}")
+        run = await railways.run(ctx.params["run_id"])
         return date.fromisoformat(run["date"])
     return slot_date(str(ctx.params["slot_id"]))
 
@@ -253,14 +253,12 @@ async def quota(_session: AsyncSession, ctx: CallContext) -> None:
     if not ctx.action.booking:
         return
     if ctx.action.name == "railways.book_seats":
-        record = await sandbox_call("GET", f"/railways/runs/{ctx.params['run_id']}")
+        record = await railways.run(ctx.params["run_id"])
         if record["status"] == "cancelled":
             raise CGError("RUN_CANCELLED", f"Train {record['train_no']} is cancelled on this date")
         units = len(ctx.traveller_ids)
     else:
-        slots = await sandbox_call(
-            "GET", "/wildlife/slots", params={"date": slot_date(ctx.params["slot_id"]).isoformat()}
-        )
+        slots = await wildlife.slots(on=slot_date(ctx.params["slot_id"]))
         record = next((slot for slot in slots if slot["slot_id"] == ctx.params["slot_id"]), None)
         if record is None:
             raise CGError("NOT_FOUND", "Safari slot not found")

@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
+from cg_gateway.ministries import railways, wildlife
+from cg_gateway.ministries.client import call
 from cg_gateway.policy import (
     DEFAULTS,
     QUOTA_KEYS,
@@ -20,7 +22,6 @@ from cg_gateway.policy import (
     set_policy_value,
 )
 from cg_gateway.repositories import AuditRepository, PartnerRepository
-from cg_gateway.sandbox import sandbox_call
 
 router = APIRouter()
 
@@ -36,27 +37,19 @@ class StateChangeIn(BaseModel):
 
 
 async def _affected(service: str, target: str, date_from: date, date_to: date) -> Any:
-    window = {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()}
     if service == "railways":
-        return await sandbox_call(
-            "GET", "/railways/bookings/affected", params={"train_no": target, **window}
-        )
-    return await sandbox_call(
-        "GET", "/wildlife/permits/affected", params={"block": target, **window}
-    )
+        return await railways.affected_bookings(target, date_from, date_to)
+    return await wildlife.affected_permits(target, date_from, date_to)
 
 
 async def _apply_wildlife(body: StateChangeIn) -> Any:
     closing = body.action == "close_block"
-    return await sandbox_call(
-        "POST",
-        f"/wildlife/blocks/{body.target}/status",
-        json={
-            "status": "closed" if closing else "open",
-            "closed_from": body.from_date.isoformat() if closing and body.from_date else None,
-            "closed_to": body.to_date.isoformat() if closing and body.to_date else None,
-            "reason": body.reason if closing else None,
-        },
+    return await wildlife.set_block_status(
+        body.target,
+        "closed" if closing else "open",
+        closed_from=body.from_date if closing else None,
+        closed_to=body.to_date if closing else None,
+        reason=body.reason if closing else None,
     )
 
 
@@ -68,16 +61,13 @@ async def _apply_railways(body: StateChangeIn) -> Any:
         "delay_run": "delayed",
         "restore_run": "running",
     }[body.action]
-    return await sandbox_call(
-        "POST",
-        f"/railways/trains/{body.target}/status",
-        json={
-            "status": status,
-            "date_from": body.from_date.isoformat(),
-            "date_to": (body.to_date or body.from_date).isoformat(),
-            "delay_minutes": body.delay_minutes if body.action == "delay_run" else 0,
-            "reason": body.reason,
-        },
+    return await railways.set_train_status(
+        body.target,
+        status,
+        body.from_date,
+        body.to_date or body.from_date,
+        delay_minutes=body.delay_minutes if body.action == "delay_run" else 0,
+        reason=body.reason,
     )
 
 
@@ -143,9 +133,7 @@ class CapacityIn(BaseModel):
 async def apply_capacity(
     body: CapacityIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    run = await sandbox_call(
-        "POST", f"/railways/runs/{body.run_id}/carriages", json={"seats": body.seats}
-    )
+    run = await railways.add_carriage(body.run_id, body.seats)
     await append_audit(
         session,
         actor_type="officer",
@@ -171,20 +159,15 @@ async def railway_runs(
     train_no: str | None = None,
     travel_class: str | None = Query(default=None, alias="class"),
 ) -> list[dict[str, Any]]:
-    params = {
-        key: value
-        for key, value in {
-            "origin": origin,
-            "destination": destination,
-            "date": date.isoformat() if date else None,
-            "date_from": date_from.isoformat() if date_from else None,
-            "date_to": date_to.isoformat() if date_to else None,
-            "train_no": train_no,
-            "class": travel_class,
-        }.items()
-        if value
-    }
-    return await sandbox_call("GET", "/railways/trains", params=params)
+    return await railways.runs(
+        origin=origin,
+        destination=destination,
+        on=date,
+        date_from=date_from,
+        date_to=date_to,
+        train_no=train_no,
+        travel_class=travel_class,
+    )
 
 
 class TrainCreateInternalIn(BaseModel):
@@ -232,23 +215,19 @@ class CounterBookingInternalIn(BaseModel):
 
 @router.get("/railways/summary")
 async def railway_summary() -> dict[str, Any]:
-    return await sandbox_call("GET", "/railways/summary")
+    return await railways.summary()
 
 
 @router.get("/railways/trains")
 async def railway_catalog() -> list[dict[str, Any]]:
-    return await sandbox_call("GET", "/railways/catalog")
+    return await railways.catalogue()
 
 
 @router.post("/railways/trains", status_code=201)
 async def create_railway_train(
     body: TrainCreateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    created = await sandbox_call(
-        "POST",
-        "/railways/trains",
-        json=body.model_dump(mode="json", exclude_none=True),
-    )
+    created = await railways.create_train(body.model_dump(mode="json", exclude_none=True))
     await append_audit(
         session,
         actor_type="officer",
@@ -270,7 +249,7 @@ async def update_railway_train(
     train_no: str, body: TrainUpdateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
     changes = body.model_dump(mode="json", exclude_none=True)
-    updated = await sandbox_call("PATCH", f"/railways/trains/{train_no}", json=changes)
+    updated = await railways.update_train(train_no, changes)
     await append_audit(
         session,
         actor_type="officer",
@@ -291,7 +270,7 @@ async def update_railway_train(
 async def retire_railway_train(
     train_no: str, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    retired = await sandbox_call("DELETE", f"/railways/trains/{train_no}")
+    retired = await railways.retire_train(train_no)
     await append_audit(
         session,
         actor_type="officer",
@@ -311,11 +290,7 @@ async def retire_railway_train(
 async def generate_railway_runs(
     body: RunGenerateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    result = await sandbox_call(
-        "POST",
-        "/railways/runs/generate",
-        json=body.model_dump(mode="json", exclude_none=True),
-    )
+    result = await railways.generate_runs(body.date_from, body.date_to, body.train_no)
     await append_audit(
         session,
         actor_type="officer",
@@ -337,7 +312,7 @@ async def update_railway_run(
     run_id: str, body: RunUpdateInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
     changes = body.model_dump(mode="json", exclude_none=True)
-    updated = await sandbox_call("PATCH", f"/railways/runs/{run_id}", json=changes)
+    updated = await railways.update_run(run_id, changes)
     await append_audit(
         session,
         actor_type="officer",
@@ -361,17 +336,7 @@ async def railway_bookings(
     channel: str | None = None,
     pnr: str | None = None,
 ) -> list[dict[str, Any]]:
-    params = {
-        key: value
-        for key, value in {
-            "train_no": train_no,
-            "status": status,
-            "channel": channel,
-            "pnr": pnr,
-        }.items()
-        if value
-    }
-    return await sandbox_call("GET", "/railways/bookings", params=params)
+    return await railways.bookings(train_no=train_no, status=status, channel=channel, pnr=pnr)
 
 
 @router.post("/railways/bookings", status_code=201)
@@ -379,11 +344,7 @@ async def create_counter_booking(
     body: CounterBookingInternalIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
     travellers = [f"{body.passenger_ref}-{idx + 1}" for idx in range(body.seats)]
-    created = await sandbox_call(
-        "POST",
-        "/railways/bookings",
-        json={"run_id": body.run_id, "travellers": travellers, "channel": "counter"},
-    )
+    created = await railways.book(body.run_id, travellers, "counter")
     await append_audit(
         session,
         actor_type="officer",
@@ -403,7 +364,7 @@ async def create_counter_booking(
 async def checkin_railway_booking(
     pnr: str, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    checked = await sandbox_call("POST", f"/railways/bookings/{pnr}/check-in")
+    checked = await railways.check_in(pnr)
     await append_audit(
         session,
         actor_type="officer",
@@ -420,7 +381,7 @@ async def checkin_railway_booking(
 async def cancel_railway_booking(
     pnr: str, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    result = await sandbox_call("DELETE", f"/railways/bookings/{pnr}")
+    result = await railways.cancel(pnr)
     mirrored = await AuditRepository(session).list_bookings_by_ref("railways", pnr)
     for row in mirrored:
         row.status = "cancelled"
@@ -451,7 +412,7 @@ async def wildlife_read(
         for key, value in {"block": block, "status": status, "date": date, "park": park}.items()
         if value
     }
-    return await sandbox_call("GET", f"/wildlife/{path}", params=params)
+    return await call("wildlife", "GET", f"/wildlife/{path}", params=params)
 
 
 class WildlifeWriteIn(BaseModel):
@@ -471,7 +432,7 @@ async def wildlife_write(
     if path.startswith("refunds/"):
         body["approved_by"] = actor.id
     method = "PATCH" if path.count("/") >= 1 else "POST"
-    result = await sandbox_call(method, f"/wildlife/{path}", json=body)
+    result = await call("wildlife", method, f"/wildlife/{path}", json=body)
     await append_audit(
         session,
         actor_type=actor.kind,

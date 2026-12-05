@@ -22,11 +22,13 @@ Both parts are still in development. See [docs/architecture-review.md](docs/arch
 | Hotel agent (demo) | 8100 | `cg_hotel` | Cinnamon Life partner agent |
 | CeylonGate web | 3000 | `apps/ceylongate` | React app for citizens, staff, admins, auditors, partner companies and consent approval |
 | Cinnamon web (demo) | 3001 | `apps/cinnamon-concierge` | Hotel guest concierge with a live protocol trace |
-| PostgreSQL 16, Redis 7 | 5432, 6379 | `docker-compose.yml` | One database, one schema per service (`gw`, `sbx`, `sov`, `portal`); Redis for rate limits, revocation cache and the event bus |
+| PostgreSQL 16, Redis 7 | 5432, 6379 | `docker-compose.yml` | One database, one schema per service (`gw`, `sbx`, `sov`, `portal`); Redis for rate limits, revocation flags for partner event streams, and the event bus |
 
 Identity is WSO2 Asgardeo (OAuth 2.1 with PKCE, token exchange for on-behalf-of, agent identities). AI runs on Google Gemini or Gemma through `google-genai` and Google ADK, or any OpenAI-compatible endpoint (vLLM).
 
 ## Quickstart
+
+The full guide, with demo accounts, Docker, Asgardeo and troubleshooting, is [docs/running.md](docs/running.md). To check every feature by hand, follow [docs/verification.md](docs/verification.md).
 
 Prerequisites: Python 3.12 with `uv`, Node 22 with `pnpm`, Docker.
 
@@ -45,21 +47,23 @@ make dev-sandboxes   make dev-gateway   make dev-sovereign   make dev-portal
 make dev-hotel-agent make dev-ceylongate make dev-cinnamon
 ```
 
-Or run everything in containers with `make up`, then `make health`. Compose runs each service's migrations as a one-off job before the service starts.
+Then `make health` should show every service ready. Or run everything in containers with `make up`; compose runs each service's migrations as a one-off job before the service starts.
 
 Services never create or change tables themselves: they refuse to start until the database is at the latest migration. After pulling changes that add a migration, run `make migrate`.
 
-`AUTH_PROVIDER=local` (the default) signs tokens locally so the demo runs without Asgardeo; the web apps then offer demo sign-in. Demo accounts are listed in `docs/demo-users.md` (kept out of git). Set `APP_ENV=production` in any real deployment: services then refuse to start with local auth or default secrets.
+`AUTH_PROVIDER=local` (the default) signs tokens locally so the demo runs without Asgardeo; the web apps then offer demo sign-in with the [demo accounts](docs/running.md#demo-accounts). Set `APP_ENV=production` in any real deployment: services then refuse to start with local auth or default secrets.
 
-AI features need `GOOGLE_API_KEY` (or a vLLM URL). Without a model, AI calls fail with `SERVICE_UNAVAILABLE`, the citizen assistant says it is unavailable, and the hotel agent falls back to a rules parser.
+AI features need `GOOGLE_API_KEY` (or a vLLM URL). Without a model, rule-decided work carries on: cases are decided without a brief, the Command Box is unavailable (officers use the dashboard buttons), the citizen assistant says it is unavailable, and the hotel agent falls back to a rules parser.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `make migrate` | Apply every service's database migrations |
+| `make seed` | Apply migrations, then reset every schema to the demo data |
+| `make health` | Readiness of every service (`/readyz`: database and Redis) |
 | `make test` | Full pytest suite. Runs every service in-process against the `ceylongate_test` database and Redis db 1 |
-| `make scenario` | 17-step end-to-end walkthrough over HTTP against running services |
+| `make scenario` | 17-step end-to-end walkthrough over HTTP against running services (local sign-in, fresh seed) |
 | `make lint` / `make format` | ruff, oxlint and prettier |
 | `make verify-audit` | Verify the audit hash chain |
 | `make tokens` | Print local dev tokens |
@@ -75,12 +79,14 @@ apps/<app>/src/            React + Vite apps: views (pages), components, lib (ap
 scripts/                   seed, scenario, token and audit utilities
 tests/                     pytest, grouped by service; tests/system.py wires all services in-process
 .github/workflows/          CI: lint, migration check and tests; lint and build for both web apps
-docs/                      architecture and review
+docs/                      architecture, review, run guide and manual verification guide
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, trust boundaries, data ownership and the main flows
 - [Architecture review](docs/architecture-review.md): current state, known gaps and recommended improvements
+- [Running CeylonGate](docs/running.md): set-up, demo accounts, Docker, Asgardeo and troubleshooting
+- [Verifying by hand](docs/verification.md): a step-by-step check of every feature, role by role
 - Service READMEs: [gateway](services/gateway/README.md), [sandboxes](services/sandboxes/README.md), [sovereign agent](services/sovereign_agent/README.md), [gov portal API](services/gov_portal_api/README.md), [hotel agent](services/hotel_agent/README.md)
 - [AGENT.md](AGENT.md): coding conventions for this repository

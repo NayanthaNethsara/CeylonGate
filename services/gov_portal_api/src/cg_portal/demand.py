@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_portal import clock
 from cg_portal.clients import gateway
 from cg_portal.models import PolicyValue, Suggestion
 
@@ -38,10 +39,6 @@ async def _ratio(session: AsyncSession) -> float:
     return float(row.value["v"]) if row else 0.3
 
 
-def _today() -> date:
-    return date.today()
-
-
 async def _explain(evidence: dict[str, object]) -> str:
     """The AI explanation for the supervisor, or "" when the model is unavailable."""
     explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
@@ -67,7 +64,7 @@ async def fill_missing_explanations(session: AsyncSession) -> list[str]:
 async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
     """Suggest a carriage for each busy run. The load figures decide; the model only explains,
     so a suggestion is made without an explanation when the model is down."""
-    start = today or _today()
+    start = today or clock.today()
     await fill_missing_explanations(session)
     if await spare_carriages(session) == 0:
         return []

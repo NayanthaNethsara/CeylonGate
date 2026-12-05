@@ -5,10 +5,10 @@ from cg_common.quota import Allocation, citizen_quota, split_added_capacity
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_sandboxes import common
 from cg_sandboxes.common import (
     departure_at,
     ensure_capacity,
-    now_colombo,
     quota_policy,
     reference,
 )
@@ -50,7 +50,7 @@ def _fare_for(train: Train, travel_class: str) -> int:
 def _run_out(run: Run, train: Train, release_hours: int, fare_ratio: float = 1.0) -> RunOut:
     departure = departure_at(run.date, train.depart_time)
     allocation = _allocation(run)
-    now = now_colombo()
+    now = common.now_colombo()
     booked = run.booked_partner + run.booked_citizen
     bookable = run.status != "cancelled"
     base_fare = _fare_for(train, run.travel_class)
@@ -173,7 +173,7 @@ async def get_train_detail(session: AsyncSession, train_no: str) -> TrainDetailO
     train = await session.get(Train, train_no)
     if train is None:
         raise CGError("NOT_FOUND", f"Train {train_no} not found")
-    start = now_colombo().date()
+    start = common.now_colombo().date()
     end = start + timedelta(days=6)
     runs = await search_runs(session, train_no=train_no, date_from=start, date_to=end)
     return TrainDetailOut(train=_train_catalog_out(train), upcoming_runs=runs)
@@ -208,7 +208,7 @@ async def create_train(session: AsyncSession, body: TrainCreateIn) -> TrainCatal
     )
     session.add(train)
     ratio = (await quota_policy(session)).railways_ratio
-    start = now_colombo().date()
+    start = common.now_colombo().date()
     await _create_missing_runs(session, train, start, start + timedelta(days=SEED_DAYS - 1), ratio)
     await session.commit()
     return _train_catalog_out(train)
@@ -238,7 +238,7 @@ async def retire_train(session: AsyncSession, train_no: str) -> TrainCatalogOut:
     train = await session.get(Train, train_no)
     if train is None:
         raise CGError("NOT_FOUND", f"Train {train_no} not found")
-    today = now_colombo().date()
+    today = common.now_colombo().date()
     run_ids = select(Run.run_id).where(Run.train_no == train_no, Run.date >= today)
     booked_count = await session.scalar(
         select(RailBooking.pnr)
@@ -438,7 +438,7 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
     departure = departure_at(run.date, train.depart_time)
     release_hours = (await quota_policy(session)).release_hours
     allocation = _allocation(run)
-    now = now_colombo()
+    now = common.now_colombo()
     if seats > allocation.available_for(allocation_channel, departure, now, release_hours):
         if allocation_channel == "partner" and seats <= allocation.total_available:
             raise CGError(
@@ -641,7 +641,7 @@ async def cancel_booking(session: AsyncSession, pnr: str) -> BookingOut:
 async def operations_summary(
     session: AsyncSession, today: date | None = None
 ) -> OperationsSummaryOut:
-    target_day = today or now_colombo().date()
+    target_day = today or common.now_colombo().date()
     trains = list(await session.scalars(select(Train)))
     today_runs = list(await session.scalars(select(Run).where(Run.date == target_day)))
     bookings = list(await session.scalars(select(RailBooking)))

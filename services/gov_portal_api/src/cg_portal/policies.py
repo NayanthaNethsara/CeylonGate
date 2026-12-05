@@ -5,6 +5,7 @@ from cg_common.events import publish_event
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_portal import clock
 from cg_portal.catalogue import POLICIES
 from cg_portal.clients import gateway, sovereign
 from cg_portal.models import PolicyChange, PolicyValue
@@ -49,12 +50,8 @@ async def push_values(session: AsyncSession) -> None:
         await call("PUT", path, json=snapshot)
 
 
-def _today() -> date:
-    return date.today()
-
-
 async def apply_due_changes(session: AsyncSession, today: date | None = None) -> list[str]:
-    day = today or _today()
+    day = today or clock.today()
     due = list(
         await session.scalars(
             select(PolicyChange).where(

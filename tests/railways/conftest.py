@@ -20,14 +20,10 @@ async def railways_client(monkeypatch) -> AsyncIterator[AsyncClient]:
     from cg_sandboxes.db import get_database
     from cg_sandboxes.main import app
     from cg_sandboxes.models import SCHEMA, Base
-    from cg_sandboxes.routers import admin as sandbox_admin
-    from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed
-    from cg_sandboxes.services import railways as sandbox_railways
 
     fixed_now = datetime.combine(TODAY, time(9, 0), tzinfo=sandbox_common.COLOMBO)
-    for mod in (sandbox_common, sandbox_railways, sandbox_admin, sandbox_wildlife):
-        monkeypatch.setattr(mod, "now_colombo", lambda: fixed_now)
+    monkeypatch.setattr(sandbox_common, "now_colombo", lambda: fixed_now)
 
     get_database.cache_clear()
     database = get_database()

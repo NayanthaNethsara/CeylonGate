@@ -2,7 +2,6 @@ from datetime import date
 
 from fastapi import APIRouter
 
-from cg_sandboxes.common import now_colombo
 from cg_sandboxes.db import Session
 from cg_sandboxes.schemas.wildlife import (
     AffectedPermits,
@@ -44,17 +43,17 @@ router = APIRouter(prefix="/wildlife", tags=["wildlife"])
 
 @router.get("/parks", response_model=list[ParkOut])
 async def list_parks(session: Session) -> list[ParkOut]:
-    return await list_parks_summary(session, now_fn=now_colombo)
+    return await list_parks_summary(session)
 
 
 @router.get("/parks/{park}/status", response_model=list[BlockOut])
 async def park_status(park: str, session: Session, date: date | None = None) -> list[BlockOut]:
-    return await get_park_status(session, park, date, now_fn=now_colombo)
+    return await get_park_status(session, park, date)
 
 
 @router.post("/blocks/{block_id}/status", response_model=BlockOut)
 async def set_block_status(block_id: str, body: BlockStatusIn, session: Session) -> BlockOut:
-    return await update_block_status(session, block_id, body, now_fn=now_colombo)
+    return await update_block_status(session, block_id, body)
 
 
 @router.get("/slots", response_model=list[SlotOut])

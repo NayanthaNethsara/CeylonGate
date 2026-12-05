@@ -1,16 +1,15 @@
-from collections.abc import Callable
-from datetime import date, datetime, time
+from datetime import date, time
 from typing import Literal
 
 from cg_common.errors import CGError
 from cg_common.quota import Allocation
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_sandboxes import common
 from cg_sandboxes.common import (
     available,
     departure_at,
     ensure_capacity,
-    now_colombo,
     quota_policy,
     reference,
 )
@@ -137,10 +136,10 @@ async def _release_permit(session: AsyncSession, permit_no: str, status: str) ->
 
 
 async def list_parks_summary(
-    session: AsyncSession, *, now_fn: Callable[[], datetime] = now_colombo
+    session: AsyncSession,
 ) -> list[ParkOut]:
     repo = WildlifeRepository(session)
-    day = now_fn().date()
+    day = common.now_colombo().date()
     parks = await repo.list_parks()
     blocks = await repo.list_blocks()
     out: list[ParkOut] = []
@@ -167,10 +166,8 @@ async def get_park_status(
     session: AsyncSession,
     park: str,
     day: date | None = None,
-    *,
-    now_fn: Callable[[], datetime] = now_colombo,
 ) -> list[BlockOut]:
-    target_day = day or now_fn().date()
+    target_day = day or common.now_colombo().date()
     blocks = await WildlifeRepository(session).list_blocks(park_id=park)
     return [_block_out(block, target_day) for block in blocks]
 
@@ -179,12 +176,10 @@ async def update_block_status(
     session: AsyncSession,
     block_id: str,
     body: BlockStatusIn,
-    *,
-    now_fn: Callable[[], datetime] = now_colombo,
 ) -> BlockOut:
     repo = WildlifeRepository(session)
     block = await repo.get_block(block_id)
-    now = now_fn()
+    now = common.now_colombo()
     block.status = body.status
     block.closed_from = body.closed_from if body.status == "closed" else None
     block.closed_to = body.closed_to if body.status == "closed" else None

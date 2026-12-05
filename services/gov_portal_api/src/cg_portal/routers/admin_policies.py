@@ -7,7 +7,7 @@ from cg_common.ids import new_id
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from cg_portal import policies as policy_store
+from cg_portal import clock
 from cg_portal.access import CurrentStaff, Grant, requires
 from cg_portal.catalogue import ETA_RULES, POLICIES
 from cg_portal.clients import audit, gateway
@@ -119,7 +119,7 @@ async def propose(body: ProposeIn, grant: Propose, session: Session) -> ChangeOu
         raise CGError("VALIDATION_ERROR", "Unknown policy")
     if grant.scope_rule != "all" and policy.department != grant.staff.department_id:
         raise CGError("FORBIDDEN", "You can only propose changes for your own department")
-    if body.effective_from < policy_store._today():
+    if body.effective_from < clock.today():
         raise CGError("VALIDATION_ERROR", "The effective date cannot be in the past")
     repo = PolicyRepository(session)
     value = await repo.get_value(body.key)

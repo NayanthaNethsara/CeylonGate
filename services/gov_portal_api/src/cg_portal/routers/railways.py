@@ -6,16 +6,13 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from cg_portal import clock
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.demand import CARRIAGE_SEATS, HORIZON_DAYS
 
 router = APIRouter(prefix="/railways", tags=["railways"])
 Railways = Annotated[Grant, Depends(requires("approve_capacity"))]
-
-
-def _today() -> date:
-    return date.today()
 
 
 class TrainScheduleOut(BaseModel):
@@ -115,7 +112,7 @@ async def summary(_grant: Railways) -> dict[str, Any]:
 
 @router.get("/trains", response_model=list[TrainScheduleOut])
 async def list_trains(_grant: Railways) -> list[TrainScheduleOut]:
-    start = _today()
+    start = clock.today()
     end = start + timedelta(days=HORIZON_DAYS - 1)
     catalog = await gateway("GET", "/internal/railways/trains")
     runs = await gateway(

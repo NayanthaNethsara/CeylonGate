@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from cg_common.errors import CGError
@@ -6,6 +6,7 @@ from cg_common.events import publish_event
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from cg_portal import clock
 from cg_portal.access import CurrentStaff, officer
 from cg_portal.catalogue import PARK_OFFICES
 from cg_portal.clients import audit, gateway, sovereign
@@ -198,7 +199,7 @@ async def summary(staff: CurrentStaff, session: Session) -> Summary:
     tasks = await tasks_for(session, staff)
     stats = await sovereign("GET", "/internal/stats")
     bookings = await gateway("GET", "/internal/bookings", params={"limit": 200})
-    today = date.today().isoformat()
+    today = clock.today().isoformat()
     service = {"warden": "wildlife", "railways_supervisor": "railways"}.get(staff.role)
     bookings_today = sum(
         1

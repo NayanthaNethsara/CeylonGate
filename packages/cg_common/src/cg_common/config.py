@@ -9,6 +9,7 @@ ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN", "PARTNER"]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    app_env: Literal["development", "production"] = "development"
     database_url: str = "postgresql+asyncpg://ceylongate:ceylongate_dev@localhost:5432/ceylongate"
     cache_url: str = "redis://localhost:6379/0"
 
@@ -85,6 +86,20 @@ class Settings(BaseSettings):
         if self.wso2_issuer:
             return self.wso2_issuer
         return f"{self.wso2_base_url.rstrip('/')}/oauth2/token" if self.wso2_base_url else ""
+
+    def production_problems(self) -> list[str]:
+        problems = []
+        if self.auth_provider != "wso2":
+            problems.append("AUTH_PROVIDER must be wso2")
+        for name in ("internal_service_token", "pii_hash_key"):
+            value = getattr(self, name)
+            if value == type(self).model_fields[name].default or value.startswith("change-me"):
+                problems.append(f"{name.upper()} must be set to a secret value")
+        if not self.gov_signing_key:
+            problems.append("GOV_SIGNING_KEY must be set")
+        if not self.staff_mfa_required:
+            problems.append("STAFF_MFA_REQUIRED must be true")
+        return problems
 
     def model_provider(self, role: ModelRole) -> str:
         if role == "PARTNER":

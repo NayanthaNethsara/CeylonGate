@@ -16,6 +16,18 @@ class WebhookRepository:
     async def get_delivery(self, delivery_id: str) -> WebhookDelivery | None:
         return await self.session.get(WebhookDelivery, delivery_id)
 
+    async def list_partner_deliveries(
+        self, partner_id: str, limit: int = 20
+    ) -> list[WebhookDelivery]:
+        return list(
+            await self.session.scalars(
+                select(WebhookDelivery)
+                .where(WebhookDelivery.partner_id == partner_id)
+                .order_by(WebhookDelivery.delivered_at.desc())
+                .limit(limit)
+            )
+        )
+
     async def list_retrying_deliveries(self, limit: int = 100) -> list[WebhookDelivery]:
         return list(
             await self.session.scalars(

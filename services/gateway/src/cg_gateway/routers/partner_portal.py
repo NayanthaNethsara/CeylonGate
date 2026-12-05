@@ -9,23 +9,12 @@ from cg_common.ids import new_id
 from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.crypto import new_secret, secret_hash
 from cg_gateway.db import Session
-from cg_gateway.models import (
-    A2ARoute,
-    AuditEntry,
-    Booking,
-    MeterEvent,
-    Partner,
-    PartnerApplication,
-    PartnerCredential,
-    PartnerUser,
-    ServiceEntry,
-    WebhookDelivery,
-)
+from cg_gateway.models import Partner, PartnerApplication, PartnerCredential, PartnerUser
+from cg_gateway.repositories import PartnerRepository, WebhookRepository
 from cg_gateway.services.webhooks import deliver_signed, retry_delivery
 
 router = APIRouter(tags=["partners"])
@@ -49,9 +38,10 @@ class ApplicationOut(BaseModel):
 
 @router.post("/partners/applications", response_model=ApplicationOut, status_code=201)
 async def apply(body: ApplicationIn, session: Session) -> ApplicationOut:
+    repo = PartnerRepository(session)
     application = PartnerApplication(id=new_id("app"), **body.model_dump())
-    session.add(application)
-    await session.commit()
+    repo.add_application(application)
+    await repo.commit()
     await publish_event("partner.applied", {"application_id": application.id})
     return ApplicationOut(id=application.id, status=application.status)
 
@@ -62,10 +52,11 @@ async def _portal_user(session: Session, principal: Any) -> tuple[PartnerUser, P
     principal.require_app(get_settings().wso2_ceylongate_client_id)
     if not principal.email or not principal.email_verified:
         raise CGError("FORBIDDEN", "Sign in with your verified partner portal account")
-    user = await session.scalar(select(PartnerUser).where(PartnerUser.email == principal.email))
+    repo = PartnerRepository(session)
+    user = await repo.get_user_by_email(principal.email)
     if user is None:
         raise CGError("FORBIDDEN", "This account is not a partner portal user")
-    partner = await session.get(Partner, user.partner_id)
+    partner = await repo.get_partner(user.partner_id)
     assert partner is not None
     return user, partner
 
@@ -108,34 +99,12 @@ class Usage(BaseModel):
 async def usage(principal: CurrentPrincipal, session: Session) -> Usage:
     _, partner = await _portal_user(session, principal)
     since = _month_start()
-    bookings = await session.scalar(
-        select(func.count())
-        .select_from(Booking)
-        .where(Booking.partner_id == partner.id, Booking.created_at >= since)
-    )
-    completed = await session.scalar(
-        select(func.count())
-        .select_from(A2ARoute)
-        .where(A2ARoute.partner_id == partner.id, A2ARoute.status.in_(["completed", "rejected"]))
-    )
-    open_tasks = await session.scalar(
-        select(func.count())
-        .select_from(A2ARoute)
-        .where(
-            A2ARoute.partner_id == partner.id,
-            A2ARoute.status.not_in(["completed", "rejected"]),
-        )
-    )
-    fees = await session.scalar(
-        select(func.coalesce(func.sum(MeterEvent.fee_lkr), 0)).where(
-            MeterEvent.partner_id == partner.id, MeterEvent.created_at >= since
-        )
-    )
+    repo = PartnerRepository(session)
     return Usage(
-        bookings=bookings or 0,
-        tasks_completed=completed or 0,
-        tasks_open=open_tasks or 0,
-        fees_lkr=fees or 0,
+        bookings=await repo.count_bookings_since(partner.id, since),
+        tasks_completed=await repo.count_completed_routes(partner.id),
+        tasks_open=await repo.count_open_routes(partner.id),
+        fees_lkr=await repo.sum_fees_since(partner.id, since),
     )
 
 
@@ -150,19 +119,10 @@ class BillingLine(BaseModel):
 async def billing(principal: CurrentPrincipal, session: Session) -> list[BillingLine]:
     user, partner = await _portal_user(session, principal)
     _require_role(user, BILLING_VIEWERS, "see billing")
-    rows = await session.execute(
-        select(
-            MeterEvent.action,
-            func.count(),
-            func.max(MeterEvent.fee_lkr),
-            func.sum(MeterEvent.fee_lkr),
-        )
-        .where(MeterEvent.partner_id == partner.id, MeterEvent.created_at >= _month_start())
-        .group_by(MeterEvent.action)
-    )
+    rows = await PartnerRepository(session).list_billing_summary(partner.id, _month_start())
     return [
-        BillingLine(action=action, count=count, unit_fee_lkr=unit or 0, total_lkr=total or 0)
-        for action, count, unit, total in rows.all()
+        BillingLine(action=action, count=count, unit_fee_lkr=unit, total_lkr=total)
+        for action, count, unit, total in rows
     ]
 
 
@@ -178,11 +138,7 @@ class TaskOut(BaseModel):
 @router.get("/partner/tasks", response_model=list[TaskOut])
 async def tasks(principal: CurrentPrincipal, session: Session) -> list[TaskOut]:
     _, partner = await _portal_user(session, principal)
-    rows = await session.scalars(
-        select(A2ARoute)
-        .where(A2ARoute.partner_id == partner.id)
-        .order_by(A2ARoute.created_at.desc())
-    )
+    rows = await PartnerRepository(session).list_routes(partner.id)
     return [TaskOut.model_validate(row, from_attributes=True) for row in rows]
 
 
@@ -198,7 +154,7 @@ class ServiceOut(BaseModel):
 @router.get("/partner/services", response_model=list[ServiceOut])
 async def services(principal: CurrentPrincipal, session: Session) -> list[ServiceOut]:
     _, partner = await _portal_user(session, principal)
-    rows = await session.scalars(select(ServiceEntry))
+    rows = await PartnerRepository(session).list_services()
     return [
         ServiceOut.model_validate(row, from_attributes=True)
         for row in rows
@@ -249,11 +205,7 @@ def _require_key_manager(user: PartnerUser, *, allow_wso2: bool = False) -> None
 @router.get("/partner/credentials", response_model=list[CredentialOut])
 async def list_credentials(principal: CurrentPrincipal, session: Session) -> list[CredentialOut]:
     _, partner = await _portal_user(session, principal)
-    rows = await session.scalars(
-        select(PartnerCredential)
-        .where(PartnerCredential.partner_id == partner.id)
-        .order_by(PartnerCredential.created_at)
-    )
+    rows = await PartnerRepository(session).list_credentials(partner.id)
     return [CredentialOut.model_validate(row, from_attributes=True) for row in rows]
 
 
@@ -294,8 +246,9 @@ async def create_credential(
         expires_at=datetime.now(UTC) + timedelta(days=body.expires_in_days),
         created_by=user.id,
     )
-    session.add(key)
-    await session.commit()
+    repo = PartnerRepository(session)
+    repo.add_credential(key)
+    await repo.commit()
     await _audit_key(session, user, "credential.created", key)
     await publish_event(
         "credential.created", {"partner_id": partner.id, "client_id": key.client_id}
@@ -306,7 +259,7 @@ async def create_credential(
 
 
 async def _own_key(session: Session, partner: Partner, key_id: str) -> PartnerCredential:
-    key = await session.get(PartnerCredential, key_id)
+    key = await PartnerRepository(session).get_credential(key_id)
     if key is None or key.partner_id != partner.id:
         raise CGError("NOT_FOUND", "Agent key not found")
     return key
@@ -325,7 +278,7 @@ async def rotate_credential(
     key.previous_secret_hash = key.secret_hash
     key.previous_valid_until = datetime.now(UTC) + timedelta(hours=24)
     key.secret_hash = secret_hash(secret)
-    await session.commit()
+    await PartnerRepository(session).commit()
     await _audit_key(session, user, "credential.rotated", key)
     return CredentialSecret(
         credential=CredentialOut.model_validate(key, from_attributes=True), client_secret=secret
@@ -340,7 +293,7 @@ async def revoke_credential(
     _require_key_manager(user, allow_wso2=True)
     key = await _own_key(session, partner, key_id)
     key.revoked_at = datetime.now(UTC)
-    await session.commit()
+    await PartnerRepository(session).commit()
     await _audit_key(session, user, "credential.revoked", key)
     await publish_event(
         "credential.revoked", {"partner_id": partner.id, "client_id": key.client_id}
@@ -393,7 +346,7 @@ async def update_webhook(
         )
     partner.webhook_url = body.webhook_url
     partner.webhook_events = body.events
-    await session.commit()
+    await PartnerRepository(session).commit()
     return _webhook_out(partner)
 
 
@@ -423,7 +376,7 @@ async def retry_webhook_delivery(
 ) -> DeliveryOut:
     user, partner = await _portal_user(session, principal)
     _require_role(user, KEY_MANAGERS, "retry webhook deliveries")
-    delivery = await session.get(WebhookDelivery, delivery_id)
+    delivery = await WebhookRepository(session).get_delivery(delivery_id)
     if delivery is None or delivery.partner_id != partner.id:
         raise CGError("NOT_FOUND", "Webhook delivery not found")
     updated = await retry_delivery(session, delivery, partner)
@@ -434,12 +387,7 @@ async def retry_webhook_delivery(
 async def deliveries(principal: CurrentPrincipal, session: Session) -> list[DeliveryOut]:
     user, partner = await _portal_user(session, principal)
     _require_role(user, KEY_MANAGERS, "see webhook deliveries")
-    rows = await session.scalars(
-        select(WebhookDelivery)
-        .where(WebhookDelivery.partner_id == partner.id)
-        .order_by(WebhookDelivery.delivered_at.desc())
-        .limit(20)
-    )
+    rows = await WebhookRepository(session).list_partner_deliveries(partner.id)
     return [DeliveryOut.model_validate(row, from_attributes=True) for row in rows]
 
 
@@ -452,13 +400,7 @@ class ActivityOut(BaseModel):
 @router.get("/partner/activity", response_model=list[ActivityOut])
 async def activity(principal: CurrentPrincipal, session: Session) -> list[ActivityOut]:
     _, partner = await _portal_user(session, principal)
-    user_ids = list(
-        await session.scalars(select(PartnerUser.id).where(PartnerUser.partner_id == partner.id))
-    )
-    rows = await session.scalars(
-        select(AuditEntry)
-        .where(AuditEntry.actor_id.in_(user_ids), AuditEntry.action.like("credential.%"))
-        .order_by(AuditEntry.seq.desc())
-        .limit(20)
-    )
+    repo = PartnerRepository(session)
+    user_ids = await repo.list_user_ids(partner.id)
+    rows = await repo.list_credential_activity(user_ids)
     return [ActivityOut(ts=row.ts, action=row.action, resource=row.resource) for row in rows]

@@ -233,9 +233,9 @@ export const useLoad = (trainNo = "1005", travelClass = "second") =>
     `/supervisor/load?${new URLSearchParams({ train_no: trainNo, travel_class: travelClass }).toString()}`,
   );
 export const useRailwaysSummary = () =>
-  useApi<RailwaysSummary>(["railways-summary"], "/supervisor/summary");
+  useApi<RailwaysSummary>(["railways-summary"], "/railways/summary");
 export const useSupervisorTrains = () =>
-  useApi<SupervisorTrain[]>(["supervisor-trains"], "/supervisor/trains");
+  useApi<SupervisorTrain[]>(["supervisor-trains"], "/railways/trains");
 export function useSupervisorBookings(filters: { trainNo: string; status: string; pnr: string }) {
   const params = new URLSearchParams();
   if (filters.trainNo && filters.trainNo !== "all") params.set("train_no", filters.trainNo);
@@ -244,7 +244,7 @@ export function useSupervisorBookings(filters: { trainNo: string; status: string
   const qs = params.toString();
   return useApi<RailBookingRow[]>(
     ["supervisor-bookings", filters.trainNo, filters.status, filters.pnr.trim()],
-    qs ? `/supervisor/bookings?${qs}` : "/supervisor/bookings",
+    qs ? `/railways/bookings?${qs}` : "/railways/bookings",
   );
 }
 export const useDecideSuggestion = () =>
@@ -256,22 +256,22 @@ export const useScan = () =>
   useAction<void, string[]>(() => ({ path: "/supervisor/scan" }), ["suggestions", "tasks"]);
 export const useCreateTrain = () =>
   useAction<TrainCreateIn, SupervisorTrain>(
-    (body) => ({ path: "/supervisor/trains", body }),
+    (body) => ({ path: "/railways/trains", body }),
     ["supervisor-trains", "load", "train-status", "railways-summary"],
   );
 export const useUpdateTrain = () =>
   useAction<{ trainNo: string } & TrainUpdateIn>(
-    ({ trainNo, ...body }) => ({ path: `/supervisor/trains/${trainNo}`, body, method: "PATCH" }),
+    ({ trainNo, ...body }) => ({ path: `/railways/trains/${trainNo}`, body, method: "PATCH" }),
     ["supervisor-trains", "load", "train-status", "railways-summary"],
   );
 export const useRetireTrain = () =>
   useAction<{ trainNo: string }>(
-    ({ trainNo }) => ({ path: `/supervisor/trains/${trainNo}`, method: "DELETE" }),
+    ({ trainNo }) => ({ path: `/railways/trains/${trainNo}`, method: "DELETE" }),
     ["supervisor-trains", "load", "train-status", "railways-summary"],
   );
 export const useGenerateRuns = () =>
   useAction<{ train_no?: string; date_from: string; date_to: string }, { created: number }>(
-    (body) => ({ path: "/supervisor/runs/generate", body }),
+    (body) => ({ path: "/railways/runs/generate", body }),
     ["load", "supervisor-trains", "railways-summary"],
   );
 export const useSetTrainStatus = () =>
@@ -283,12 +283,12 @@ export const useSetTrainStatus = () =>
     delay_minutes?: number;
     reason?: string;
   }>(
-    ({ trainNo, ...body }) => ({ path: `/supervisor/trains/${trainNo}/status`, body }),
+    ({ trainNo, ...body }) => ({ path: `/railways/trains/${trainNo}/status`, body }),
     ["supervisor-trains", "load", "train-status", "railways-summary", "tasks", "summary"],
   );
 export const useAddCarriage = () =>
   useAction<{ runId: string; seats?: number }>(
-    ({ runId, seats = 60 }) => ({ path: `/supervisor/runs/${runId}/carriages`, body: { seats } }),
+    ({ runId, seats = 60 }) => ({ path: `/railways/runs/${runId}/carriages`, body: { seats } }),
     ["load", "suggestions", "tasks", "summary"],
   );
 export const useCreateCounterBooking = () =>
@@ -296,17 +296,17 @@ export const useCreateCounterBooking = () =>
     { run_id: string; seats: number; passenger_ref?: string },
     { pnr: string; coach: string; seat_numbers: string[]; fare_lkr: number }
   >(
-    (body) => ({ path: "/supervisor/bookings", body }),
+    (body) => ({ path: "/railways/bookings", body }),
     ["supervisor-bookings", "load", "railways-summary", "summary"],
   );
 export const useCheckinRailBooking = () =>
   useAction<{ pnr: string }>(
-    ({ pnr }) => ({ path: `/supervisor/bookings/${pnr}/check-in` }),
+    ({ pnr }) => ({ path: `/railways/bookings/${pnr}/check-in` }),
     ["supervisor-bookings", "railways-summary"],
   );
 export const useCancelRailBooking = () =>
   useAction<{ pnr: string }>(
-    ({ pnr }) => ({ path: `/supervisor/bookings/${pnr}/cancel` }),
+    ({ pnr }) => ({ path: `/railways/bookings/${pnr}/cancel` }),
     ["supervisor-bookings", "load", "railways-summary", "summary"],
   );
 

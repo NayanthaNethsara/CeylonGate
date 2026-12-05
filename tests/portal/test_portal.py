@@ -370,11 +370,11 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
     supervisor = await gateway.staff(SUPERVISOR)
     warden = await gateway.staff(WARDEN)
 
-    assert (await gateway.portal.get("/supervisor/trains", headers=warden)).status_code == 403
-    assert (await gateway.portal.get("/supervisor/bookings", headers=warden)).status_code == 403
+    assert (await gateway.portal.get("/railways/trains", headers=warden)).status_code == 403
+    assert (await gateway.portal.get("/railways/bookings", headers=warden)).status_code == 403
 
     created = await gateway.portal.post(
-        "/supervisor/trains",
+        "/railways/trains",
         headers=supervisor,
         json={
             "train_no": "1099",
@@ -388,11 +388,11 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
     )
     assert created.status_code == 201 and created.json()["train_no"] == "1099"
 
-    fleet = (await gateway.portal.get("/supervisor/trains", headers=supervisor)).json()
+    fleet = (await gateway.portal.get("/railways/trains", headers=supervisor)).json()
     assert any(item["train_no"] == "1099" and item["name"] == "Kandy Flyer" for item in fleet)
 
     updated = await gateway.portal.patch(
-        "/supervisor/trains/1099",
+        "/railways/trains/1099",
         headers=supervisor,
         json={"name": "Kandy Express", "depart_time": "09:30"},
     )
@@ -408,14 +408,14 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
     before_capacity = load["points"][0]["capacity"]
 
     added = await gateway.portal.post(
-        f"/supervisor/runs/{first_run_id}/carriages", headers=supervisor, json={"seats": 60}
+        f"/railways/runs/{first_run_id}/carriages", headers=supervisor, json={"seats": 60}
     )
     assert added.status_code == 200
     assert added.json()["capacity"] == before_capacity + 60
 
     first_run_date = load["points"][0]["date"]
     await gateway.portal.post(
-        "/supervisor/trains/1099/status",
+        "/railways/trains/1099/status",
         headers=supervisor,
         json={
             "status": "cancelled",
@@ -424,10 +424,10 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
             "reason": "Inspection",
         },
     )
-    fleet_after = (await gateway.portal.get("/supervisor/trains", headers=supervisor)).json()
+    fleet_after = (await gateway.portal.get("/railways/trains", headers=supervisor)).json()
     assert next(item for item in fleet_after if item["train_no"] == "1099")["status"] == "cancelled"
     await gateway.portal.post(
-        "/supervisor/trains/1099/status",
+        "/railways/trains/1099/status",
         headers=supervisor,
         json={"status": "running", "date_from": first_run_date, "date_to": first_run_date},
     )
@@ -441,18 +441,18 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
         )
     ).json()
     bookings = (
-        await gateway.portal.get(f"/supervisor/bookings?pnr={booked['pnr']}", headers=supervisor)
+        await gateway.portal.get(f"/railways/bookings?pnr={booked['pnr']}", headers=supervisor)
     ).json()
     assert len(bookings) == 1
     assert bookings[0]["pnr"] == booked["pnr"] and bookings[0]["status"] == "booked"
     assert "traveller_ids" not in bookings[0]
 
     cancelled = await gateway.portal.post(
-        f"/supervisor/bookings/{booked['pnr']}/cancel", headers=supervisor
+        f"/railways/bookings/{booked['pnr']}/cancel", headers=supervisor
     )
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
     after_cancel = (
-        await gateway.portal.get(f"/supervisor/bookings?pnr={booked['pnr']}", headers=supervisor)
+        await gateway.portal.get(f"/railways/bookings?pnr={booked['pnr']}", headers=supervisor)
     ).json()
     assert after_cancel[0]["status"] == "cancelled"
 
@@ -461,7 +461,7 @@ async def test_railways_counter_checkin_summary_and_ai_command_box(gateway: Gate
     supervisor = await gateway.staff(SUPERVISOR)
 
     counter = await gateway.portal.post(
-        "/supervisor/bookings",
+        "/railways/bookings",
         headers=supervisor,
         json={"run_id": RUN, "seats": 2, "passenger_ref": "KANDY-DESK"},
     )
@@ -469,7 +469,7 @@ async def test_railways_counter_checkin_summary_and_ai_command_box(gateway: Gate
     pnr = counter.json()["pnr"]
     assert counter.json()["fare_lkr"] == 3000
 
-    checked = await gateway.portal.post(f"/supervisor/bookings/{pnr}/check-in", headers=supervisor)
+    checked = await gateway.portal.post(f"/railways/bookings/{pnr}/check-in", headers=supervisor)
     assert checked.status_code == 200 and checked.json()["status"] == "checked_in"
 
     delay_draft = (
@@ -499,11 +499,11 @@ async def test_railways_counter_checkin_summary_and_ai_command_box(gateway: Gate
         f"/command-box/{fare_draft['id']}/confirm", headers=supervisor, json={}
     )
 
-    fleet = (await gateway.portal.get("/supervisor/trains", headers=supervisor)).json()
+    fleet = (await gateway.portal.get("/railways/trains", headers=supervisor)).json()
     assert next(t for t in fleet if t["train_no"] == "1005")["fares_lkr"]["first"] == 3500
     assert next(t for t in fleet if t["train_no"] == "1015")["status"] == "delayed"
 
-    summary = (await gateway.portal.get("/supervisor/summary", headers=supervisor)).json()
+    summary = (await gateway.portal.get("/railways/summary", headers=supervisor)).json()
     assert summary["bookings_checked_in"] >= 1 and summary["fare_revenue_lkr"] >= 3000
 
 

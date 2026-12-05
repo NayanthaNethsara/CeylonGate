@@ -103,6 +103,10 @@ async def test_eta_round_trip_with_partner_answer_and_officer(gateway: Gateway) 
     assert all(item["status"] == "approved" for item in outcome["travellers"])
     claims = verify_claims(outcome["travellers"][2]["outcome_jws"])
     assert claims["eta_no"].startswith("ETA-")
+    audit = (await gateway.internal("GET", "/internal/audit?limit=50")).json()
+    issued = [entry for entry in audit if entry["action"] == "immigration.eta.issued"]
+    assert {entry["resource"] for entry in issued} >= {claims["eta_no"]}
+    assert all(entry["actor_id"] == "sovereign-agent" for entry in issued)
 
     fees = (await gateway.internal("GET", "/internal/metrics")).json()
     assert fees["revenue_by_service"]["immigration"] == 50

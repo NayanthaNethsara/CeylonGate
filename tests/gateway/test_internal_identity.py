@@ -14,6 +14,7 @@ from cg_common.internal import (
     verify_actor,
 )
 from cryptography.hazmat.primitives.asymmetric import ec
+from httpx import ASGITransport, AsyncClient
 
 from tests.system import (
     GATEWAY_HEADERS,
@@ -87,15 +88,26 @@ async def test_gateway_refuses_services_that_may_not_call_a_route(gateway: Gatew
     assert portal_on_sovereign_route.status_code == 403
 
 
-async def test_sovereign_and_sandboxes_refuse_the_wrong_caller(gateway: Gateway) -> None:
+async def test_sovereign_and_ministries_refuse_the_wrong_caller(gateway: Gateway) -> None:
     gateway_on_portal_route = await gateway.sovereign.get(
         "/internal/cases", headers=GATEWAY_HEADERS
     )
     portal_on_a2a = await gateway.sovereign.post(
         "/a2a", headers=PORTAL_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "GetTask"}
     )
+    from cg_sandboxes.main import app as sandboxes
+
+    async with AsyncClient(transport=ASGITransport(app=sandboxes), base_url="http://sbx") as sbx:
+        sovereign_on_ministry = await sbx.get(
+            "/immigration/travellers/P1234567", headers=SOVEREIGN_HEADERS
+        )
+    portal_on_case_route = await gateway.client.post(
+        "/internal/immigration/etas", headers=PORTAL_HEADERS, json={}
+    )
     assert gateway_on_portal_route.status_code == 403
     assert portal_on_a2a.status_code == 401
+    assert sovereign_on_ministry.status_code == 403
+    assert portal_on_case_route.status_code == 403
 
 
 async def test_officer_routes_need_a_signed_officer(gateway: Gateway) -> None:

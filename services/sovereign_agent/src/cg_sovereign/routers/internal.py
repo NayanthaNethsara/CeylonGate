@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from cg_sovereign.a2a_app import task_store
 from cg_sovereign.a2a_bridge import sync_task
 from cg_sovereign.cases import officer_decide, officer_request_info, warden_decide
-from cg_sovereign.clients import sandbox
+from cg_sovereign.clients import traveller_records
 from cg_sovereign.db import Session
 from cg_sovereign.models import Case
 from cg_sovereign.policy import THRESHOLD_KEYS, thresholds
@@ -120,8 +120,8 @@ def _mask(document_no: str) -> str:
 
 async def _record(traveller: dict[str, Any]) -> dict[str, Any]:
     document_no = str(unseal(traveller["doc_sealed"]))
-    record = await sandbox("GET", f"/immigration/travellers/{document_no}")
-    history = await sandbox("GET", f"/immigration/history/{document_no}")
+    records = await traveller_records(document_no)
+    record, history = records["record"], records["history"]
     return {
         "name": record["full_name"],
         "nationality": record["nationality"],

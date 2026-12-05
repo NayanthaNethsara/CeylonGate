@@ -10,7 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_sovereign.briefs import eta_brief, group_brief
-from cg_sovereign.clients import sandbox
+from cg_sovereign.clients import (
+    decide_group_request,
+    gateway,
+    traveller_records,
+    wildlife_slots,
+)
 from cg_sovereign.models import Case, PendingQuery
 from cg_sovereign.policy import (
     TravellerFacts,
@@ -50,11 +55,7 @@ async def attach_brief(
     else:
         request = {key: case.request[key] for key in ("block", "date", "jeeps", "preferred_start")}
         if slots is None:
-            slots = await sandbox(
-                "GET",
-                "/wildlife/slots",
-                params={"date": request["date"], "block": request["block"]},
-            )
+            slots = await wildlife_slots(request["date"], request["block"])
         brief = await group_brief(request, {"slots": slots})
     if brief is None:
         return False
@@ -105,9 +106,8 @@ def _doc(traveller: dict[str, Any]) -> str:
 
 
 async def _facts(document_no: str) -> TravellerFacts:
-    record = await sandbox("GET", f"/immigration/travellers/{document_no}")
-    history = await sandbox("GET", f"/immigration/history/{document_no}")
-    watch = await sandbox("GET", f"/immigration/watchlist/{document_no}")
+    records = await traveller_records(document_no)
+    record, history, watch = records["record"], records["history"], records["watchlist"]
     return TravellerFacts(
         passport_expiry=date.fromisoformat(record["passport_expiry"]),
         full_name=record["full_name"],
@@ -123,9 +123,9 @@ async def _approve(case: Case, traveller: dict[str, Any], decided_by: str) -> No
     arrival = date.fromisoformat(case.request["arrival_date"])
     valid_until = arrival + timedelta(days=30)
     document_no = _doc(traveller)
-    eta = await sandbox(
+    eta = await gateway(
         "POST",
-        "/immigration/etas",
+        "/internal/immigration/etas",
         json={
             "passport_no": document_no,
             "valid_from": arrival.isoformat(),
@@ -300,15 +300,16 @@ async def submit_group_permit(
         "jeeps": jeeps,
         "preferred_start": preferred_start,
     }
-    slots = await sandbox("GET", "/wildlife/slots", params={"date": target_date, "block": block})
-    created = await sandbox(
+    slots = await wildlife_slots(target_date, block)
+    created = await gateway(
         "POST",
-        "/wildlife/group-requests",
+        "/internal/wildlife/group-requests",
         json={
             "block_id": block,
             "date": target_date,
             "jeeps": jeeps,
             "start_time": preferred_start,
+            "task_id": inbound.task_id,
         },
     )
     request["sandbox_request_id"] = created["request_id"]
@@ -340,11 +341,7 @@ async def answer_input(session: AsyncSession, case: Case, data: dict[str, Any]) 
         raise CGError("CONFLICT", "This task is not waiting for input")
     if case.skill == "group_permit_request":
         accepted = bool(data.get("accept"))
-        await sandbox(
-            "PATCH",
-            f"/wildlife/group-requests/{case.request['sandbox_request_id']}",
-            json={"status": "accepted" if accepted else "rejected"},
-        )
+        await decide_group_request(case, "accepted" if accepted else "rejected", "partner_agent")
         move(session, case, "working", "partner_agent", "Partner answered the counter-offer")
         if accepted:
             await _issue_group_permits(case)
@@ -434,7 +431,8 @@ async def officer_request_info(
 
 
 async def _issue_group_permits(case: Case) -> None:
-    result = await sandbox("GET", f"/wildlife/group-requests/{case.request['sandbox_request_id']}")
+    request_id = case.request["sandbox_request_id"]
+    result = await gateway("GET", f"/internal/wildlife/group-requests/{request_id}")
     case.request = {**case.request, "permit_nos": result["permit_nos"]}
 
 
@@ -448,12 +446,8 @@ async def warden_decide(
 ) -> Case:
     if case.skill != "group_permit_request" or case.state != "awaiting_officer":
         raise CGError("CONFLICT", "This case is not waiting for a warden decision")
-    request_id = case.request["sandbox_request_id"]
     status = {"approve": "approved", "counter_offer": "counter_offered", "reject": "rejected"}
-    body: dict[str, Any] = {"status": status[decision]}
-    if start_time:
-        body["decided_start_time"] = start_time
-    await sandbox("PATCH", f"/wildlife/group-requests/{request_id}", json=body)
+    await decide_group_request(case, status[decision], officer_id, start_time)
     case.decision = decision
     case.decided_by = officer_id
     case.decision_note = note

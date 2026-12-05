@@ -31,8 +31,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await database.dispose()
 
 
-# Ministry systems answer only the gateway and the sovereign agent.
-CALLERS = ("gateway", "sovereign")
+# Only the gateway talks to ministry systems.
+CALLERS = ("gateway",)
 
 app = create_service_app("sandboxes", lifespan=lifespan)
 for module in (railways, wildlife, immigration, citizens, admin):

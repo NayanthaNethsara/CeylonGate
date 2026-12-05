@@ -1189,7 +1189,14 @@ export function CapacityPage() {
                 )}
                 {primary ? (
                   <>
-                    <p className="text-sm leading-relaxed">{primary.ai_text}</p>
+                    {primary.ai_text ? (
+                      <p className="text-sm leading-relaxed">{primary.ai_text}</p>
+                    ) : (
+                      <Note>
+                        AI explanation unavailable. The figures below decide the suggestion; the
+                        explanation is added when the model is back.
+                      </Note>
+                    )}
                     <Note>
                       {primary.evidence.depart_time.slice(0, 5)} · {primary.evidence.carriage_seats}{" "}
                       seats added ({primary.evidence.seats_for_citizens} for citizens,{" "}

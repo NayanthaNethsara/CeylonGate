@@ -284,7 +284,7 @@ async def _dispatch_confirmed(
             "POST",
             "/internal/wildlife/refunds",
             actor=citizen(nic),
-            json={"body": args},
+            json=args,
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
         await send_mock_email(

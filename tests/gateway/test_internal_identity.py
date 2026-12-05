@@ -136,19 +136,14 @@ async def test_citizen_routes_act_only_for_the_signed_citizen(gateway: Gateway) 
     officer = await gateway.internal(
         "GET", "/internal/citizen/profile", actor=as_officer("stf_admin")
     )
-    group_request_as_citizen = await gateway.internal(
-        "POST",
-        "/internal/wildlife/group-requests",
-        json={"body": {}},
-        actor=as_citizen("903450342V"),
-    )
     assert profile.status_code == 200, profile.text
     assert profile.json()["name"]
     assert officer.status_code == 403
-    assert group_request_as_citizen.status_code == 403
 
 
-async def test_refund_approver_is_the_signed_officer(gateway: Gateway) -> None:
+async def test_refund_needs_the_permit_owner_and_the_signed_officer_approves(
+    gateway: Gateway,
+) -> None:
     citizen = as_citizen("903450342V")
     permit = await gateway.internal(
         "POST",
@@ -157,17 +152,17 @@ async def test_refund_approver_is_the_signed_officer(gateway: Gateway) -> None:
         actor=citizen,
     )
     assert permit.status_code == 200, permit.text
-    refund = await gateway.internal(
-        "POST",
-        "/internal/wildlife/refunds",
-        json={"body": {"permit_no": permit.json()["permit_no"], "reason": "Block closed"}},
-        actor=citizen,
+    body = {"permit_no": permit.json()["permit_no"], "reason": "Block closed"}
+    someone_else = await gateway.internal(
+        "POST", "/internal/wildlife/refunds", json=body, actor=as_citizen("200012345678")
     )
-    assert refund.status_code == 200, refund.text
+    refund = await gateway.internal("POST", "/internal/wildlife/refunds", json=body, actor=citizen)
+    assert someone_else.status_code == 404
+    assert refund.status_code == 201, refund.text
     approved = await gateway.internal(
         "POST",
-        f"/internal/wildlife/refunds/{refund.json()['refund_id']}",
-        json={"body": {"status": "approved", "approved_by": "stf_someone_else"}},
+        f"/internal/wildlife/refunds/{refund.json()['refund_id']}/decision",
+        json={"status": "approved", "approved_by": "stf_someone_else"},
         actor=as_officer("stf_perera"),
     )
     assert approved.status_code == 200, approved.text

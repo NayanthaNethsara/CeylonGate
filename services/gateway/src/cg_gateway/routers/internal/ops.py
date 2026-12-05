@@ -2,16 +2,14 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from cg_common.errors import CGError
-from cg_common.events import publish_event
 from cg_common.policy import PolicySnapshot, compare
-from cg_common.web import ActingActor, ActingOfficer
-from fastapi import APIRouter, Query
+from cg_common.web import ActingOfficer
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
 from cg_gateway.ministries import railways, wildlife
-from cg_gateway.ministries.client import call
 from cg_gateway.policy import (
     DEFAULTS,
     QUOTA_KEYS,
@@ -21,7 +19,8 @@ from cg_gateway.policy import (
     record_snapshot,
     set_policy_value,
 )
-from cg_gateway.repositories import AuditRepository, PartnerRepository
+from cg_gateway.repositories import PartnerRepository
+from cg_gateway.services.actions import record_action
 
 router = APIRouter()
 
@@ -83,29 +82,25 @@ async def publish_state_change(
 ) -> dict[str, Any]:
     if body.action not in ACTIONS_BY_SERVICE[body.service]:
         raise CGError("VALIDATION_ERROR", f"{body.action} is not a {body.service} change")
-    railways = body.service == "railways"
-    result = await (_apply_railways(body) if railways else _apply_wildlife(body))
+    on_rail = body.service == "railways"
+    result = await (_apply_railways(body) if on_rail else _apply_wildlife(body))
     effect = None
     if body.action in ("close_block", "cancel_run") and body.from_date:
         effect = await _affected(
             body.service, body.target, body.from_date, body.to_date or body.from_date
         )
-    await append_audit(
+    await record_action(
         session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action=f"state.{body.action}",
-        resource=body.target,
-        outcome="allowed",
+        officer,
+        f"state.{body.action}",
+        body.target,
         details={
             "from": body.from_date.isoformat() if body.from_date else None,
             "to": body.to_date.isoformat() if body.to_date else None,
             "reason": body.reason,
         },
-    )
-    await publish_event(
-        "state.changed",
-        {
+        event="state.changed",
+        event_data={
             "service": body.service,
             "action": body.action,
             "target": body.target,
@@ -114,7 +109,7 @@ async def publish_state_change(
             "reason": body.reason,
         },
     )
-    return {"train" if railways else "block": result, "affected": effect}
+    return {"train" if on_rail else "block": result, "affected": effect}
 
 
 @router.get("/state-changes/effect")
@@ -134,315 +129,16 @@ async def apply_capacity(
     body: CapacityIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
     run = await railways.add_carriage(body.run_id, body.seats)
-    await append_audit(
+    await record_action(
         session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="state.add_carriage",
-        resource=body.run_id,
-        outcome="allowed",
+        officer,
+        "state.add_carriage",
+        body.run_id,
         details={"seats": body.seats},
-    )
-    await publish_event(
-        "state.changed", {"service": "railways", "action": "add_carriage", "target": body.run_id}
+        event="state.changed",
+        event_data={"service": "railways", "action": "add_carriage", "target": body.run_id},
     )
     return run
-
-
-@router.get("/railways/runs")
-async def railway_runs(
-    origin: str | None = None,
-    destination: str | None = None,
-    date: date | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
-    train_no: str | None = None,
-    travel_class: str | None = Query(default=None, alias="class"),
-) -> list[dict[str, Any]]:
-    return await railways.runs(
-        origin=origin,
-        destination=destination,
-        on=date,
-        date_from=date_from,
-        date_to=date_to,
-        train_no=train_no,
-        travel_class=travel_class,
-    )
-
-
-class TrainCreateInternalIn(BaseModel):
-    train_no: str
-    name: str
-    origin: str
-    destination: str
-    stops: list[str] | None = None
-    depart_time: str
-    arrive_time: str
-    classes: list[str]
-    fares_lkr: dict[str, int] | None = None
-
-
-class TrainUpdateInternalIn(BaseModel):
-    name: str | None = None
-    origin: str | None = None
-    destination: str | None = None
-    stops: list[str] | None = None
-    depart_time: str | None = None
-    arrive_time: str | None = None
-    fares_lkr: dict[str, int] | None = None
-    active: bool | None = None
-
-
-class RunGenerateInternalIn(BaseModel):
-    train_no: str | None = None
-    date_from: str
-    date_to: str
-
-
-class RunUpdateInternalIn(BaseModel):
-    status: str | None = None
-    delay_minutes: int | None = None
-    platform: str | None = None
-    cancel_reason: str | None = None
-    capacity: int | None = None
-
-
-class CounterBookingInternalIn(BaseModel):
-    run_id: str
-    seats: int = Field(ge=1, le=12)
-    passenger_ref: str = "COUNTER"
-
-
-@router.get("/railways/summary")
-async def railway_summary() -> dict[str, Any]:
-    return await railways.summary()
-
-
-@router.get("/railways/trains")
-async def railway_catalog() -> list[dict[str, Any]]:
-    return await railways.catalogue()
-
-
-@router.post("/railways/trains", status_code=201)
-async def create_railway_train(
-    body: TrainCreateInternalIn, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    created = await railways.create_train(body.model_dump(mode="json", exclude_none=True))
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.train.created",
-        resource=body.train_no,
-        outcome="allowed",
-        details={"name": body.name, "classes": body.classes},
-    )
-    await publish_event(
-        "state.changed",
-        {"service": "railways", "action": "train_created", "target": body.train_no},
-    )
-    return created
-
-
-@router.patch("/railways/trains/{train_no}")
-async def update_railway_train(
-    train_no: str, body: TrainUpdateInternalIn, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    changes = body.model_dump(mode="json", exclude_none=True)
-    updated = await railways.update_train(train_no, changes)
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.train.updated",
-        resource=train_no,
-        outcome="allowed",
-        details=changes,
-    )
-    await publish_event(
-        "state.changed",
-        {"service": "railways", "action": "train_updated", "target": train_no},
-    )
-    return updated
-
-
-@router.delete("/railways/trains/{train_no}")
-async def retire_railway_train(
-    train_no: str, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    retired = await railways.retire_train(train_no)
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.train.retired",
-        resource=train_no,
-        outcome="allowed",
-    )
-    await publish_event(
-        "state.changed",
-        {"service": "railways", "action": "train_retired", "target": train_no},
-    )
-    return retired
-
-
-@router.post("/railways/runs/generate")
-async def generate_railway_runs(
-    body: RunGenerateInternalIn, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    result = await railways.generate_runs(body.date_from, body.date_to, body.train_no)
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.runs.generated",
-        resource=body.train_no or "all",
-        outcome="allowed",
-        details={"created": result["created"], "from": body.date_from, "to": body.date_to},
-    )
-    await publish_event(
-        "state.changed",
-        {"service": "railways", "action": "runs_generated", "target": body.train_no or "all"},
-    )
-    return result
-
-
-@router.patch("/railways/runs/{run_id}")
-async def update_railway_run(
-    run_id: str, body: RunUpdateInternalIn, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    changes = body.model_dump(mode="json", exclude_none=True)
-    updated = await railways.update_run(run_id, changes)
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.run.updated",
-        resource=run_id,
-        outcome="allowed",
-        details=changes,
-    )
-    await publish_event(
-        "state.changed",
-        {"service": "railways", "action": "run_updated", "target": run_id},
-    )
-    return updated
-
-
-@router.get("/railways/bookings")
-async def railway_bookings(
-    train_no: str | None = None,
-    status: str | None = None,
-    channel: str | None = None,
-    pnr: str | None = None,
-) -> list[dict[str, Any]]:
-    return await railways.bookings(train_no=train_no, status=status, channel=channel, pnr=pnr)
-
-
-@router.post("/railways/bookings", status_code=201)
-async def create_counter_booking(
-    body: CounterBookingInternalIn, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    travellers = [f"{body.passenger_ref}-{idx + 1}" for idx in range(body.seats)]
-    created = await railways.book(body.run_id, travellers, "counter")
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.booking.counter_created",
-        resource=created["pnr"],
-        outcome="allowed",
-        details={"run_id": body.run_id, "seats": body.seats, "fare_lkr": created["fare_lkr"]},
-    )
-    await publish_event(
-        "booking.created", {"service": "railways", "pnr": created["pnr"], "channel": "counter"}
-    )
-    return created
-
-
-@router.post("/railways/bookings/{pnr}/check-in")
-async def checkin_railway_booking(
-    pnr: str, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    checked = await railways.check_in(pnr)
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.booking.checked_in",
-        resource=pnr,
-        outcome="allowed",
-    )
-    await publish_event("booking.created", {"service": "railways", "pnr": pnr})
-    return checked
-
-
-@router.post("/railways/bookings/{pnr}/cancel")
-async def cancel_railway_booking(
-    pnr: str, officer: ActingOfficer, session: Session
-) -> dict[str, Any]:
-    result = await railways.cancel(pnr)
-    mirrored = await AuditRepository(session).list_bookings_by_ref("railways", pnr)
-    for row in mirrored:
-        row.status = "cancelled"
-    await append_audit(
-        session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action="railways.booking.cancelled",
-        resource=pnr,
-        outcome="allowed",
-    )
-    await publish_event("booking.cancelled", {"service": "railways", "pnr": pnr})
-    return result
-
-
-@router.get("/wildlife/{path:path}")
-async def wildlife_read(
-    path: str,
-    block: str | None = None,
-    status: str | None = None,
-    date: str | None = None,
-    park: str | None = None,
-) -> Any:
-    if not path.startswith(("parks/", "slots", "group-requests/", "refunds")):
-        raise CGError("NOT_FOUND", "Unknown wildlife resource")
-    params = {
-        key: value
-        for key, value in {"block": block, "status": status, "date": date, "park": park}.items()
-        if value
-    }
-    return await call("wildlife", "GET", f"/wildlife/{path}", params=params)
-
-
-class WildlifeWriteIn(BaseModel):
-    body: dict[str, Any]
-
-
-@router.post("/wildlife/{path:path}")
-async def wildlife_write(
-    path: str, payload: WildlifeWriteIn, actor: ActingActor, session: Session
-) -> Any:
-    if not path.startswith(("group-requests", "refunds")):
-        raise CGError("NOT_FOUND", "Unknown wildlife resource")
-    if actor.kind == "citizen" and path != "refunds":
-        raise CGError("FORBIDDEN", "Citizens may only ask for a closure refund")
-    citizen = actor.kind == "citizen"
-    body = dict(payload.body)
-    if path.startswith("refunds/"):
-        body["approved_by"] = actor.id
-    method = "PATCH" if path.count("/") >= 1 else "POST"
-    result = await call("wildlife", method, f"/wildlife/{path}", json=body)
-    await append_audit(
-        session,
-        actor_type=actor.kind,
-        actor_id=actor.user_ref if citizen else actor.id,
-        on_behalf_of=actor.user_ref if citizen else None,
-        action=f"wildlife.{path.split('/')[0]}.{body.get('status', 'create')}",
-        resource=path,
-        outcome="allowed",
-    )
-    return result
 
 
 class ServiceOut(BaseModel):
@@ -484,17 +180,15 @@ async def switch_service(
     service.updated_by = officer.id
     service.updated_at = datetime.now(UTC)
     await repo.commit()
-    await append_audit(
+    change = "service.resumed" if service.enabled else "service.paused"
+    await record_action(
         session,
-        actor_type="officer",
-        actor_id=officer.id,
-        action=f"service.{'resumed' if service.enabled else 'paused'}",
-        resource=service_id,
-        outcome="allowed",
+        officer,
+        change,
+        service_id,
         details={"reason": body.reason},
-    )
-    await publish_event(
-        "service.resumed" if service.enabled else "service.paused", {"service_id": service_id}
+        event=change,
+        event_data={"service_id": service_id},
     )
     return ServiceOut.model_validate(service, from_attributes=True)
 

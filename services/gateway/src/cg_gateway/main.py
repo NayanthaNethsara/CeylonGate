@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from cg_common.cache import get_cache
+from cg_common.config import get_settings
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
@@ -34,7 +35,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await database.create_all(Base)
     await ensure_webhook_delivery_columns(database)
     async with database.session() as session:
-        if not await is_seeded(session):
+        if get_settings().app_env == "development" and not await is_seeded(session):
             await reset_and_seed(session)
     retry_task = asyncio.create_task(run_webhook_retry_loop(database))
     try:

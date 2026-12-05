@@ -103,9 +103,9 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway.main import app as gateway_app
     from cg_gateway.models import SCHEMA as GATEWAY_SCHEMA
     from cg_gateway.models import Base as GatewayBase
-    from cg_gateway.routers.a2a_proxy import use_portal_transport, use_sovereign_transport
     from cg_gateway.sandbox import use_transport
     from cg_gateway.seed import reset_and_seed as seed_gateway
+    from cg_gateway.services.a2a_routing import use_portal_transport, use_sovereign_transport
     from cg_hotel import planner as hotel_planner
     from cg_portal import clients as portal_clients
     from cg_portal import db as portal_db

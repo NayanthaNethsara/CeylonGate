@@ -8,10 +8,10 @@ from cg_common.db import Database
 from cg_common.ids import new_id
 from cg_common.signing import canonical_body, detached_signature
 from cg_common.telemetry import current_trace_id
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.models import Partner, WebhookDelivery
+from cg_gateway.repositories import WebhookRepository
 
 logger = logging.getLogger(__name__)
 RETRY_BACKOFF_SECONDS = (30, 120, 600)
@@ -88,6 +88,7 @@ async def deliver_signed(
     session: AsyncSession, partner: Partner, event_type: str, payload: dict[str, Any]
 ) -> WebhookDelivery:
     """Deliver a signed JSON webhook payload to a partner and schedule retries on failure."""
+    repo = WebhookRepository(session)
     now = datetime.now(UTC)
     status_code, error_message = await _send_signed(partner.webhook_url, event_type, payload)
     delivery = WebhookDelivery(
@@ -101,8 +102,8 @@ async def deliver_signed(
         trace_id=current_trace_id(),
     )
     _apply_attempt_result(delivery, status_code, error_message, now)
-    session.add(delivery)
-    await session.commit()
+    repo.add_delivery(delivery)
+    await repo.commit()
     return delivery
 
 
@@ -110,6 +111,7 @@ async def retry_delivery(
     session: AsyncSession, delivery: WebhookDelivery, partner: Partner
 ) -> WebhookDelivery:
     """Retry a webhook delivery immediately and update status and next retry schedule."""
+    repo = WebhookRepository(session)
     now = datetime.now(UTC)
     delivery.attempt += 1
     if delivery.attempt > delivery.max_attempts:
@@ -118,30 +120,25 @@ async def retry_delivery(
         partner.webhook_url, delivery.event_type, dict(delivery.payload or {})
     )
     _apply_attempt_result(delivery, status_code, error_message, now)
-    await session.commit()
+    await repo.commit()
     return delivery
 
 
 async def process_due_webhook_retries(session: AsyncSession) -> int:
     """Process all retrying webhook deliveries whose next_retry_at timestamp is due."""
+    repo = WebhookRepository(session)
     now = datetime.now(UTC)
-    candidates = list(
-        await session.scalars(
-            select(WebhookDelivery)
-            .where(WebhookDelivery.status == "retrying")
-            .order_by(WebhookDelivery.next_retry_at)
-        )
-    )
+    candidates = await repo.list_retrying_deliveries()
     processed = 0
     for delivery in candidates:
         if delivery.next_retry_at is None or _aware(delivery.next_retry_at) > now:
             continue
-        partner = await session.get(Partner, delivery.partner_id)
+        partner = await repo.get_partner(delivery.partner_id)
         if partner is None:
             delivery.status = "failed"
             delivery.next_retry_at = None
             delivery.last_error = "Partner not found"
-            await session.commit()
+            await repo.commit()
             continue
         await retry_delivery(session, delivery, partner)
         processed += 1

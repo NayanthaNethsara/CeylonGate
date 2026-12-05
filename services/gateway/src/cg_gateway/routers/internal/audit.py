@@ -10,11 +10,11 @@ from cg_common.events import EVENTS_CHANNEL, publish_event
 from cg_common.signing import canonical_body, detached_signature
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 
 from cg_gateway.audit_log import append_audit, entry_dict, verify_audit
 from cg_gateway.db import Session
-from cg_gateway.models import AuditEntry, Booking, Consent, MeterEvent, Partner, WebhookDelivery
+from cg_gateway.models import AuditEntry, Consent
+from cg_gateway.repositories import AuditRepository
 
 COLOMBO = ZoneInfo("Asia/Colombo")
 
@@ -56,18 +56,14 @@ async def audit_list(
     actor_ids: str | None = None,
     refused_only: bool = False,
 ) -> list[AuditOut]:
-    query = select(AuditEntry).order_by(AuditEntry.seq.desc()).limit(min(limit, 500))
-    if on_behalf_of:
-        query = query.where(AuditEntry.on_behalf_of == on_behalf_of)
-    if actor_id:
-        query = query.where(AuditEntry.actor_id == actor_id)
-    if actor_ids is not None:
-        query = query.where(AuditEntry.actor_id.in_(actor_ids.split(",")))
-    if refused_only:
-        query = query.where(AuditEntry.outcome.like("refused:%"))
-    return [
-        AuditOut.model_validate(row, from_attributes=True) for row in await session.scalars(query)
-    ]
+    rows = await AuditRepository(session).list_entries(
+        limit=limit,
+        on_behalf_of=on_behalf_of,
+        actor_id=actor_id,
+        actor_ids=actor_ids,
+        refused_only=refused_only,
+    )
+    return [AuditOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 class Metrics(BaseModel):
@@ -87,13 +83,10 @@ async def metrics(session: Session, period: Literal["today", "week", "month"] = 
         "week": _today_start() - timedelta(days=6),
         "month": _month_start(),
     }[period]
-    events = list(await session.scalars(select(MeterEvent).where(MeterEvent.created_at >= since)))
-    refused = await session.scalar(
-        select(func.count())
-        .select_from(AuditEntry)
-        .where(AuditEntry.ts >= since, AuditEntry.outcome.like("refused:%"))
-    )
-    entries = await session.scalar(select(func.count()).select_from(AuditEntry))
+    repo = AuditRepository(session)
+    events = await repo.list_meter_events_since(since)
+    refused = await repo.count_entries(since=since, refused_only=True)
+    entries = await repo.count_entries()
     by_service: dict[str, int] = {}
     hours: dict[int, dict[str, int]] = {
         hour: {"hour": hour, "partner": 0, "citizen": 0} for hour in range(24)
@@ -140,10 +133,7 @@ def _consent_status(consent: Consent) -> str:
 async def consent_log(
     session: Session, limit: int = 50, user_ref: str | None = None
 ) -> list[ConsentLogOut]:
-    query = select(Consent, Partner.name).join(Partner, Partner.id == Consent.partner_id)
-    if user_ref:
-        query = query.where(Consent.user_ref == user_ref)
-    rows = await session.execute(query.order_by(Consent.created_at.desc()).limit(min(limit, 200)))
+    rows = await AuditRepository(session).list_consents_with_partner(limit=limit, user_ref=user_ref)
     return [
         ConsentLogOut(
             id=consent.id,
@@ -155,7 +145,7 @@ async def consent_log(
             items=[item["label"] for item in consent.limits],
             status=_consent_status(consent),
         )
-        for consent, name in rows.all()
+        for consent, name in rows
     ]
 
 
@@ -165,7 +155,8 @@ class WithdrawIn(BaseModel):
 
 @router.post("/consents/{consent_id}/withdraw", response_model=ConsentLogOut)
 async def withdraw_consent(consent_id: str, body: WithdrawIn, session: Session) -> ConsentLogOut:
-    consent = await session.get(Consent, consent_id)
+    repo = AuditRepository(session)
+    consent = await repo.get_consent(consent_id)
     if consent is None or consent.user_ref != body.user_ref:
         raise CGError("NOT_FOUND", "Consent not found")
     if consent.revoked_at is None:
@@ -188,11 +179,8 @@ async def withdraw_consent(consent_id: str, body: WithdrawIn, session: Session) 
 
 @router.post("/consents/withdraw-all")
 async def withdraw_all_consents(body: WithdrawIn, session: Session) -> dict[str, Any]:
-    active = list(
-        await session.scalars(
-            select(Consent).where(Consent.user_ref == body.user_ref, Consent.revoked_at.is_(None))
-        )
-    )
+    repo = AuditRepository(session)
+    active = await repo.list_active_user_consents(body.user_ref)
     now = datetime.now(UTC)
     consent_ids = [consent.id for consent in active]
     for consent in active:
@@ -234,12 +222,8 @@ class BookingOut(BaseModel):
 async def bookings(
     session: Session, user_ref: str | None = None, limit: int = 50
 ) -> list[BookingOut]:
-    query = select(Booking).order_by(Booking.created_at.desc()).limit(min(limit, 200))
-    if user_ref:
-        query = query.where(Booking.user_ref == user_ref)
-    return [
-        BookingOut.model_validate(row, from_attributes=True) for row in await session.scalars(query)
-    ]
+    rows = await AuditRepository(session).list_bookings(user_ref=user_ref, limit=limit)
+    return [BookingOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.get("/events")
@@ -315,32 +299,13 @@ def _compute_pipeline_steps(audit_rows: list[AuditEntry], meter_count: int) -> l
 
 @router.get("/audit/trace/{trace_id}")
 async def audit_trace(trace_id: str, session: Session) -> dict[str, Any]:
-    audit_rows = list(
-        await session.scalars(
-            select(AuditEntry).where(AuditEntry.trace_id == trace_id).order_by(AuditEntry.seq)
-        )
-    )
+    repo = AuditRepository(session)
+    audit_rows = await repo.list_audit_by_trace(trace_id)
     if not audit_rows:
         raise CGError("NOT_FOUND", "Trace not found")
-    meter_rows = list(
-        await session.scalars(
-            select(MeterEvent)
-            .where(MeterEvent.trace_id == trace_id)
-            .order_by(MeterEvent.created_at)
-        )
-    )
-    booking_rows = list(
-        await session.scalars(
-            select(Booking).where(Booking.trace_id == trace_id).order_by(Booking.created_at)
-        )
-    )
-    webhook_rows = list(
-        await session.scalars(
-            select(WebhookDelivery)
-            .where(WebhookDelivery.trace_id == trace_id)
-            .order_by(WebhookDelivery.delivered_at)
-        )
-    )
+    meter_rows = await repo.list_meter_by_trace(trace_id)
+    booking_rows = await repo.list_bookings_by_trace(trace_id)
+    webhook_rows = await repo.list_webhooks_by_trace(trace_id)
     return {
         "trace_id": trace_id,
         "pipeline_steps": _compute_pipeline_steps(audit_rows, len(meter_rows)),
@@ -388,14 +353,13 @@ async def audit_export(
     actor_id: str | None = None,
     actor_ids: str | None = None,
 ) -> dict[str, Any]:
-    query = select(AuditEntry).order_by(AuditEntry.seq.asc()).limit(min(limit, 500))
-    if actor_id:
-        query = query.where(AuditEntry.actor_id == actor_id)
-    if actor_ids is not None:
-        query = query.where(AuditEntry.actor_id.in_(actor_ids.split(",")))
-    if refused_only:
-        query = query.where(AuditEntry.outcome.like("refused:%"))
-    rows = list(await session.scalars(query))
+    rows = await AuditRepository(session).list_entries(
+        limit=limit,
+        ascending=True,
+        actor_id=actor_id,
+        actor_ids=actor_ids,
+        refused_only=refused_only,
+    )
     report = await verify_audit(session)
     entries = []
     for row in rows:

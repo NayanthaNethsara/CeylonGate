@@ -8,14 +8,14 @@ from cg_common.ids import new_id
 from cg_common.structured import generate_structured
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.catalogue import park_office
 from cg_portal.clients import gateway
 from cg_portal.db import Session
 from cg_portal.demand import HORIZON_DAYS
-from cg_portal.models import Staff, StateChange
+from cg_portal.models import StateChange
+from cg_portal.repositories import StateChangeRepository
 
 router = APIRouter(prefix="/command-box", tags=["command box"])
 PROMPT = (Path(__file__).parent.parent / "prompts" / "command_box.md").read_text()
@@ -57,191 +57,6 @@ class ParsedChange(BaseModel):
 
 class ParsedChanges(BaseModel):
     changes: list[ParsedChange]
-
-
-NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
-DAYS = r"(\d+|" + "|".join(NUMBER_WORDS) + r")\s+days?"
-
-
-def _days(clause: str) -> int:
-    match = re.search(DAYS, clause)
-    if not match:
-        return 1
-    raw = match.group(1)
-    return int(raw) if raw.isdigit() else NUMBER_WORDS[raw]
-
-
-def _reason(clause: str) -> str | None:
-    match = re.search(r"(?:due to|because of)\s+([a-z ]+)", clause)
-    return match.group(1).strip().capitalize() if match else None
-
-
-TRAIN_NAMES = {
-    "podi menike": "1005",
-    "udarata menike": "1015",
-    "ella odyssey": "1045",
-    "denuwara menike": "1047",
-    "intercity express": "1001",
-}
-
-
-def _train_target(clause: str) -> str | None:
-    if train := re.search(r"\btrain\s*(?:no\.?\s*)?(\d{4})\b", clause):
-        return train.group(1)
-    for name, number in TRAIN_NAMES.items():
-        if name in clause:
-            return number
-    return None
-
-
-def _travel_class(clause: str) -> Literal["first", "second", "observation"]:
-    if "first" in clause or "1st" in clause:
-        return "first"
-    if "observation" in clause or "obs" in clause:
-        return "observation"
-    return "second"
-
-
-def _train_change(clause: str, today: date) -> ParsedChange | None:
-    target = _train_target(clause)
-    if not target:
-        return None
-    reason = _reason(clause)
-    if re.search(r"\b(cancel|cancelled|suspend|suspended)\b", clause):
-        end = today + timedelta(days=_days(clause) - 1)
-        return ParsedChange(
-            service="railways",
-            action="cancel_run",
-            target=target,
-            from_date=today,
-            to_date=end,
-            reason=reason,
-            interpretation=(
-                f"Train {target} will not run from {today:%a %d %b} to {end:%a %d %b}"
-                + (f" because of {reason.lower()}." if reason else ".")
-            ),
-        )
-    if re.search(r"\b(delay|delayed|late)\b", clause):
-        mins_match = re.search(r"(\d+)\s*(?:min|minutes?|mins?)", clause)
-        minutes = int(mins_match.group(1)) if mins_match else 30
-        end = today + timedelta(days=_days(clause) - 1)
-        return ParsedChange(
-            service="railways",
-            action="delay_run",
-            target=target,
-            from_date=today,
-            to_date=end,
-            delay_minutes=minutes,
-            reason=reason,
-            interpretation=(
-                f"Train {target} will be delayed by {minutes} minutes from {today:%a %d %b} "
-                f"to {end:%a %d %b}" + (f" due to {reason.lower()}." if reason else ".")
-            ),
-        )
-    if re.search(r"\bcarriage\b|\badd\b.*\bseats?\b", clause):
-        seats_match = re.search(r"(\d+)\s*(?:seat|seats?)", clause)
-        seats = int(seats_match.group(1)) if seats_match else 60
-        travel_class = _travel_class(clause)
-        return ParsedChange(
-            service="railways",
-            action="add_carriage",
-            target=target,
-            from_date=today,
-            seats=seats,
-            travel_class=travel_class,
-            interpretation=(
-                f"Add a {seats}-seat {travel_class} class carriage to train {target} on "
-                f"{today:%a %d %b}."
-            ),
-        )
-    if re.search(r"\b(fare|price)\b", clause):
-        amount_match = re.search(r"\bto\s+(?:lkr\s*)?(\d{3,5})\b|(?:lkr\s*)(\d{3,5})\b", clause)
-        fare = int(amount_match.group(1) or amount_match.group(2)) if amount_match else None
-        if fare:
-            travel_class = _travel_class(clause)
-            return ParsedChange(
-                service="railways",
-                action="update_fare",
-                target=target,
-                travel_class=travel_class,
-                fare_lkr=fare,
-                interpretation=(f"Set {travel_class} class fare on train {target} to LKR {fare}."),
-            )
-    if re.search(r"\b(generate|schedule|seed)\b", clause):
-        days = _days(clause) if re.search(DAYS, clause) else 30
-        end = today + timedelta(days=days - 1)
-        return ParsedChange(
-            service="railways",
-            action="generate_runs",
-            target=target,
-            from_date=today,
-            to_date=end,
-            days=days,
-            interpretation=(
-                f"Generate scheduled runs for train {target} "
-                f"from {today:%a %d %b} to {end:%a %d %b}."
-            ),
-        )
-    if re.search(r"\b(restore|resume|resumes|running again|runs again)\b", clause):
-        end = today + timedelta(days=_days(clause) - 1)
-        return ParsedChange(
-            service="railways",
-            action="restore_run",
-            target=target,
-            from_date=today,
-            to_date=end,
-            interpretation=f"Train {target} will run again from {today:%a %d %b}.",
-        )
-    return None
-
-
-def rule_parse(text: str, today: date) -> list[ParsedChange]:
-    changes: list[ParsedChange] = []
-    for clause in re.split(r"[;.]| and ", text.lower()):
-        if train_change := _train_change(clause, today):
-            changes.append(train_change)
-            continue
-        block = re.search(r"block\s*(\d)", clause)
-        if not block or not 1 <= int(block.group(1)) <= 5:
-            continue
-        target = f"yala-b{block.group(1)}"
-        name = f"Block {block.group(1)}"
-        reason = _reason(clause)
-        if re.search(r"\b(close|closed|shut)\b", clause):
-            end = today + timedelta(days=_days(clause) - 1)
-            changes.append(
-                ParsedChange(
-                    service="wildlife",
-                    action="close_block",
-                    target=target,
-                    from_date=today,
-                    to_date=end,
-                    reason=reason,
-                    interpretation=(
-                        f"{name} will be closed from {today:%a %d %b} to {end:%a %d %b}"
-                        + (f" because of {reason.lower()}." if reason else ".")
-                    ),
-                )
-            )
-        elif re.search(r"\b(keep|stays?|remain)\b.*\bopen\b", clause):
-            changes.append(
-                ParsedChange(
-                    service="wildlife",
-                    action="no_change",
-                    target=target,
-                    interpretation=f"{name} stays open. Nothing will be published for it.",
-                )
-            )
-        elif re.search(r"\b(open|reopen)\b", clause):
-            changes.append(
-                ParsedChange(
-                    service="wildlife",
-                    action="open_block",
-                    target=target,
-                    interpretation=f"{name} will be opened again.",
-                )
-            )
-    return changes
 
 
 class InterpretIn(BaseModel):
@@ -325,22 +140,24 @@ async def interpret(body: InterpretIn, grant: Publish, session: Session) -> Stat
         f"Today is {today.isoformat()} ({today:%A}).\nLanguage: {body.language}\nText: {body.text}",
         ParsedChanges,
     )
-    source = "model"
-    changes = parsed.changes if parsed else []
     if parsed is None:
-        source = "rules"
-        changes = rule_parse(body.text, today)
-    changes = [change for change in changes if change.service == grant.staff.department_id]
+        raise CGError(
+            "SERVICE_UNAVAILABLE",
+            "AI command interpreter is unavailable. Use the manual dashboard or check model "
+            "configuration.",
+        )
+    changes = [change for change in parsed.changes if change.service == grant.staff.department_id]
+    repo = StateChangeRepository(session)
     record = StateChange(
         id=new_id("chg"),
         officer_id=grant.staff.id,
         raw_text=body.text,
         language=body.language,
         parsed=[change.model_dump(mode="json") for change in changes],
-        result={"source": source},
+        result={"source": "model"},
     )
-    session.add(record)
-    await session.commit()
+    repo.add_record(record)
+    await repo.commit()
     return await _out(record)
 
 
@@ -349,7 +166,7 @@ class ConfirmIn(BaseModel):
 
 
 async def _draft(session: Session, change_id: str, grant: Grant) -> StateChange:
-    record = await session.get(StateChange, change_id)
+    record = await StateChangeRepository(session).get_by_id(change_id)
     if record is None or record.officer_id != grant.staff.id:
         raise CGError("NOT_FOUND", "Draft not found")
     if record.status != "draft":
@@ -445,15 +262,8 @@ async def cancel(change_id: str, grant: Publish, session: Session) -> StateChang
 
 @router.get("/history", response_model=list[StateChangeOut])
 async def history(grant: Publish, session: Session) -> list[StateChangeOut]:
-    rows = await session.scalars(
-        select(StateChange)
-        .join(Staff, Staff.id == StateChange.officer_id)
-        .where(
-            StateChange.status == "confirmed",
-            Staff.department_id == grant.staff.department_id,
-        )
-        .order_by(StateChange.published_at.desc())
-        .limit(20)
+    rows = await StateChangeRepository(session).list_confirmed_by_department(
+        grant.staff.department_id
     )
     return [await _out(row) for row in rows]
 
@@ -534,7 +344,8 @@ async def set_block_status(
         reason=reason if closing else None,
         interpretation=summary_text,
     )
-    session.add(
+    repo = StateChangeRepository(session)
+    repo.add_record(
         StateChange(
             id=new_id("chg"),
             officer_id=grant.staff.id,
@@ -546,7 +357,7 @@ async def set_block_status(
             result={"source": "manual", "published": 1},
         )
     )
-    await session.commit()
+    await repo.commit()
     return result
 
 

@@ -6,13 +6,13 @@ from cg_common.errors import CGError
 from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from cg_portal.access import NIC_PATTERN, permissions_for, staff_for
 from cg_portal.catalogue import ROLES
 from cg_portal.clients import gateway
 from cg_portal.db import Session
-from cg_portal.models import Department, Office, Staff
+from cg_portal.models import Staff
+from cg_portal.repositories import StaffRepository
 
 router = APIRouter(tags=["me"])
 
@@ -53,8 +53,9 @@ class MeOut(BaseModel):
 
 
 async def staff_out(session: Session, staff: Staff) -> StaffOut:
-    department = await session.get(Department, staff.department_id)
-    office = await session.get(Office, staff.office_id)
+    repo = StaffRepository(session)
+    department = await repo.get_department(staff.department_id)
+    office = await repo.get_office(staff.office_id)
     return StaffOut(
         id=staff.id,
         name=staff.name,
@@ -116,7 +117,7 @@ async def demo_login(body: DemoLoginIn, session: Session) -> DemoLoginOut:
         return DemoLoginOut(access_token=token, name=citizen["name"])
     if body.email:
         email = body.email.strip().lower()
-        staff = await session.scalar(select(Staff).where(Staff.email == email))
+        staff = await StaffRepository(session).get_by_email(email)
         name = staff.name if staff else email
         token = issue_local_token(
             email,

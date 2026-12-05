@@ -2,12 +2,11 @@ from typing import Annotated, Any, Literal
 
 from cg_common.errors import CGError
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway, sovereign
 from cg_portal.db import Session
-from cg_portal.models import Staff
+from cg_portal.repositories import StaffRepository
 
 router = APIRouter(prefix="/auditor", tags=["auditor"])
 ReadAudit = Annotated[Grant, Depends(requires("read_audit"))]
@@ -19,9 +18,7 @@ def _all(grant: Grant) -> bool:
 
 async def _actors(grant: Grant, session: Session) -> dict[str, Any]:
     if grant.scope_rule == "own_department":
-        staff = await session.scalars(
-            select(Staff.id).where(Staff.department_id == grant.staff.department_id)
-        )
+        staff = await StaffRepository(session).list_ids_by_department(grant.staff.department_id)
         return {"actor_ids": ",".join(staff)}
     return {"actor_id": grant.staff.id}
 

@@ -5,13 +5,13 @@ from cg_common.errors import CGError
 from cg_common.events import publish_event
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from cg_portal.access import CurrentStaff
 from cg_portal.catalogue import PARK_OFFICES
 from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
-from cg_portal.models import Office, PolicyChange, Staff, Suggestion, TaskDone
+from cg_portal.models import Staff, TaskDone
+from cg_portal.repositories import InboxRepository, StaffRepository
 
 router = APIRouter(tags=["home"])
 
@@ -52,6 +52,7 @@ async def _closures() -> list[dict[str, Any]]:
 
 
 async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
+    repo = InboxRepository(session)
     items: list[TaskItem] = []
     if staff.role == "immigration_officer":
         for case in await sovereign(
@@ -119,9 +120,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     )
                 )
     if staff.role == "railways_supervisor":
-        for suggestion in await session.scalars(
-            select(Suggestion).where(Suggestion.status == "open").order_by(Suggestion.created_at)
-        ):
+        for suggestion in await repo.list_suggestions(status="open"):
             items.append(
                 TaskItem(
                     id=suggestion.id,
@@ -136,11 +135,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                 )
             )
     if staff.role == "platform_admin":
-        for change in await session.scalars(
-            select(PolicyChange).where(
-                PolicyChange.status == "pending", PolicyChange.proposed_by != staff.id
-            )
-        ):
+        for change in await repo.list_pending_policy_changes(exclude_proposer_id=staff.id):
             items.append(
                 TaskItem(
                     id=change.id,
@@ -165,11 +160,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                 )
             )
     if staff.role == "dept_admin":
-        for change in await session.scalars(
-            select(PolicyChange).where(
-                PolicyChange.proposed_by == staff.id, PolicyChange.status == "sent_back"
-            )
-        ):
+        for change in await repo.list_sent_back_policy_changes(staff.id):
             items.append(
                 TaskItem(
                     id=change.id,
@@ -180,7 +171,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/admin/policies",
                 )
             )
-    done = set(await session.scalars(select(TaskDone.id)))
+    done = await repo.list_done_task_ids()
     return sorted((item for item in items if item.id not in done), key=_due_key)
 
 
@@ -194,8 +185,9 @@ async def mark_done(task_id: str, staff: CurrentStaff, session: Session) -> list
     task = next((item for item in await tasks_for(session, staff) if item.id == task_id), None)
     if task is None:
         raise CGError("NOT_FOUND", "This task is not in your inbox")
-    session.add(TaskDone(id=task.id, type=task.type, done_by=staff.id))
-    await session.commit()
+    repo = InboxRepository(session)
+    repo.add_task_done(TaskDone(id=task.id, type=task.type, done_by=staff.id))
+    await repo.commit()
     await audit(staff, "task.done", task.id, {"type": task.type})
     await publish_event("task.done", {"task_id": task.id, "type": task.type, "by": staff.id})
     return await tasks_for(session, staff)
@@ -217,24 +209,14 @@ async def summary(staff: CurrentStaff, session: Session) -> Summary:
     notices = [
         f"Proposed: {change.key} → {change.new_value.get('v')} "
         f"from {change.effective_from.isoformat()}"
-        for change in await session.scalars(
-            select(PolicyChange).where(PolicyChange.status == "pending")
-        )
+        for change in await InboxRepository(session).list_pending_policy_changes()
     ]
-    team = await session.execute(
-        select(Staff, Office.name)
-        .join(Office, Office.id == Staff.office_id)
-        .where(
-            Staff.department_id == staff.department_id,
-            Staff.status == "active",
-            Staff.id != staff.id,
-        )
-        .order_by(Staff.name)
+    team = await StaffRepository(session).list_active_team_with_offices(
+        staff.department_id, exclude_staff_id=staff.id
     )
     return Summary(
         team=[
-            TeamMember(name=member.name, role=member.role, office=office)
-            for member, office in team.all()
+            TeamMember(name=member.name, role=member.role, office=office) for member, office in team
         ],
         open_tasks=len(tasks),
         decided_by_policy_today=stats["auto_approved_today"],

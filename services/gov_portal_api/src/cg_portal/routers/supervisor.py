@@ -5,13 +5,13 @@ from cg_common.errors import CGError
 from cg_common.events import publish_event
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.db import Session
 from cg_portal.demand import CARRIAGE_SEATS, HORIZON_DAYS, LOAD_THRESHOLD, scan, spare_carriages
 from cg_portal.models import Suggestion
+from cg_portal.repositories import InboxRepository
 
 router = APIRouter(prefix="/supervisor", tags=["supervisor"])
 Capacity = Annotated[Grant, Depends(requires("approve_capacity"))]
@@ -33,13 +33,8 @@ class SuggestionOut(BaseModel):
 async def suggestions(
     _grant: Capacity, session: Session, status: str | None = None
 ) -> list[SuggestionOut]:
-    query = select(Suggestion).order_by(Suggestion.created_at)
-    if status:
-        query = query.where(Suggestion.status == status)
-    return [
-        SuggestionOut.model_validate(row, from_attributes=True)
-        for row in await session.scalars(query)
-    ]
+    rows = await InboxRepository(session).list_suggestions(status=status)
+    return [SuggestionOut.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.post("/scan", response_model=list[str])
@@ -48,7 +43,7 @@ async def run_scan(_grant: Capacity, session: Session) -> list[str]:
 
 
 async def _open(session: Session, suggestion_id: str) -> Suggestion:
-    suggestion = await session.get(Suggestion, suggestion_id)
+    suggestion = await InboxRepository(session).get_suggestion(suggestion_id)
     if suggestion is None:
         raise CGError("NOT_FOUND", "Suggestion not found")
     if suggestion.status != "open":
@@ -69,7 +64,7 @@ async def approve(suggestion_id: str, grant: Capacity, session: Session) -> dict
     suggestion.status = "approved"
     suggestion.decided_by = grant.staff.id
     suggestion.decided_at = datetime.now(UTC)
-    await session.commit()
+    await InboxRepository(session).commit()
     await publish_event(
         "suggestion.decided", {"suggestion_id": suggestion.id, "decision": "approved"}
     )
@@ -85,7 +80,7 @@ async def decline(suggestion_id: str, grant: Capacity, session: Session) -> Sugg
     suggestion.status = "declined"
     suggestion.decided_by = grant.staff.id
     suggestion.decided_at = datetime.now(UTC)
-    await session.commit()
+    await InboxRepository(session).commit()
     await publish_event(
         "suggestion.decided", {"suggestion_id": suggestion.id, "decision": "declined"}
     )

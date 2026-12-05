@@ -5,6 +5,25 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ModelRole = Literal["SOVEREIGN", "OFFICER", "CITIZEN"]
 
+# The internal secrets each service holds. A service gets its own token to send, the tokens of
+# the services allowed to call it, and the portal's identity key (private to sign, public to check).
+SERVICE_SECRETS: dict[str, tuple[str, ...]] = {
+    "gateway": (
+        "internal_token_gateway",
+        "internal_token_portal",
+        "internal_token_sovereign",
+        "portal_identity_public_key",
+    ),
+    "sandboxes": ("internal_token_gateway", "internal_token_sovereign"),
+    "sovereign-agent": (
+        "internal_token_sovereign",
+        "internal_token_portal",
+        "internal_token_gateway",
+        "portal_identity_public_key",
+    ),
+    "gov-portal-api": ("internal_token_portal", "internal_token_gateway", "portal_identity_key"),
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -28,7 +47,11 @@ class Settings(BaseSettings):
     local_jwt_secret: str = "local-development-secret-change-me-0123456789"
     local_jwt_issuer: str = "ceylongate-local"
 
-    internal_service_token: str = "local-internal-token"
+    internal_token_portal: str = "local-portal-token"
+    internal_token_gateway: str = "local-gateway-token"
+    internal_token_sovereign: str = "local-sovereign-token"
+    portal_identity_key: str = ""
+    portal_identity_public_key: str = ""
     pii_hash_key: str = "local-pii-hash-key"
     gov_signing_key: str = ""
     gov_signing_key_id: str = "cg-gov-1"
@@ -82,13 +105,16 @@ class Settings(BaseSettings):
             return self.wso2_issuer
         return f"{self.wso2_base_url.rstrip('/')}/oauth2/token" if self.wso2_base_url else ""
 
-    def production_problems(self) -> list[str]:
+    def production_problems(self, service: str | None = None) -> list[str]:
+        """What stops this service running in production. Without a service, checks them all."""
         problems = []
         if self.auth_provider != "wso2":
             problems.append("AUTH_PROVIDER must be wso2")
-        for name in ("internal_service_token", "pii_hash_key"):
+        needed = SERVICE_SECRETS.get(service or "", sorted(set().union(*SERVICE_SECRETS.values())))
+        for name in ("pii_hash_key", *needed):
             value = getattr(self, name)
-            if value == type(self).model_fields[name].default or value.startswith("change-me"):
+            default = type(self).model_fields[name].default
+            if not value or value == default or value.startswith("change-me"):
                 problems.append(f"{name.upper()} must be set to a secret value")
         if not self.gov_signing_key:
             problems.append("GOV_SIGNING_KEY must be set")

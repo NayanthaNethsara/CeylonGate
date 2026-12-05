@@ -2,6 +2,7 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
+from cg_common.errors import CGError
 from cg_common.events import publish_event
 from cg_common.ids import new_id
 from cg_common.quota import split_added_capacity
@@ -75,16 +76,9 @@ async def scan(session: AsyncSession, today: date | None = None) -> list[str]:
             "seats_for_partners": open_seats,
         }
         explained = await generate_structured("OFFICER", PROMPT, str(evidence), SuggestionText)
-        text = (
-            explained.text
-            if explained
-            else (
-                f"The {run['depart_time'][:5]} on {run['date']} is "
-                f"{int(run['load_factor'] * 100)}% full in {run['travel_class']} class. "
-                f"One spare carriage adds {CARRIAGE_SEATS} seats: {reserved} kept for citizens "
-                f"and {open_seats} open to partners."
-            )
-        )
+        if explained is None:
+            raise CGError("SERVICE_UNAVAILABLE", "AI demand explanation model is unavailable.")
+        text = explained.text
         suggestion = Suggestion(
             id=new_id("sug"),
             type="add_carriage",

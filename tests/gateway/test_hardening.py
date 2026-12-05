@@ -1,4 +1,6 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
+
+import pytest
 
 from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM, consent_for
 from tests.system import RUN, Gateway, guest_token
@@ -152,16 +154,20 @@ async def test_webhook_must_stay_on_registered_agent_host(gateway: Gateway) -> N
     assert moved.status_code == 200 and moved.json()["webhook_url"] == f"{host}/hooks/v2"
 
 
-async def test_cache_outage_degrades_without_letting_revoked_partners_in() -> None:
+async def test_cache_outage_fails_fast() -> None:
     from cg_common.cache import RedisCache
+    from redis.exceptions import RedisError
 
     cache = RedisCache("redis://127.0.0.1:1/0")
-    assert await cache.revocation_get("ptr_any") is None
-    assert await cache.rate_limit_take("partner:ptr_any", 1, 1 / 60) is True
-    assert await cache.rate_limit_take("partner:ptr_any", 1, 1 / 60) is False
-    event = await cache.publish("cg.events", {"type": "test"})
-    assert event["id"] == 1
-    assert [row["type"] for row in await cache.recent("cg.events")] == ["test"]
+    try:
+        with pytest.raises(RedisError):
+            await cache.ping()
+        with pytest.raises(RedisError):
+            await cache.revocation_get("ptr_any")
+        with pytest.raises(RedisError):
+            await cache.rate_limit_take("partner:ptr_any", 1, 1 / 60)
+    finally:
+        await cache.aclose()
 
 
 async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
@@ -201,15 +207,19 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
     assert mixed.status_code == 422
 
 
-def test_command_box_rules_read_train_changes() -> None:
-    from cg_portal.routers.command_box import rule_parse
+async def test_command_box_fails_fast_when_model_unavailable(monkeypatch, gateway: Gateway) -> None:
+    from cg_portal.routers import command_box
 
-    today = date(2026, 12, 1)
-    changes = rule_parse("Cancel train 1005 for 2 days because of a landslide", today)
-    assert [(change.action, change.target) for change in changes] == [("cancel_run", "1005")]
-    assert changes[0].to_date == date(2026, 12, 2) and changes[0].reason == "A landslide"
-    restored = rule_parse("Train 1005 runs again from today", today)
-    assert restored[0].action == "restore_run"
+    async def no_model(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(command_box, "generate_structured", no_model)
+    warden = await gateway.staff("k.perera@wildlife.gov.lk")
+    refused = await gateway.portal.post(
+        "/command-box/interpret", headers=warden, json={"text": "Close Block 1 for 2 days"}
+    )
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
 
 
 async def test_mcp_tool_inputs_match_the_guide() -> None:

@@ -9,8 +9,9 @@ from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_gateway.db import get_database
-from cg_gateway.mcp_auth import RequireAgentToken
+from cg_gateway.mcp_auth import RequireAgentToken, RequireOfficer
 from cg_gateway.mcp_server import mcp
+from cg_gateway.officer_mcp import mcp as officer_mcp
 from cg_gateway.routers import (
     a2a_proxy,
     consents,
@@ -24,6 +25,8 @@ from cg_gateway.seed import is_seeded, reset_and_seed
 from cg_gateway.services.webhooks import run_webhook_retry_loop
 
 mcp_app = mcp.http_app(path="/")
+# Stateless JSON so the portal can forward each officer request as one plain HTTP call.
+officer_mcp_app = officer_mcp.http_app(path="/", stateless_http=True, json_response=True)
 
 
 @asynccontextmanager
@@ -40,6 +43,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     try:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(mcp_app.lifespan(mcp_app))
+            await stack.enter_async_context(officer_mcp_app.lifespan(officer_mcp_app))
             yield
     finally:
         retry_task.cancel()
@@ -53,3 +57,4 @@ app = create_service_app("gateway", lifespan=lifespan)
 for module in (consents, partner_portal, internal, events, wellknown, local_oauth, a2a_proxy):
     app.include_router(module.router)
 app.mount("/mcp", RequireAgentToken(mcp_app))
+app.mount("/internal/mcp", RequireOfficer(officer_mcp_app))

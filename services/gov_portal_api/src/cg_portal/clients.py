@@ -2,7 +2,8 @@ from typing import Any
 
 import httpx
 from cg_common.config import get_settings
-from cg_common.internal import Actor, internal_call
+from cg_common.errors import CGError
+from cg_common.internal import Actor, internal_call, internal_headers
 
 _transports: dict[str, httpx.AsyncBaseTransport | None] = {"gateway": None, "sovereign": None}
 
@@ -47,3 +48,18 @@ async def audit(
         actor=actor,
         json={"action": action, "resource": resource, "details": details or {}},
     )
+
+
+async def forward_to_gateway(
+    path: str, actor: Actor, content: bytes, headers: dict[str, str]
+) -> httpx.Response:
+    """POST a request body to the gateway as-is, for the officer the portal signed in."""
+    try:
+        async with httpx.AsyncClient(
+            base_url=get_settings().gateway_url, timeout=60.0, transport=_transports["gateway"]
+        ) as client:
+            return await client.post(
+                path, content=content, headers={**headers, **internal_headers("portal", actor)}
+            )
+    except httpx.HTTPError as exc:
+        raise CGError("UPSTREAM_ERROR", "The gateway did not respond") from exc

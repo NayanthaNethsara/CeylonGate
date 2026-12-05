@@ -21,6 +21,20 @@ def can_move(current: str | None, target: str) -> bool:
     return target in TRANSITIONS.get(current, set())
 
 
+def note(session: AsyncSession, case: Case, actor: str, text: str) -> None:
+    """Add a timeline entry without changing the case's state."""
+    session.add(
+        CaseEvent(
+            case_id=case.id,
+            from_state=case.state,
+            to_state=case.state,
+            actor=actor,
+            note=text,
+            trace_id=current_trace_id(),
+        )
+    )
+
+
 def move(session: AsyncSession, case: Case, target: str, actor: str, note: str) -> None:
     current = case.state or None
     if not can_move(current, target):

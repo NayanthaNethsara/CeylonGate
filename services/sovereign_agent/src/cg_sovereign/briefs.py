@@ -1,7 +1,6 @@
 from pathlib import Path
 from typing import Any, Literal
 
-from cg_common.errors import CGError
 from cg_common.structured import generate_structured
 from pydantic import BaseModel
 
@@ -32,7 +31,8 @@ class GroupPermitBrief(BaseModel):
     confidence: Literal["low", "medium", "high"]
 
 
-async def eta_brief(flagged: list[dict[str, Any]], case_facts: dict[str, Any]) -> CaseBrief:
+async def eta_brief(flagged: list[dict[str, Any]], case_facts: dict[str, Any]) -> CaseBrief | None:
+    """The officer's brief, or None when the model is unavailable."""
     evidence = ["Passport record", "Visit history", "Watchlist", "Accommodation from partner"]
     sanitized_flagged = [
         {"label": traveller.get("label", "Traveller"), "flags": traveller.get("flags", [])}
@@ -44,19 +44,16 @@ async def eta_brief(flagged: list[dict[str, Any]], case_facts: dict[str, Any]) -
         f"Flagged travellers and their rule flags: {sanitized_flagged}\n"
         f"Records compared: {evidence}"
     )
-    brief = await generate_structured(
+    return await generate_structured(
         "SOVEREIGN", (PROMPTS / "case_brief.md").read_text(), prompt, CaseBrief
     )
-    if brief is None:
-        raise CGError("SERVICE_UNAVAILABLE", "AI case brief model is unavailable.")
-    return brief
 
 
-async def group_brief(request: dict[str, Any], slot_load: dict[str, Any]) -> GroupPermitBrief:
+async def group_brief(
+    request: dict[str, Any], slot_load: dict[str, Any]
+) -> GroupPermitBrief | None:
+    """The warden's brief, or None when the model is unavailable."""
     prompt = f"Group request: {request}\nSlot load on that day: {slot_load}"
-    brief = await generate_structured(
+    return await generate_structured(
         "SOVEREIGN", (PROMPTS / "group_permit_brief.md").read_text(), prompt, GroupPermitBrief
     )
-    if brief is None:
-        raise CGError("SERVICE_UNAVAILABLE", "AI case brief model is unavailable.")
-    return brief

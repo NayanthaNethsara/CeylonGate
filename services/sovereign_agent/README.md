@@ -13,7 +13,7 @@ Missing accommodation moves the task to `input-required` with a structured `proo
 
 ## Settings
 
-`DATABASE_URL`, `INTERNAL_TOKEN_{SOVEREIGN,PORTAL,GATEWAY}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, case briefs fail with `SERVICE_UNAVAILABLE` and the submission is refused; see the architecture review for the recommended change.
+`DATABASE_URL`, `INTERNAL_TOKEN_{SOVEREIGN,PORTAL,GATEWAY}`, `PORTAL_IDENTITY_PUBLIC_KEY`, `GOV_SIGNING_KEY`, `SANDBOXES_URL`, `GATEWAY_URL`, `PUBLIC_GATEWAY_URL`, `SOVEREIGN_MODEL_PROVIDER`, `SOVEREIGN_MODEL`, `SOVEREIGN_MODEL_URL`, `GOOGLE_API_KEY`. Without a model, cases still reach the officer with an empty brief and a timeline note; a background job adds the brief every minute once the model is back.
 
 ## Run alone
 

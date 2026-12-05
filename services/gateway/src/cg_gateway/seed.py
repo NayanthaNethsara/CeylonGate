@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from cg_common.cache import get_cache
 from cg_common.config import get_settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -193,6 +194,10 @@ async def reset_and_seed(session: AsyncSession) -> None:
         for service_id, name, owner, exposure, scopes, rule, fee in SERVICES
     )
     await session.commit()
+    # The event stream reads revocations from the cache; a flag left by the old data must not
+    # survive the reset.
+    for partner_id, _name, status, _scopes, _client_id in PARTNERS:
+        await get_cache().revocation_set(partner_id, status == "revoked")
 
 
 async def is_seeded(session: AsyncSession) -> bool:

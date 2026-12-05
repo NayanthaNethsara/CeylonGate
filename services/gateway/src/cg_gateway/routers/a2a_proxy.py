@@ -9,8 +9,8 @@ from cg_gateway.audit_log import append_audit
 from cg_gateway.db import get_database
 from cg_gateway.models import A2ARoute
 from cg_gateway.pipeline import ACTIONS, CallContext, run_pipeline
-from cg_gateway.pipeline.checks import live_key, require_resource_audience, resolve_partner_id
-from cg_gateway.repositories import A2ARouteRepository, PartnerRepository
+from cg_gateway.pipeline.checks import live_partner_agent
+from cg_gateway.repositories import A2ARouteRepository
 from cg_gateway.services.a2a_routing import (
     SKILL_ACTIONS,
     data_part,
@@ -25,17 +25,10 @@ router = APIRouter(tags=["a2a"])
 
 
 async def _owned_route(session: AsyncSession, task_id: str, principal: Principal) -> A2ARoute:
-    require_resource_audience(principal)
-    await resolve_partner_id(session, principal)
-    if not principal.partner_id:
-        raise CGError("FORBIDDEN", "This token is not issued to a registered partner")
-    await live_key(session, principal)
+    partner = await live_partner_agent(session, principal)
     route = await A2ARouteRepository(session).get_route(task_id)
-    if route is None or route.partner_id != principal.partner_id:
+    if route is None or route.partner_id != partner.id:
         raise CGError("NOT_FOUND", "Task not found")
-    partner = await PartnerRepository(session).get_partner(route.partner_id)
-    if partner is None or partner.status != "active":
-        raise CGError("PARTNER_REVOKED", "This partner's access has been switched off")
     return route
 
 

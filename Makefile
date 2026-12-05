@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down seed seed-pg scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
+.PHONY: sync infra-up infra-down migrate seed seed-pg scenario verify-audit tokens dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
@@ -10,6 +10,9 @@ infra-up:
 
 infra-down:
 	docker compose stop postgres-gov redis
+
+migrate:
+	uv run python -m cg_common.migrations cg_sandboxes cg_gateway cg_sovereign cg_portal
 
 seed:
 	uv run python -m scripts.seed --reset

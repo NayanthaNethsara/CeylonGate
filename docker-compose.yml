@@ -7,6 +7,30 @@ x-gov-env: &gov-env
   GOV_PORTAL_API_URL: http://gov-portal-api:8030
   HOTEL_AGENT_URL: http://hotel-agent:8100
 
+x-sandboxes-image: &sandboxes-image
+  image: ceylongate/sandboxes
+  build:
+    context: .
+    dockerfile: services/sandboxes/Dockerfile
+
+x-gateway-image: &gateway-image
+  image: ceylongate/gateway
+  build:
+    context: .
+    dockerfile: services/gateway/Dockerfile
+
+x-sovereign-agent-image: &sovereign-agent-image
+  image: ceylongate/sovereign-agent
+  build:
+    context: .
+    dockerfile: services/sovereign_agent/Dockerfile
+
+x-gov-portal-api-image: &gov-portal-api-image
+  image: ceylongate/gov-portal-api
+  build:
+    context: .
+    dockerfile: services/gov_portal_api/Dockerfile
+
 x-healthcheck: &healthcheck
   interval: 10s
   timeout: 5s
@@ -46,11 +70,9 @@ services:
     networks:
       - gov-net
 
-  sandboxes:
-    build:
-      context: .
-      dockerfile: services/sandboxes/Dockerfile
-    restart: unless-stopped
+  sandboxes-migrate:
+    <<: *sandboxes-image
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_sandboxes"]
     env_file:
       - path: .env
         required: false
@@ -59,16 +81,44 @@ services:
     depends_on:
       postgres-gov:
         condition: service_healthy
+    networks:
+      - gov-net
+
+  sandboxes:
+    <<: *sandboxes-image
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      sandboxes-migrate:
+        condition: service_completed_successfully
+      postgres-gov:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz', timeout=2)"]
       <<: *healthcheck
     networks:
       - gov-net
 
+  gateway-migrate:
+    <<: *gateway-image
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_gateway"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
   gateway:
-    build:
-      context: .
-      dockerfile: services/gateway/Dockerfile
+    <<: *gateway-image
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -78,6 +128,8 @@ services:
     environment:
       <<: *gov-env
     depends_on:
+      gateway-migrate:
+        condition: service_completed_successfully
       postgres-gov:
         condition: service_healthy
       redis:
@@ -91,10 +143,22 @@ services:
       - gov-net
       - edge-net
 
+  sovereign-agent-migrate:
+    <<: *sovereign-agent-image
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_sovereign"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
   sovereign-agent:
-    build:
-      context: .
-      dockerfile: services/sovereign_agent/Dockerfile
+    <<: *sovereign-agent-image
     restart: unless-stopped
     env_file:
       - path: .env
@@ -102,6 +166,8 @@ services:
     environment:
       <<: *gov-env
     depends_on:
+      sovereign-agent-migrate:
+        condition: service_completed_successfully
       gateway:
         condition: service_healthy
     healthcheck:
@@ -110,10 +176,22 @@ services:
     networks:
       - gov-net
 
+  gov-portal-api-migrate:
+    <<: *gov-portal-api-image
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_portal"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
   gov-portal-api:
-    build:
-      context: .
-      dockerfile: services/gov_portal_api/Dockerfile
+    <<: *gov-portal-api-image
     restart: unless-stopped
     ports:
       - "8030:8030"
@@ -123,6 +201,8 @@ services:
     environment:
       <<: *gov-env
     depends_on:
+      gov-portal-api-migrate:
+        condition: service_completed_successfully
       gateway:
         condition: service_healthy
       sovereign-agent:

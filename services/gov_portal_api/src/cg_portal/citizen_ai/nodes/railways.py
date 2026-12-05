@@ -16,7 +16,10 @@ def build_railways_agent(
 ) -> LlmAgent:
     return LlmAgent(
         name="railways_node",
-        description="Handles Sri Lanka Railways train search, schedules, fares, bookings, rebooking, and cancellations.",
+        description=(
+            "Handles Sri Lanka Railways train search, schedules, fares, bookings, "
+            "rebooking, and cancellations."
+        ),
         model=model,
         instruction=render_prompt("railways_node", language=language, today=today),
         tools=build_railways_tools(ctx),

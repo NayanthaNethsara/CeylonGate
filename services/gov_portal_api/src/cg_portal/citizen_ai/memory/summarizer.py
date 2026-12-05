@@ -28,7 +28,7 @@ async def compact_session_context(
         new_lines = [_compact_line(msg, vault) for msg in unsummarized]
         combined = "\n".join(part for part in (summary, *new_lines) if part)
         if len(combined) > MAX_SUMMARY_CHARS:
-            combined = f"...\n{combined[-(MAX_SUMMARY_CHARS - 4):]}"
+            combined = f"...\n{combined[-(MAX_SUMMARY_CHARS - 4) :]}"
         last_id = unsummarized[-1].id
         await store.save_session_state(
             session.id,
@@ -59,11 +59,13 @@ def format_shared_memory(memory: CitizenMemory) -> str:
             if req.get("permit_nos"):
                 detail += f" permits={','.join(req['permit_nos'])}"
             if req.get("status_message"):
-                detail += f" note=\"{req['status_message']}\""
+                detail += f' note="{req["status_message"]}"'
             req_parts.append(detail)
         lines.append("Long-running requests: " + "; ".join(req_parts))
     if memory.trip_facts:
-        fact_parts = [str(item.get("summary", "")) for item in memory.trip_facts[:5] if item.get("summary")]
+        fact_parts = [
+            str(item.get("summary", "")) for item in memory.trip_facts[:5] if item.get("summary")
+        ]
         if fact_parts:
             lines.append("Recent confirmed activity: " + " | ".join(fact_parts))
     return "\n".join(lines)

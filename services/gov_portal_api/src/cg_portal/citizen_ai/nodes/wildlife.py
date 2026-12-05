@@ -16,7 +16,10 @@ def build_wildlife_agent(
 ) -> LlmAgent:
     return LlmAgent(
         name="wildlife_node",
-        description="Handles national parks, closures, safari permits, closure refunds, and warden A2A group requests.",
+        description=(
+            "Handles national parks, closures, safari permits, closure refunds, "
+            "and warden A2A group requests."
+        ),
         model=model,
         instruction=render_prompt("wildlife_node", language=language, today=today),
         tools=build_wildlife_tools(ctx),

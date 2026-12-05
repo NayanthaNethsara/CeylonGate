@@ -40,7 +40,9 @@ class PiiVault:
             return text
         scrubbed = NIC_PATTERN.sub(lambda m: self._next_token("NIC", m.group(0)), text)
         scrubbed = PHONE_PATTERN.sub(lambda m: self._next_token("PHONE", m.group(0)), scrubbed)
-        scrubbed = PASSPORT_PATTERN.sub(lambda m: self._next_token("PASSPORT", m.group(0)), scrubbed)
+        scrubbed = PASSPORT_PATTERN.sub(
+            lambda m: self._next_token("PASSPORT", m.group(0)), scrubbed
+        )
         return scrubbed
 
     def register_companions(self, raw_companions: list[dict[str, str]]) -> list[dict[str, str]]:

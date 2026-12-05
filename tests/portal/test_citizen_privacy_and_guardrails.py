@@ -5,10 +5,6 @@ from typing import Any
 import httpx
 from cg_common.config import get_settings
 from cg_common.ids import user_ref
-from google.adk.models import LlmRequest, LlmResponse
-from google.genai import types
-from sqlalchemy import select
-
 from cg_portal.citizen_ai.guardrails import ModelArmorClient, build_adk_callbacks, check_user_input
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
 from cg_portal.citizen_ai.persistence import store
@@ -16,6 +12,9 @@ from cg_portal.citizen_ai.privacy import PiiVault
 from cg_portal.citizen_ai.tools import ToolContext
 from cg_portal.db import get_database
 from cg_portal.models import CitizenPendingAction, CitizenSession
+from google.adk.models import LlmRequest, LlmResponse
+from google.genai import types
+
 from tests.system import RUN, Gateway
 
 
@@ -203,7 +202,9 @@ async def test_thought_parts_are_excluded_from_citizen_reply(
                     self.content = types.Content(
                         role="model",
                         parts=[
-                            types.Part(text="The user said hi. As citizen_coordinator...", thought=True),
+                            types.Part(
+                                text="The user said hi. As citizen_coordinator...", thought=True
+                            ),
                             types.Part(text="Hello! How can I help you today?", thought=False),
                         ],
                     )
@@ -214,8 +215,6 @@ async def test_thought_parts_are_excluded_from_citizen_reply(
             yield FakeEvent()
 
     monkeypatch.setattr(runtime_mod, "Runner", ThoughtRunner)
-    reply, _sid, _trace, _pending = await runtime_mod.citizen_turn(
-        "903450342V", "hi", "en", None
-    )
+    reply, _sid, _trace, _pending = await runtime_mod.citizen_turn("903450342V", "hi", "en", None)
     assert reply == "Hello! How can I help you today?"
     assert "citizen_coordinator" not in reply

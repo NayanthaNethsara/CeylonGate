@@ -21,7 +21,9 @@ def build_wildlife_tools(ctx: ToolContext) -> list[Any]:
         date: str, park: str = "yala", block: str | None = None
     ) -> dict[str, Any]:
         """Find safari slots on a date for a park (yala, udawalawe, wilpattu, horton)."""
-        return await ctx.call_mcp("wildlife.search_slots", {"park": park, "date": date, "block": block})
+        return await ctx.call_mcp(
+            "wildlife.search_slots", {"park": park, "date": date, "block": block}
+        )
 
     async def get_permit(permit_no: str) -> dict[str, Any]:
         """Inspect a safari permit's park, block status, date, session, and fee in LKR."""
@@ -66,7 +68,9 @@ def build_wildlife_tools(ctx: ToolContext) -> list[Any]:
         """Prepare cancelling an existing safari permit for the citizen to confirm."""
         if not permit_no.strip():
             return {"error": "VALIDATION_ERROR", "message": "permit_no is required."}
-        return await ctx.propose("wildlife.cancel_permit", {"permit_no": permit_no.strip()}, summary)
+        return await ctx.propose(
+            "wildlife.cancel_permit", {"permit_no": permit_no.strip()}, summary
+        )
 
     async def request_closure_refund(
         permit_no: str, summary: str, reason: str = "Declined the alternative block"

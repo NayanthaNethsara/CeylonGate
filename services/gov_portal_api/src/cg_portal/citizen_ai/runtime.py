@@ -59,7 +59,10 @@ FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
         "ta": "நேரடி சேவைகளைச் சரிபார்த்தேன், ஆனால் பதில் உருவாக்க முடியவில்லை. மீண்டும் கேளுங்கள்.",
     },
     "pending_only": {
-        "en": "I have prepared your booking plan below. Please review it and press Confirm if it looks right.",
+        "en": (
+            "I have prepared your booking plan below. "
+            "Please review it and press Confirm if it looks right."
+        ),
         "si": "ඔබගේ වෙන්කිරීමේ සැලැස්ම පහතින් සූදානම් කර ඇත. එය නිවැරදි නම් Confirm ඔබන්න.",
         "ta": "உங்கள் முன்பதிவு திட்டம் கீழே தயார் செய்யப்பட்டுள்ளது. சரியாக இருந்தால் Confirm அழுத்தவும்.",
     },
@@ -109,7 +112,7 @@ async def _ensure_adk_session(
 async def citizen_turn(
     nic: str, message: str, language: str, session_id: str | None
 ) -> tuple[str, str, list[dict[str, str]], list[PendingBooking]]:
-    """Run one citizen assistant turn with guardrails, PII vaulting, multi-node ADK, and DB persistence."""
+    """Run one citizen turn with guardrails, PII vaulting, ADK agents, and DB persistence."""
     settings = get_settings()
     if settings.citizen_model_provider == "gemini" and not settings.google_api_key:
         return (
@@ -374,7 +377,7 @@ async def handle_a2a_async_update(
     state: str,
     status_message: str | None,
 ) -> dict[str, Any]:
-    """Update scoped shared memory, active session context, and send mock email on async A2A events."""
+    """Update shared memory, session context, and mock email on async A2A events."""
     entry: dict[str, Any] = {
         "task_id": task_id,
         "skill": skill,

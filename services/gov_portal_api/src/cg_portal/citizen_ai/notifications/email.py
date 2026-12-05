@@ -4,7 +4,12 @@ from typing import Any
 from cg_common.ids import new_id
 from sqlalchemy import select
 
-from cg_portal.citizen_ai.privacy.patterns import INTERNAL_ID_PATTERN, NIC_PATTERN, PASSPORT_PATTERN, PHONE_PATTERN
+from cg_portal.citizen_ai.privacy.patterns import (
+    INTERNAL_ID_PATTERN,
+    NIC_PATTERN,
+    PASSPORT_PATTERN,
+    PHONE_PATTERN,
+)
 from cg_portal.db import get_database
 from cg_portal.models import CitizenEmailOutbox
 

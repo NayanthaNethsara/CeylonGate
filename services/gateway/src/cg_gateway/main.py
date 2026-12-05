@@ -53,7 +53,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await database.dispose()
 
 
-app = create_service_app("gateway", lifespan=lifespan)
+app = create_service_app(
+    "gateway",
+    lifespan=lifespan,
+    ready={
+        "database": lambda: get_database().verify_connection(),
+        "cache": lambda: get_cache().ping(),
+    },
+)
 for module in (consents, partner_portal, internal, events, wellknown, local_oauth, a2a_proxy):
     app.include_router(module.router)
 app.mount("/mcp", RequireAgentToken(mcp_app))

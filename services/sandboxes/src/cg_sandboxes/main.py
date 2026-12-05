@@ -25,6 +25,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 # Only the gateway talks to ministry systems.
 CALLERS = ("gateway",)
 
-app = create_service_app("sandboxes", lifespan=lifespan)
+app = create_service_app(
+    "sandboxes", lifespan=lifespan, ready={"database": lambda: get_database().verify_connection()}
+)
 for module in (railways, wildlife, immigration, citizens, admin):
     app.include_router(module.router, dependencies=[internal_only(*CALLERS)])

@@ -84,6 +84,10 @@ app = create_service_app(
         if app_id
     ),
     lifespan=lifespan,
+    ready={
+        "database": lambda: get_database().verify_connection(),
+        "cache": lambda: get_cache().ping(),
+    },
 )
 for module in (
     me,

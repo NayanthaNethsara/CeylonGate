@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down migrate migration seed seed-pg scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
+.PHONY: sync infra-up infra-down migrate migration seed scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
@@ -20,9 +20,6 @@ migration:
 
 seed:
 	uv run python -m scripts.seed --reset
-
-seed-pg:
-	DATABASE_URL=postgresql+asyncpg://$${GOV_POSTGRES_USER:-ceylongate}:$${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@localhost:5432/$${GOV_POSTGRES_DB:-ceylongate} uv run python -m scripts.seed --reset
 
 scenario:
 	uv run python -m scripts.run_scenario
@@ -58,11 +55,8 @@ dev-cinnamon:
 	pnpm --dir apps/cinnamon-concierge dev
 
 health:
-	@curl -sf http://localhost:8010/healthz && echo ""
-	@curl -sf http://localhost:8000/healthz && echo ""
-	@curl -sf http://localhost:8020/healthz && echo ""
-	@curl -sf http://localhost:8030/healthz && echo ""
-	@curl -sf http://localhost:8100/healthz && echo ""
+	@for port in 8010 8000 8020 8030; do printf "%s " $$port; curl -s http://localhost:$$port/readyz || printf "not reachable"; echo ""; done
+	@printf "8100 "; curl -s http://localhost:8100/healthz || printf "not reachable"; echo ""
 
 test:
 	uv run pytest

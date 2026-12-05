@@ -4,11 +4,11 @@ from cg_common.quota import citizen_quota
 from cg_common.web import InternalOnly
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from cg_sandboxes.common import QUOTA_KEYS, now_colombo, quota_policy
 from cg_sandboxes.db import Session
-from cg_sandboxes.models import QuotaSetting, Run, Slot
+from cg_sandboxes.models import QuotaSetting
+from cg_sandboxes.repositories import QuotaRepository
 from cg_sandboxes.seed import reset_and_seed
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[InternalOnly])
@@ -33,17 +33,18 @@ async def read_quota(session: Session) -> dict[str, float]:
 
 @router.put("/quota")
 async def apply_quota(body: QuotaIn, session: Session) -> dict[str, float]:
+    repo = QuotaRepository(session)
     values = body.model_dump()
     for key, field in QUOTA_KEYS.items():
-        row = await session.get(QuotaSetting, key)
+        row = await repo.get_setting(key)
         if row is None:
-            session.add(QuotaSetting(key=key, value=values[field]))
+            repo.add_setting(QuotaSetting(key=key, value=values[field]))
         else:
             row.value = values[field]
     today = now_colombo().date()
-    for run in await session.scalars(select(Run).where(Run.date >= today)):
+    for run in await repo.list_runs_from(today):
         run.citizen_quota = citizen_quota(run.capacity, body.railways_ratio)
-    for slot in await session.scalars(select(Slot).where(Slot.date >= today)):
+    for slot in await repo.list_slots_from(today):
         slot.citizen_quota = citizen_quota(slot.capacity, body.wildlife_ratio)
-    await session.commit()
+    await repo.commit()
     return asdict(await quota_policy(session))

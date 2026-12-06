@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useCitizenProfile, useMe, useUpdateCitizenPreferences } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { CitizenAlertsBanner } from "@/views/citizen/citizen-alerts-banner";
 
 const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
   { labelKey: "nav.book", to: "/citizen/book", end: true },
@@ -94,6 +95,7 @@ export function CitizenLayout({
 
   const body = (
     <div lang={locale} className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}>
+      <CitizenAlertsBanner />
       {children}
     </div>
   );

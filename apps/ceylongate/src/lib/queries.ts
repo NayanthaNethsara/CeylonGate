@@ -13,6 +13,7 @@ import {
   type CaseDetail,
   type CaseSummary,
   type ChainReport,
+  type CitizenAlert,
   type CitizenManualBookResult,
   type CitizenNotification,
   type CitizenPark,
@@ -496,10 +497,32 @@ export const useBookCitizenSafari = () =>
     (body) => ({ path: "/citizen/wildlife/book", body }),
     ["citizen-bookings", "citizen-slots", "data-log"],
   );
+export const useCitizenAlerts = () => useApi<CitizenAlert[]>(["citizen-alerts"], "/citizen/alerts");
+export const useAcknowledgeCitizenAlert = () =>
+  useAction<{ alertId: string }, CitizenAlert>(
+    ({ alertId }) => ({ path: `/citizen/alerts/${alertId}/ack` }),
+    ["citizen-alerts"],
+  );
 export const useCitizenParkStatus = () =>
   useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status");
 export const useCitizenBookings = () =>
   useApi<Booking[]>(["citizen-bookings"], "/citizen/bookings");
+export const useRebookCitizenTrain = () =>
+  useAction<{ bookingId: string; new_run_id: string }, CitizenManualBookResult>(
+    ({ bookingId, new_run_id }) => ({
+      path: `/citizen/bookings/${bookingId}/rebook`,
+      body: { new_run_id },
+    }),
+    ["citizen-bookings", "citizen-trains", "data-log"],
+  );
+export const useRescheduleCitizenSafari = () =>
+  useAction<{ bookingId: string; new_slot_id: string }, CitizenManualBookResult>(
+    ({ bookingId, new_slot_id }) => ({
+      path: `/citizen/bookings/${bookingId}/reschedule`,
+      body: { new_slot_id },
+    }),
+    ["citizen-bookings", "citizen-slots", "data-log"],
+  );
 export const useCancelBooking = () =>
   useAction<{ id: string }>(
     ({ id }) => ({ path: `/citizen/bookings/${id}/cancel` }),

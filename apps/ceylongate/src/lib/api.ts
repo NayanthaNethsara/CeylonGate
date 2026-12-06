@@ -575,6 +575,18 @@ export type CitizenCompanion = {
   relation: string;
 };
 
+export type CitizenAlert = {
+  alert_id: string;
+  nic_no: string;
+  department: string;
+  severity: "info" | "warning" | "urgent" | string;
+  title: string;
+  message: string;
+  ref: string | null;
+  acknowledged: boolean;
+  created_at: string;
+};
+
 export type CitizenProfile = {
   nic: string;
   name: string;

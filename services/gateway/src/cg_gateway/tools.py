@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 
 from cg_common.errors import CGError
@@ -146,6 +147,8 @@ async def rebook_booking(session: AsyncSession, ctx: CallContext) -> dict[str, A
     new_run_id = str(ctx.params["new_run_id"])
     detail = await railways.rebook(booking.sandbox_ref, new_run_id)
     booking.target = new_run_id
+    if detail.get("date"):
+        booking.service_date = date.fromisoformat(str(detail["date"]))
     await session.commit()
     return {
         "ref": booking.id,
@@ -249,6 +252,8 @@ async def reschedule_permit(session: AsyncSession, ctx: CallContext) -> dict[str
     new_slot_id = str(ctx.params["new_slot_id"])
     detail = await wildlife.reschedule_permit(booking.sandbox_ref, new_slot_id)
     booking.target = new_slot_id
+    if detail.get("date"):
+        booking.service_date = date.fromisoformat(str(detail["date"]))
     await session.commit()
     return {"ref": booking.id, "booking_id": booking.id, **detail, "status": "rescheduled"}
 

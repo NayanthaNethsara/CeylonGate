@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { type Booking } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_META } from "@/lib/i18n/types";
 import {
@@ -17,6 +18,7 @@ import {
   useRequestClosureRefund,
 } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
+import { ModifyBookingSheet } from "@/views/citizen/modify-booking-sheet";
 
 function BookingQr({ value }: { value: string }) {
   return (
@@ -48,6 +50,11 @@ export function BookingsPage() {
   const requestRefund = useRequestClosureRefund();
   const parkStatus = useCitizenParkStatus();
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
+  const [modifyingBooking, setModifyingBooking] = useState<Booking | null>(null);
+  const [modifyNotice, setModifyNotice] = useState<{
+    kind: "rebooked" | "rescheduled";
+    message: string;
+  } | null>(null);
 
   const closures = (parkStatus.data ?? []).filter((block) => block.status === "closed");
 
@@ -83,6 +90,17 @@ export function BookingsPage() {
               <Alert role="status">
                 <AlertTitle className="text-primary">{t("bookings.refundTitle")}</AlertTitle>
                 <AlertDescription>{refundNotice}</AlertDescription>
+              </Alert>
+            )}
+
+            {modifyNotice && (
+              <Alert role="status">
+                <AlertTitle className="text-primary">
+                  {modifyNotice.kind === "rebooked"
+                    ? t("bookings.rebookedTitle")
+                    : t("bookings.rescheduledTitle")}
+                </AlertTitle>
+                <AlertDescription>{modifyNotice.message}</AlertDescription>
               </Alert>
             )}
 
@@ -187,6 +205,19 @@ export function BookingsPage() {
                           {!cancelled && (
                             <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setModifyNotice(null);
+                                setModifyingBooking(booking);
+                              }}
+                            >
+                              {isWildlife ? t("bookings.reschedule") : t("bookings.rebook")}
+                            </Button>
+                          )}
+                          {!cancelled && (
+                            <Button
+                              type="button"
                               variant="destructive"
                               size="sm"
                               disabled={cancelBooking.isPending}
@@ -253,6 +284,21 @@ export function BookingsPage() {
           </aside>
         </div>
       </main>
+      <ModifyBookingSheet
+        booking={modifyingBooking}
+        onOpenChange={(open) => {
+          if (!open) setModifyingBooking(null);
+        }}
+        onCompleted={(kind, ref, target) =>
+          setModifyNotice({
+            kind,
+            message:
+              kind === "rebooked"
+                ? t("bookings.rebookedNotice", { ref, target })
+                : t("bookings.rescheduledNotice", { ref, target }),
+          })
+        }
+      />
     </CitizenLayout>
   );
 }

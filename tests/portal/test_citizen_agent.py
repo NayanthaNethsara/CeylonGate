@@ -427,3 +427,23 @@ async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> N
     log_entries = log_res.json()
     assert len(log_entries) >= 1
     assert all(isinstance(entry.get("action"), str) and entry["action"] for entry in log_entries)
+
+    bookings_after = await gateway.portal.get("/citizen/bookings", headers=citizen)
+    assert bookings_after.status_code == 200, bookings_after.text
+    targets = {row["id"]: row["target"] for row in bookings_after.json()}
+    assert targets[train_data["booking_id"]] == alt_run
+    assert targets[safari_data["booking_id"]] == alt_slot
+
+    alerts_res = await gateway.portal.get("/citizen/alerts", headers=citizen)
+    assert alerts_res.status_code == 200, alerts_res.text
+    alerts_list = alerts_res.json()
+    assert len(alerts_list) >= 1
+    first_alert_id = alerts_list[0]["alert_id"]
+
+    ack_res = await gateway.portal.post(f"/citizen/alerts/{first_alert_id}/ack", headers=citizen)
+    assert ack_res.status_code == 200, ack_res.text
+    assert ack_res.json()["acknowledged"] is True
+
+    alerts_after = await gateway.portal.get("/citizen/alerts", headers=citizen)
+    assert alerts_after.status_code == 200, alerts_after.text
+    assert all(item["alert_id"] != first_alert_id for item in alerts_after.json())

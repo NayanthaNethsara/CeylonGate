@@ -1,58 +1,50 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
-import { ChoiceToggle } from "@/components/choice-toggle";
-import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Toggle } from "@/components/ui/toggle";
 import { maskNic } from "@/lib/format";
-import { useMe } from "@/lib/queries";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
+import { useCitizenProfile, useMe, useUpdateCitizenPreferences } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-export type CitizenLanguage = "si" | "ta" | "en";
-
-const primaryPages = [
-  { label: "Book Travel", to: "/citizen/book", end: true },
-  { label: "Bookings & Permits", to: "/citizen/bookings", end: true },
-  { label: "Privacy & Data", to: "/citizen/privacy", end: true },
-  { label: "Assistant", to: "/citizen", end: true },
-];
-
-const languages: { value: CitizenLanguage; label: string; lang: string }[] = [
-  { value: "si", label: "සිංහල", lang: "si" },
-  { value: "ta", label: "தமிழ்", lang: "ta" },
-  { value: "en", label: "EN", lang: "en" },
+const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
+  { labelKey: "nav.book", to: "/citizen/book", end: true },
+  { labelKey: "nav.bookings", to: "/citizen/bookings", end: true },
+  { labelKey: "nav.privacy", to: "/citizen/privacy", end: true },
+  { labelKey: "nav.assistant", to: "/citizen", end: true },
 ];
 
 export function CitizenLayout({
-  language,
-  onLanguageChange,
-  footer = SANDBOX_NOTICE,
+  footer,
   viewportFit = false,
   children,
 }: {
-  language?: CitizenLanguage;
-  onLanguageChange?: (language: CitizenLanguage) => void;
   footer?: ReactNode;
   viewportFit?: boolean;
   children: ReactNode;
 }) {
-  const [internalLanguage, setInternalLanguage] = useState<CitizenLanguage>("en");
+  const { locale, syncFromProfile, t } = useI18n();
   const [largeText, setLargeText] = useState(false);
   const me = useMe().data;
+  const profile = useCitizenProfile();
+  const updatePreferences = useUpdateCitizenPreferences();
 
-  const activeLanguage = language ?? internalLanguage;
-  const setLanguage = (next: string) => {
-    const chosen = next as CitizenLanguage;
-    setInternalLanguage(chosen);
-    onLanguageChange?.(chosen);
-  };
+  useEffect(() => {
+    if (profile.data?.preferred_language) {
+      syncFromProfile(profile.data.preferred_language);
+    }
+  }, [profile.data?.preferred_language, syncFromProfile]);
 
   const lockViewport = viewportFit && !largeText;
+  const resolvedFooter = footer ?? t("common.sandboxNotice");
 
   const header = (
     <GovHeader>
       <nav
-        aria-label="Primary"
+        aria-label={t("nav.primaryLabel")}
         className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"
       >
         <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
@@ -70,22 +62,19 @@ export function CitizenLayout({
                   )
                 }
               >
-                {item.label}
+                {t(item.labelKey)}
               </NavLink>
             </li>
           ))}
         </ul>
       </nav>
-      <ChoiceToggle
-        label="Language"
-        choices={languages}
-        value={activeLanguage}
-        onChange={setLanguage}
+      <LanguageSwitcher
+        onSelectLocale={(next) => updatePreferences.mutate({ preferred_language: next })}
       />
       <Toggle
         variant="outline"
         size="sm"
-        aria-label="Larger text"
+        aria-label={t("common.largerText")}
         pressed={largeText}
         onPressedChange={setLargeText}
       >
@@ -93,7 +82,10 @@ export function CitizenLayout({
       </Toggle>
       {me?.name && (
         <span className="hidden border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground sm:inline">
-          {me.name} · <span className="font-mono text-muted-foreground">NIC {maskNic(me.nic)}</span>
+          {me.name} ·{" "}
+          <span className="font-mono text-muted-foreground">
+            {t("common.nicLabel")} {maskNic(me.nic)}
+          </span>
         </span>
       )}
       <SignOutButton />
@@ -101,16 +93,13 @@ export function CitizenLayout({
   );
 
   const body = (
-    <div
-      lang={activeLanguage}
-      className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}
-    >
+    <div lang={locale} className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}>
       {children}
     </div>
   );
 
   return (
-    <PortalShell viewportFit={lockViewport} footer={footer} header={header}>
+    <PortalShell viewportFit={lockViewport} footer={resolvedFooter} header={header}>
       {body}
     </PortalShell>
   );

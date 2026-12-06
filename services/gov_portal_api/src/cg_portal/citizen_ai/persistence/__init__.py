@@ -13,6 +13,7 @@ from cg_portal.citizen_ai.persistence.store import (
     pop_pending_action,
     record_trip_fact,
     save_session_state,
+    update_memory_language,
     upsert_active_request,
     upsert_memory_companions,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "pop_pending_action",
     "record_trip_fact",
     "save_session_state",
+    "update_memory_language",
     "upsert_active_request",
     "upsert_memory_companions",
 ]

@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatColomboDateTime, maskNic } from "@/lib/format";
+import { maskNic } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useAddCitizenCompanion,
   useCitizenConsents,
@@ -20,6 +21,7 @@ import {
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 export function PrivacyPage() {
+  const { t, formatDateTime, formatStatus, formatAction, localizeApiError } = useI18n();
   const profile = useCitizenProfile();
   const addCompanion = useAddCitizenCompanion();
   const dataLog = useDataLog();
@@ -62,15 +64,15 @@ export function PrivacyPage() {
         className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8"
       >
         <PageHeader
-          eyebrow="පෞද්ගලිකත්වය · Privacy & Data"
-          title="Consents, data access log & notifications"
-          description="Control which businesses can act for you and review every recorded access to your government records."
+          eyebrow={t("privacy.eyebrow")}
+          title={t("privacy.title")}
+          description={t("privacy.description")}
         />
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <section className="flex min-w-0 flex-col gap-5">
-            <SectionCard title="Family & travel companions">
-              <div lang="en" className="flex flex-col gap-4">
+            <SectionCard title={t("privacy.companionsTitle")}>
+              <div className="flex flex-col gap-4">
                 {companions.length > 0 ? (
                   <ul className="flex flex-col gap-2">
                     {companions.map((companion) => (
@@ -89,7 +91,7 @@ export function PrivacyPage() {
                           </span>
                         </span>
                         <span className="font-mono text-xs text-muted-foreground">
-                          NIC {maskNic(companion.nic_no)}
+                          {t("common.nicLabel")} {maskNic(companion.nic_no)}
                         </span>
                       </li>
                     ))}
@@ -97,24 +99,24 @@ export function PrivacyPage() {
                 ) : (
                   <Note>
                     {profile.isPending
-                      ? "Loading saved companions…"
-                      : "No companions saved yet. Add family members for faster train and safari bookings."}
+                      ? t("privacy.loadingCompanions")
+                      : t("privacy.emptyCompanions")}
                   </Note>
                 )}
 
                 {addCompanion.error && (
                   <Alert variant="destructive" role="alert">
-                    <AlertDescription>{addCompanion.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(addCompanion.error)}</AlertDescription>
                   </Alert>
                 )}
 
                 <form
                   onSubmit={handleAddCompanion}
-                  aria-label="Add family companion"
+                  aria-label={t("privacy.companionsTitle")}
                   className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-3 sm:items-end"
                 >
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="comp-name">Full name</Label>
+                    <Label htmlFor="comp-name">{t("privacy.companionFullName")}</Label>
                     <Input
                       id="comp-name"
                       name="name"
@@ -125,7 +127,7 @@ export function PrivacyPage() {
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="comp-nic">NIC number</Label>
+                    <Label htmlFor="comp-nic">{t("privacy.companionNic")}</Label>
                     <Input
                       id="comp-nic"
                       name="nic_no"
@@ -140,31 +142,33 @@ export function PrivacyPage() {
                   </div>
                   <div className="flex gap-2">
                     <div className="flex flex-1 flex-col gap-1.5">
-                      <Label htmlFor="comp-relation">Relation</Label>
+                      <Label htmlFor="comp-relation">{t("privacy.companionRelation")}</Label>
                       <Input
                         id="comp-relation"
                         name="relation"
                         required
                         value={compRelation}
                         onChange={(event) => setCompRelation(event.target.value)}
-                        placeholder="Sister"
+                        placeholder={t("privacy.companionRelationPlaceholder")}
                       />
                     </div>
                     <Button type="submit" disabled={addCompanion.isPending} className="self-end">
                       <UserPlusIcon aria-hidden="true" />
-                      {addCompanion.isPending ? "Saving…" : "Add"}
+                      {addCompanion.isPending
+                        ? t("privacy.companionSaving")
+                        : t("privacy.companionSave")}
                     </Button>
                   </div>
                 </form>
               </div>
             </SectionCard>
 
-            <SectionCard title="Partner consents">
-              <div id="consents" lang="en" className="flex flex-col gap-3">
+            <SectionCard title={t("privacy.consentsTitle")}>
+              <div id="consents" className="flex flex-col gap-3">
                 {(withdrawConsent.error ?? withdrawAll.error) && (
                   <Alert variant="destructive" role="alert">
                     <AlertDescription>
-                      {(withdrawConsent.error ?? withdrawAll.error)?.message}
+                      {localizeApiError(withdrawConsent.error ?? withdrawAll.error)}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -184,8 +188,8 @@ export function PrivacyPage() {
                           }
                         >
                           {withdrawAll.isPending
-                            ? "Revoking…"
-                            : `Confirm revoke all (${activeConsents.length})`}
+                            ? t("privacy.revoking")
+                            : t("privacy.confirmRevokeAll", { count: activeConsents.length })}
                         </Button>
                         <Button
                           type="button"
@@ -194,7 +198,7 @@ export function PrivacyPage() {
                           disabled={withdrawAll.isPending}
                           onClick={() => setConfirmRevokeAll(false)}
                         >
-                          Cancel
+                          {t("common.cancel")}
                         </Button>
                       </>
                     ) : (
@@ -204,7 +208,7 @@ export function PrivacyPage() {
                         size="sm"
                         onClick={() => setConfirmRevokeAll(true)}
                       >
-                        Revoke all access
+                        {t("privacy.revokeAll")}
                       </Button>
                     )}
                   </div>
@@ -220,7 +224,7 @@ export function PrivacyPage() {
                           {consent.partner_name}
                         </span>
                         <Badge variant={consent.status === "in_use" ? "secondary" : "outline"}>
-                          {consent.status.replace(/_/g, " ")}
+                          {formatStatus(consent.status)}
                         </Badge>
                       </div>
                       <span className="text-xs text-muted-foreground">
@@ -235,23 +239,21 @@ export function PrivacyPage() {
                           disabled={withdrawConsent.isPending}
                           onClick={() => withdrawConsent.mutate({ id: consent.id })}
                         >
-                          Withdraw consent
+                          {t("privacy.withdraw")}
                         </Button>
                       )}
                     </div>
                   ))
                 ) : (
                   <Note>
-                    {consents.isPending
-                      ? "Loading partner consents…"
-                      : "You have not granted consent to any business."}
+                    {consents.isPending ? t("privacy.loadingConsents") : t("privacy.emptyConsents")}
                   </Note>
                 )}
               </div>
             </SectionCard>
 
-            <SectionCard title="Service notifications">
-              <div lang="en" className="flex flex-col gap-3">
+            <SectionCard title={t("privacy.notificationsTitle")}>
+              <div className="flex flex-col gap-3">
                 {(notifications.data?.length ?? 0) > 0 ? (
                   notifications.data?.map((item) => (
                     <div
@@ -264,7 +266,7 @@ export function PrivacyPage() {
                           {item.subject}
                         </span>
                         <span className="font-mono text-xs text-muted-foreground">
-                          {formatColomboDateTime(item.created_at)}
+                          {formatDateTime(item.created_at)}
                         </span>
                       </div>
                       <p className="text-xs leading-relaxed text-muted-foreground">{item.body}</p>
@@ -273,8 +275,8 @@ export function PrivacyPage() {
                 ) : (
                   <Note>
                     {notifications.isPending
-                      ? "Loading email notifications…"
-                      : "No notifications yet."}
+                      ? t("privacy.loadingNotifications")
+                      : t("privacy.emptyNotifications")}
                   </Note>
                 )}
               </div>
@@ -282,20 +284,20 @@ export function PrivacyPage() {
           </section>
 
           <aside className="flex min-w-0 flex-col gap-4">
-            <SectionCard title="ඔබේ දත්ත · Who used your data">
-              <div lang="en">
+            <SectionCard title={t("privacy.dataLogTitle")}>
+              <div>
                 {(dataLog.data?.length ?? 0) > 0 ? (
                   <KeyValueList
                     items={
                       dataLog.data?.map((entry) => ({
-                        label: `${entry.what} (${entry.outcome})`,
-                        value: formatColomboDateTime(entry.ts),
+                        label: `${formatAction(entry.action, entry.what)} (${formatStatus(entry.outcome)})`,
+                        value: formatDateTime(entry.ts),
                       })) ?? []
                     }
                   />
                 ) : (
                   <Note>
-                    {dataLog.isPending ? "Loading data access log…" : "No recorded actions yet."}
+                    {dataLog.isPending ? t("privacy.loadingDataLog") : t("privacy.emptyDataLog")}
                   </Note>
                 )}
               </div>

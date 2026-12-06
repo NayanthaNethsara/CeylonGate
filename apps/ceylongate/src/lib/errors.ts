@@ -1,70 +1,136 @@
-const AUTH_ERROR_RULES: [RegExp, string][] = [
+export type AuthErrorKey =
+  | "errors.auth.invalid_credentials"
+  | "errors.auth.invalid_otp"
+  | "errors.auth.account_locked"
+  | "errors.auth.account_disabled"
+  | "errors.auth.app_native_disabled"
+  | "errors.auth.session_expired"
+  | "errors.auth.access_denied"
+  | "errors.auth.invalid_scope"
+  | "errors.auth.invalid_request"
+  | "errors.auth.server_error"
+  | "errors.auth.network_error"
+  | "errors.auth.default";
+
+export type HttpErrorKey =
+  | "errors.http.offline"
+  | "errors.http.401"
+  | "errors.http.403"
+  | "errors.http.404"
+  | "errors.http.422"
+  | "errors.http.429"
+  | "errors.http.500"
+  | "errors.http.generic";
+
+const AUTH_ERROR_RULES: [RegExp, AuthErrorKey][] = [
   [
     /login\.fail\.message|invalid\.?credentials|authentication\.?fail|ABA-60002|invalid_grant/i,
-    "Incorrect username, password, or verification code. Check your details and try again.",
+    "errors.auth.invalid_credentials",
   ],
   [
     /invalid\.?otp|sms\.otp\.verification\.failed|email\.otp|totp\.verification\.failed|invalid\.?totp|otp\.expired|code\.expired/i,
-    "The verification code is incorrect or has expired. Enter a fresh code and try again.",
+    "errors.auth.invalid_otp",
   ],
   [
     /account\.locked|user\.account\.locked|max\.?attempts|attempts\.exceeded/i,
-    "This account is temporarily locked after too many failed attempts. Try again later or contact your administrator.",
+    "errors.auth.account_locked",
   ],
   [
     /account\.disabled|user\.account\.disabled|user\.not\.found|account\.pending/i,
-    "This account could not be found or is inactive. Check your details or contact your administrator.",
+    "errors.auth.account_disabled",
   ],
-  [
-    /app[- ]native|ABA-60001|direct response mode/i,
-    "App-native sign-in is not enabled for this portal. Use the identity server sign-in page below.",
-  ],
-  [
-    /flow\s*id|ABA-60004|invalid_flow/i,
-    "Your sign-in session expired. Restart sign-in to continue.",
-  ],
-  [/access_denied/i, "Sign-in was cancelled or access was denied."],
-  [/invalid_scope/i, "Requested portal permissions were not accepted by the identity server."],
+  [/app[- ]native|ABA-60001|direct response mode/i, "errors.auth.app_native_disabled"],
+  [/flow\s*id|ABA-60004|invalid_flow/i, "errors.auth.session_expired"],
+  [/access_denied/i, "errors.auth.access_denied"],
+  [/invalid_scope/i, "errors.auth.invalid_scope"],
   [
     /invalid_request|unauthorized_client|unsupported_response_type|invalid_client/i,
-    "The sign-in request was rejected by the identity server. Please try again.",
+    "errors.auth.invalid_request",
   ],
-  [
-    /server_error|temporarily_unavailable/i,
-    "The government identity server is temporarily unavailable. Try again shortly.",
-  ],
-  [
-    /failed to fetch|networkerror|load failed|network request failed/i,
-    "Could not reach the government identity server. Check your connection and try again.",
-  ],
+  [/server_error|temporarily_unavailable/i, "errors.auth.server_error"],
+  [/failed to fetch|networkerror|load failed|network request failed/i, "errors.auth.network_error"],
 ];
+
+const AUTH_ENGLISH: Record<AuthErrorKey, string> = {
+  "errors.auth.invalid_credentials":
+    "Incorrect username, password, or verification code. Check your details and try again.",
+  "errors.auth.invalid_otp":
+    "The verification code is incorrect or has expired. Enter a fresh code and try again.",
+  "errors.auth.account_locked":
+    "This account is temporarily locked after too many failed attempts. Try again later or contact your administrator.",
+  "errors.auth.account_disabled":
+    "This account could not be found or is inactive. Check your details or contact your administrator.",
+  "errors.auth.app_native_disabled":
+    "App-native sign-in is not enabled for this portal. Use the identity server sign-in page below.",
+  "errors.auth.session_expired": "Your sign-in session expired. Restart sign-in to continue.",
+  "errors.auth.access_denied": "Sign-in was cancelled or access was denied.",
+  "errors.auth.invalid_scope":
+    "Requested portal permissions were not accepted by the identity server.",
+  "errors.auth.invalid_request":
+    "The sign-in request was rejected by the identity server. Please try again.",
+  "errors.auth.server_error":
+    "The government identity server is temporarily unavailable. Try again shortly.",
+  "errors.auth.network_error":
+    "Could not reach the government identity server. Check your connection and try again.",
+  "errors.auth.default": "Sign-in could not be completed. Check your details and try again.",
+};
 
 const UNRESOLVED_KEY_PATTERN = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i;
 const VENDOR_CODE_PATTERN = /^[A-Z]{2,5}-\d{4,6}$/;
-const DEFAULT_AUTH_ERROR = "Sign-in could not be completed. Check your details and try again.";
 
-export function formatAuthError(raw: unknown, fallback = DEFAULT_AUTH_ERROR): string {
-  const text =
-    raw instanceof Error ? raw.message.trim() : typeof raw === "string" ? raw.trim() : "";
-  if (!text) return fallback;
+function rawErrorText(raw: unknown): string {
+  return raw instanceof Error ? raw.message.trim() : typeof raw === "string" ? raw.trim() : "";
+}
 
-  for (const [pattern, friendly] of AUTH_ERROR_RULES) {
-    if (pattern.test(text)) return friendly;
+export function resolveAuthErrorKey(raw: unknown): AuthErrorKey | null {
+  const text = rawErrorText(raw);
+  if (!text) return "errors.auth.default";
+  for (const [pattern, key] of AUTH_ERROR_RULES) {
+    if (pattern.test(text)) return key;
   }
-
   if (UNRESOLVED_KEY_PATTERN.test(text) || VENDOR_CODE_PATTERN.test(text)) {
-    return fallback;
+    return "errors.auth.default";
   }
+  return null;
+}
 
-  return text;
+export function resolveAuthStepErrorKey(message: {
+  messageId?: string;
+  message?: string;
+}): AuthErrorKey | null {
+  const combined = `${message.messageId ?? ""} ${message.message ?? ""}`.trim();
+  for (const [pattern, key] of AUTH_ERROR_RULES) {
+    if (pattern.test(combined)) return key;
+  }
+  return resolveAuthErrorKey(message.message || message.messageId);
+}
+
+export function formatAuthError(
+  raw: unknown,
+  fallback = AUTH_ENGLISH["errors.auth.default"],
+): string {
+  const text = rawErrorText(raw);
+  if (!text) return fallback;
+  const key = resolveAuthErrorKey(raw);
+  if (key === "errors.auth.default") return fallback;
+  return key ? AUTH_ENGLISH[key] : text;
 }
 
 export function formatAuthStepMessage(message: { messageId?: string; message?: string }): string {
-  const combined = `${message.messageId ?? ""} ${message.message ?? ""}`.trim();
-  for (const [pattern, friendly] of AUTH_ERROR_RULES) {
-    if (pattern.test(combined)) return friendly;
-  }
+  const key = resolveAuthStepErrorKey(message);
+  if (key) return AUTH_ENGLISH[key];
   return formatAuthError(message.message || message.messageId);
+}
+
+export function resolveHttpErrorKey(status: number): HttpErrorKey {
+  if (status === 0) return "errors.http.offline";
+  if (status === 401) return "errors.http.401";
+  if (status === 403) return "errors.http.403";
+  if (status === 404) return "errors.http.404";
+  if (status === 422) return "errors.http.422";
+  if (status === 429) return "errors.http.429";
+  if (status >= 500) return "errors.http.500";
+  return "errors.http.generic";
 }
 
 export function formatHttpFallback(status: number, serviceLabel = "CeylonGate"): string {

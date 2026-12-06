@@ -672,7 +672,7 @@ export type CitizenNotification = {
   created_at: string;
 };
 
-export type DataLogEntry = { ts: string; what: string; outcome: string };
+export type DataLogEntry = { ts: string; action?: string; what: string; outcome: string };
 
 export type PartnerMe = {
   partner_id: string;

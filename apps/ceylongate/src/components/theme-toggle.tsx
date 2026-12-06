@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n/context";
 
 const THEME_KEY = "cg-theme";
 const THEME_EVENT = "cg-theme-change";
@@ -48,6 +49,7 @@ function setStoredTheme(theme: Theme) {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
+  const { t } = useI18n();
   const isDark = theme === "dark";
 
   return (
@@ -55,13 +57,13 @@ export function ThemeToggle() {
       type="button"
       variant="outline"
       size="sm"
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={isDark ? t("common.switchToLight") : t("common.switchToDark")}
       aria-pressed={isDark}
       onClick={() => setStoredTheme(isDark ? "light" : "dark")}
       className="px-2.5 text-foreground"
     >
       {isDark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
-      <span className="hidden sm:inline">{isDark ? "Light" : "Dark"}</span>
+      <span className="hidden sm:inline">{isDark ? t("common.light") : t("common.dark")}</span>
     </Button>
   );
 }

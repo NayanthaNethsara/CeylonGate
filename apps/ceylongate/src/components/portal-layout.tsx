@@ -22,6 +22,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useStoredAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
 export type NavItem = { label: string; to: string; icon?: LucideIcon };
@@ -35,12 +36,13 @@ export type PortalNav = {
 export const SANDBOX_NOTICE = "Prototype. Ministry systems are sandboxed.";
 
 function SkipToContent() {
+  const { t } = useI18n();
   return (
     <a
       href="#main-content"
       className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
     >
-      Skip to main content
+      {t("common.skipToContent")}
     </a>
   );
 }

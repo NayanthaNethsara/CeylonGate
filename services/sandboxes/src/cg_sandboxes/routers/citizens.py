@@ -25,6 +25,10 @@ class CompanionIn(BaseModel):
     relation: str = Field(min_length=2, max_length=32)
 
 
+class CitizenPreferencesIn(BaseModel):
+    preferred_language: Literal["si", "ta", "en"]
+
+
 class CitizenOut(BaseModel):
     nic_no: str
     name: str
@@ -65,6 +69,19 @@ async def read_citizen(nic_no: str, session: Session) -> CitizenOut:
         preferred_language=citizen.preferred_language,
         companions=[CompanionOut(**item) for item in (citizen.companions or [])],
     )
+
+
+@router.patch("/{nic_no}", response_model=CitizenOut)
+async def update_citizen_preferences(
+    nic_no: str, body: CitizenPreferencesIn, session: Session
+) -> CitizenOut:
+    repo = CitizenRepository(session)
+    citizen = await repo.get_citizen(nic_no.upper())
+    if citizen is None:
+        raise CGError("NOT_FOUND", "No citizen record for this NIC")
+    citizen.preferred_language = body.preferred_language
+    await repo.commit()
+    return await read_citizen(nic_no, session)
 
 
 @router.post("/{nic_no}/companions", response_model=CitizenOut, status_code=201)

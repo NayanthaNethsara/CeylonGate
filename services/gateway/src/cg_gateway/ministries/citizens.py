@@ -26,3 +26,7 @@ async def acknowledge_alert(nic: str, alert_id: str) -> dict[str, Any]:
 
 async def add_companion(nic: str, companion: dict[str, Any]) -> dict[str, Any]:
     return await _call(nic, "POST", "/companions", json=companion)
+
+
+async def update_preferences(nic: str, preferred_language: str) -> dict[str, Any]:
+    return await _call(nic, "PATCH", json={"preferred_language": preferred_language})

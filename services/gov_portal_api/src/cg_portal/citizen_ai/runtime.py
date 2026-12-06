@@ -275,8 +275,10 @@ async def reply_group_safari_request(
     """Accept or decline a wildlife warden's counter-offer start time via A2A."""
     owner_ref = user_ref(nic)
     clean_task = task_id.strip()
-    resolved_summary = summary.strip() if summary else (
-        f"{'Accepted' if accept else 'Declined'} group safari offer for {clean_task}"
+    resolved_summary = (
+        summary.strip()
+        if summary
+        else (f"{'Accepted' if accept else 'Declined'} group safari offer for {clean_task}")
     )
     current = parse_a2a_task(
         await call_citizen_a2a(

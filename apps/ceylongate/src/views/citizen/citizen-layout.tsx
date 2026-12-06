@@ -15,7 +15,7 @@ const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
   { labelKey: "nav.services", to: "/citizen/services", end: false },
   { labelKey: "nav.bookings", to: "/citizen/bookings", end: true },
   { labelKey: "nav.privacy", to: "/citizen/privacy", end: true },
-  { labelKey: "nav.assistant", to: "/citizen", end: true },
+  { labelKey: "nav.assistant", to: "/citizen/assistant", end: true },
 ];
 
 export function CitizenLayout({

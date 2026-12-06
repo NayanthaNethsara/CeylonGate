@@ -76,7 +76,7 @@ const audienceConfigs: {
     labelKey: "login.audience.citizen",
     sublabel: "පුරවැසි",
     sublabelLang: "si",
-    destination: "/citizen",
+    destination: "/citizen/services",
     hintKey: "login.hint.citizen",
     fields: [
       { id: "nic", labelKey: "login.field.nic", defaultValue: "903450342V", isIdentifier: true },

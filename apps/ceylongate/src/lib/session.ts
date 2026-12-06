@@ -2,7 +2,7 @@ import { ApiError, gatewayApi, portal, type Me, type PartnerMe } from "@/lib/api
 import { sanitizeReturnTo } from "@/lib/auth";
 
 export type SessionIdentity =
-  | { kind: "citizen"; me: Me; home: "/citizen" }
+  | { kind: "citizen"; me: Me; home: "/citizen/services" }
   | { kind: "staff"; me: Me; tools: string[]; home: string }
   | { kind: "partner"; partner: PartnerMe; home: "/partner" }
   | { kind: "unassigned" };
@@ -22,7 +22,7 @@ export async function resolveSessionIdentity(
   try {
     const me = await portal<Me>("/me", { token, idToken });
     if (me.kind === "citizen") {
-      return { kind: "citizen", me, home: "/citizen" };
+      return { kind: "citizen", me, home: "/citizen/services" };
     }
     return { kind: "staff", me, tools: me.tools, home: staffHomePath(me.tools) };
   } catch (error) {
@@ -60,6 +60,7 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
 
   if (
     pathname === "/citizen" ||
+    pathname === "/citizen/assistant" ||
     pathname === "/citizen/book" ||
     pathname === "/citizen/services" ||
     pathname.startsWith("/citizen/services/") ||

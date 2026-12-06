@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { HOTEL_AGENT_URL } from "@/lib/api";
+import { formatAuthError, formatHttpFallback } from "@/lib/errors";
 
 export interface StoredAuth {
   accessToken: string;
@@ -245,19 +246,39 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
       code_verifier: verifier,
     });
 
-    const response = await fetch(`${baseUrl}/oauth2/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
-    const data = (await response.json()) as {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/oauth2/token`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        body: body.toString(),
+      });
+    } catch (err) {
+      throw new Error(formatAuthError(err), { cause: err });
+    }
+    const text = await response.text();
+    let data: {
       access_token?: string;
       id_token?: string;
       error_description?: string;
       error?: string;
-    };
+    } = {};
+    try {
+      data = text ? (JSON.parse(text) as typeof data) : {};
+    } catch {
+      data = {};
+    }
     if (!response.ok || !data.access_token) {
-      throw new Error(data.error_description ?? data.error ?? "Token exchange failed");
+      const rawReason = `${data.error ?? ""} ${data.error_description ?? ""}`.trim();
+      throw new Error(
+        formatAuthError(
+          rawReason || formatHttpFallback(response.status),
+          "Token exchange failed. Please sign in again.",
+        ),
+      );
     }
 
     window.sessionStorage.removeItem(VERIFIER_KEY);
@@ -275,13 +296,18 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
 }
 
 export async function signInDemoGuest(): Promise<StoredAuth> {
-  const response = await fetch(`${HOTEL_AGENT_URL}/api/concierge/demo-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: "anna@example.de", name: "Anna Müller" }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${HOTEL_AGENT_URL}/api/concierge/demo-login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "anna@example.de", name: "Anna Müller" }),
+    });
+  } catch (err) {
+    throw new Error(formatHttpFallback(0), { cause: err });
+  }
   if (!response.ok) {
-    throw new Error(`Demo sign-in failed (${response.status})`);
+    throw new Error(formatHttpFallback(response.status));
   }
   const data = (await response.json()) as { access_token: string; name: string };
   const auth = buildAuthFromToken(data.access_token);

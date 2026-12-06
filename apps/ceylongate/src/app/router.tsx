@@ -27,9 +27,21 @@ export const router = createBrowserRouter([
         }),
       },
       {
+        path: "/citizen/book",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/book-page")).BookPage,
+        }),
+      },
+      {
         path: "/citizen/bookings",
         lazy: async () => ({
           Component: (await import("@/views/citizen/bookings-page")).BookingsPage,
+        }),
+      },
+      {
+        path: "/citizen/privacy",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/privacy-page")).PrivacyPage,
         }),
       },
       {

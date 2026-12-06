@@ -232,7 +232,10 @@ export function PoliciesPage() {
             </Alert>
           )}
           {pendingSwitch && (
-            <form onSubmit={submitServiceSwitch} className="border bg-muted/40 p-4">
+            <form
+              onSubmit={submitServiceSwitch}
+              className="border border-border/60 bg-muted/45 p-4"
+            >
               <FieldGroup className="gap-3">
                 <Field>
                   <FieldLabel htmlFor="switch-reason">

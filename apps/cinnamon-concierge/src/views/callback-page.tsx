@@ -5,13 +5,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { consumeReturnTo, exchangeCodeForToken } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 
 export function CallbackPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [exchangeError, setExchangeError] = useState<string | null>(null);
 
-  const providerError = searchParams.get("error_description") ?? searchParams.get("error");
+  const rawProviderError = searchParams.get("error_description") ?? searchParams.get("error");
+  const providerError = rawProviderError ? formatAuthError(rawProviderError) : null;
   const code = searchParams.get("code");
   const state = searchParams.get("state");
   const validationError =
@@ -30,7 +32,7 @@ export function CallbackPage() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setExchangeError(err instanceof Error ? err.message : "Sign-in failed.");
+          setExchangeError(formatAuthError(err));
         }
       });
     return () => {
@@ -41,7 +43,7 @@ export function CallbackPage() {
   const error = validationError ?? exchangeError;
 
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
+    <main className="flex min-h-dvh items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>Cinnamon Life Concierge</CardTitle>

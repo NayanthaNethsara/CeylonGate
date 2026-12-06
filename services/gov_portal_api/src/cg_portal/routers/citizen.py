@@ -1,10 +1,10 @@
-from datetime import datetime
-from typing import Any, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
 from cg_common.web import internal_only
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from cg_portal.access import CurrentCitizen, citizen
@@ -15,7 +15,11 @@ from cg_portal.citizen_ai import (
     handle_a2a_async_update,
 )
 from cg_portal.citizen_ai.notifications import list_mock_emails
-from cg_portal.citizen_ai.persistence import get_session_view
+from cg_portal.citizen_ai.persistence import (
+    delete_session,
+    get_session_view,
+    list_sessions,
+)
 from cg_portal.clients import gateway
 
 router = APIRouter(prefix="/citizen", tags=["citizen"])
@@ -83,9 +87,19 @@ async def cancel_pending(session_id: str, booking_id: str, nic: CurrentCitizen) 
     await cancel_booking(nic, session_id, booking_id)
 
 
+@router.get("/sessions")
+async def sessions(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    return await list_sessions(nic)
+
+
 @router.get("/sessions/{session_id}")
 async def session_detail(session_id: str, nic: CurrentCitizen) -> dict[str, Any]:
     return await get_session_view(nic, session_id)
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+async def remove_session(session_id: str, nic: CurrentCitizen) -> None:
+    await delete_session(nic, session_id)
 
 
 @router.get("/notifications")
@@ -135,6 +149,142 @@ async def acknowledge_alert(alert_id: str, nic: CurrentCitizen) -> dict[str, Any
     return await gateway("POST", f"/internal/citizen/alerts/{alert_id}/ack", actor=citizen(nic))
 
 
+async def _call_citizen_tool(nic: str, tool: str, args: dict[str, Any]) -> Any:
+    return await gateway(
+        "POST", f"/internal/citizen/tools/{tool}", actor=citizen(nic), json={"args": args}
+    )
+
+
+def _citizen_travellers(nic: str, people: int, companion_nics: list[str]) -> list[str]:
+    self_upper = nic.strip().upper()
+    travellers: list[str] = [self_upper]
+    for raw in companion_nics:
+        cleaned = raw.strip().upper()
+        if cleaned and cleaned not in travellers:
+            travellers.append(cleaned)
+    guest_index = 1
+    while len(travellers) < people:
+        travellers.append(f"{self_upper}-G{guest_index}")
+        guest_index += 1
+    return travellers[:people]
+
+
+class CompanionIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    nic_no: str = Field(min_length=5, max_length=20)
+    relation: str = Field(min_length=2, max_length=40)
+
+
+@router.post("/companions")
+async def add_companion(body: CompanionIn, nic: CurrentCitizen) -> dict[str, Any]:
+    return await gateway(
+        "POST",
+        "/internal/citizen/companions",
+        actor=citizen(nic),
+        json={
+            "name": body.name.strip(),
+            "nic_no": body.nic_no.strip().upper(),
+            "relation": body.relation.strip(),
+        },
+    )
+
+
+@router.get("/trains/search")
+async def search_trains(
+    nic: CurrentCitizen,
+    origin: str | None = None,
+    destination: str | None = None,
+    day: Annotated[date | None, Query(alias="date")] = None,
+    pax: Annotated[int, Query(ge=1, le=6)] = 1,
+    travel_class: Annotated[
+        Literal["first", "second", "observation"] | None, Query(alias="class")
+    ] = None,
+) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"pax": pax}
+    if origin and origin.strip():
+        args["origin"] = origin.strip()
+    if destination and destination.strip():
+        args["destination"] = destination.strip()
+    if day is not None:
+        args["date"] = day.isoformat()
+    if travel_class is not None:
+        args["class"] = travel_class
+    result = await _call_citizen_tool(nic, "railways.search_trains", args)
+    return list(result.get("runs", [])) if isinstance(result, dict) else []
+
+
+@router.get("/trains/{train_no}")
+async def train_schedule(train_no: str, nic: CurrentCitizen) -> dict[str, Any]:
+    return await _call_citizen_tool(
+        nic, "railways.get_train_schedule", {"train_no": train_no.strip()}
+    )
+
+
+class TrainBookIn(BaseModel):
+    run_id: str = Field(min_length=1, max_length=80)
+    people: int = Field(default=1, ge=1, le=6)
+    companion_nics: list[str] = Field(default_factory=list)
+
+
+@router.post("/trains/book")
+async def book_train_seats(body: TrainBookIn, nic: CurrentCitizen) -> dict[str, Any]:
+    travellers = _citizen_travellers(nic, body.people, body.companion_nics)
+    return await _call_citizen_tool(
+        nic,
+        "railways.book_seats",
+        {"run_id": body.run_id.strip(), "travellers": travellers},
+    )
+
+
+@router.get("/parks")
+async def list_parks(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    result = await _call_citizen_tool(nic, "wildlife.list_parks", {})
+    return list(result.get("parks", [])) if isinstance(result, dict) else []
+
+
+@router.get("/parks/{park}/status")
+async def park_status_detail(
+    park: str,
+    nic: CurrentCitizen,
+    day: Annotated[date | None, Query(alias="date")] = None,
+) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"park": park.strip().lower()}
+    if day is not None:
+        args["date"] = day.isoformat()
+    result = await _call_citizen_tool(nic, "wildlife.get_park_status", args)
+    return list(result.get("blocks", [])) if isinstance(result, dict) else []
+
+
+@router.get("/wildlife/slots")
+async def search_safari_slots(
+    nic: CurrentCitizen,
+    day: Annotated[date, Query(alias="date")],
+    park: str = "yala",
+    block: str | None = None,
+) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"park": park.strip().lower(), "date": day.isoformat()}
+    if block and block.strip():
+        args["block"] = block.strip()
+    result = await _call_citizen_tool(nic, "wildlife.search_slots", args)
+    return list(result.get("slots", [])) if isinstance(result, dict) else []
+
+
+class SafariBookIn(BaseModel):
+    slot_id: str = Field(min_length=1, max_length=80)
+    people: int = Field(default=1, ge=1, le=6)
+    companion_nics: list[str] = Field(default_factory=list)
+
+
+@router.post("/wildlife/book")
+async def book_safari_permit(body: SafariBookIn, nic: CurrentCitizen) -> dict[str, Any]:
+    travellers = _citizen_travellers(nic, body.people, body.companion_nics)
+    return await _call_citizen_tool(
+        nic,
+        "wildlife.book_permit",
+        {"slot_id": body.slot_id.strip(), "pax": body.people, "travellers": travellers},
+    )
+
+
 @router.get("/park-status")
 async def park_status(_nic: CurrentCitizen) -> list[dict[str, Any]]:
     return await gateway("GET", "/internal/wildlife/parks/yala/status")
@@ -152,6 +302,42 @@ async def _own_booking(nic: str, booking_id: str) -> dict[str, Any]:
     raise CGError("NOT_FOUND", "Booking not found")
 
 
+class TrainRebookIn(BaseModel):
+    new_run_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/bookings/{booking_id}/rebook")
+async def rebook_train(
+    booking_id: str, body: TrainRebookIn, nic: CurrentCitizen
+) -> dict[str, Any]:
+    booking = await _own_booking(nic, booking_id)
+    if booking["service"] != "railways":
+        raise CGError("VALIDATION_ERROR", "Only train bookings can be moved to another train run")
+    return await _call_citizen_tool(
+        nic,
+        "railways.rebook_booking",
+        {"booking_id": booking_id, "new_run_id": body.new_run_id.strip()},
+    )
+
+
+class SafariRescheduleIn(BaseModel):
+    new_slot_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/bookings/{booking_id}/reschedule")
+async def reschedule_safari(
+    booking_id: str, body: SafariRescheduleIn, nic: CurrentCitizen
+) -> dict[str, Any]:
+    booking = await _own_booking(nic, booking_id)
+    if booking["service"] != "wildlife":
+        raise CGError("VALIDATION_ERROR", "Only safari permits can be rescheduled")
+    return await _call_citizen_tool(
+        nic,
+        "wildlife.reschedule_permit",
+        {"permit_no": booking["sandbox_ref"], "new_slot_id": body.new_slot_id.strip()},
+    )
+
+
 @router.post("/bookings/{booking_id}/cancel")
 async def cancel(booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
     booking = await _own_booking(nic, booking_id)
@@ -160,9 +346,7 @@ async def cancel(booking_id: str, nic: CurrentCitizen) -> dict[str, Any]:
         if booking["service"] == "railways"
         else ("wildlife.cancel_permit", {"permit_no": booking["sandbox_ref"]})
     )
-    return await gateway(
-        "POST", f"/internal/citizen/tools/{tool}", actor=citizen(nic), json={"args": args}
-    )
+    return await _call_citizen_tool(nic, tool, args)
 
 
 @router.post("/bookings/{booking_id}/decline-alternative")

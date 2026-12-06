@@ -1,3 +1,5 @@
+import { extractApiError, formatHttpFallback } from "@/lib/errors";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -37,7 +39,7 @@ async function request<T>(base: string, path: string, options: Options = {}): Pr
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new ApiError(0, "UNREACHABLE", "The service is not reachable. Is it running?");
+    throw new ApiError(0, "UNREACHABLE", formatHttpFallback(0));
   }
   const text = await response.text();
   let payload: unknown = null;
@@ -47,12 +49,8 @@ async function request<T>(base: string, path: string, options: Options = {}): Pr
     payload = null;
   }
   if (!response.ok) {
-    const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
-    throw new ApiError(
-      response.status,
-      error?.code ?? "HTTP_ERROR",
-      error?.message ?? `Request failed with ${response.status}`,
-    );
+    const resolved = extractApiError(payload, text, response.status);
+    throw new ApiError(response.status, resolved.code, resolved.message);
   }
   return payload as T;
 }
@@ -571,11 +569,88 @@ export type ConfirmedBooking = {
   outcome?: { permit_nos?: string[]; start_time?: string } | null;
 };
 
+export type CitizenCompanion = {
+  name: string;
+  nic_no: string;
+  relation: string;
+};
+
+export type CitizenProfile = {
+  nic: string;
+  name: string;
+  preferred_language: string;
+  companions: CitizenCompanion[];
+};
+
+export type CitizenTrainRun = {
+  run_id: string;
+  train_no: string;
+  name: string;
+  origin: string;
+  destination: string;
+  stops: string[];
+  date: string;
+  depart_time: string;
+  arrive_time: string;
+  class: string;
+  fare_lkr: number;
+  status: string;
+  delay_minutes: number;
+  platform: string | null;
+  cancel_reason: string | null;
+  available_for_you: number;
+  enough_for_party: boolean;
+};
+
+export type CitizenPark = {
+  park_id: string;
+  name: string;
+  district: string;
+  entry_fee_citizen_lkr: number;
+  entry_fee_foreign_lkr: number;
+  jeep_fee_lkr: number;
+  highlights: string[];
+};
+
+export type CitizenSafariSlot = {
+  slot_id: string;
+  block_id: string;
+  block_name: string;
+  block_status: string;
+  date: string;
+  session: string;
+  available_for_you: number;
+};
+
+export type CitizenManualBookResult = {
+  ref: string;
+  booking_id: string;
+  pnr?: string;
+  permit_no?: string;
+  run_id?: string;
+  slot_id?: string;
+  seats?: number;
+  coach?: string | null;
+  seat_numbers?: string[];
+  pax?: number;
+  fare_lkr?: number;
+  fee_lkr?: number;
+  status: string;
+};
+
 export type CitizenSessionMessage = {
   id: number;
   role: "user" | "assistant" | "system";
   content: string;
   tool_trace: ProtocolTraceItem[];
+  created_at: string;
+};
+
+export type CitizenSessionSummary = {
+  session_id: string;
+  title: string;
+  language: "si" | "ta" | "en";
+  last_seen_at: string;
   created_at: string;
 };
 

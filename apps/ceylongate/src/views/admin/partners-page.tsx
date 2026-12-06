@@ -324,12 +324,14 @@ export function PartnersPage() {
                   const pending = partner.status === "pending";
                   return (
                     <TableRow key={partner.id}>
-                      <TableCell className="text-foreground">{partner.name}</TableCell>
-                      <TableCell className="whitespace-normal">
+                      <TableCell className="font-medium text-foreground">{partner.name}</TableCell>
+                      <TableCell className="font-mono text-xs whitespace-normal">
                         {partner.scopes.length > 0 ? partner.scopes.join(" · ") : "None yet"}
                       </TableCell>
-                      <TableCell className="text-right">{partner.calls_today}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right tabular-nums">
+                        {partner.calls_today}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
                         LKR {partner.fees_month_lkr.toLocaleString()}
                       </TableCell>
                       <TableCell className="text-right">

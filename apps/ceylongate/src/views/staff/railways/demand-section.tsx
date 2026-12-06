@@ -147,23 +147,25 @@ function RunControls({
                 <TableRow key={point.run_id}>
                   <TableCell className="text-foreground">{formatColomboDate(point.date)}</TableCell>
                   <TableCell className="flex items-center gap-2">
-                    <span>{point.run_id}</span>
+                    <span className="font-mono text-xs">{point.run_id}</span>
                     {cancelled && <Badge variant="destructive">Cancelled</Badge>}
                     {delayed && <Badge variant="outline">+{point.delay_minutes ?? 0}m delay</Badge>}
                   </TableCell>
-                  <TableCell className="text-right">{point.fare_lkr.toLocaleString()}</TableCell>
-                  <TableCell className="text-right">{point.carriages}</TableCell>
-                  <TableCell className="text-right">{point.capacity}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {point.fare_lkr.toLocaleString()}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{point.carriages}</TableCell>
+                  <TableCell className="text-right tabular-nums">{point.capacity}</TableCell>
                   <TableCell
                     className={
                       loadPct >= thresholdPct
-                        ? "text-right font-semibold text-destructive"
-                        : "text-right"
+                        ? "text-right font-semibold text-destructive tabular-nums"
+                        : "text-right tabular-nums"
                     }
                   >
                     {loadPct}%
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     {point.available_partner} / {point.available_citizen}
                   </TableCell>
                   <TableCell className="text-right">

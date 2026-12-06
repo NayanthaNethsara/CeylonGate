@@ -144,7 +144,7 @@ export function PartnerOverviewPage() {
             {tasks.data?.map((task) => (
               <Item key={task.task_id} variant="outline" size="sm">
                 <ItemContent className="min-w-55">
-                  <ItemTitle>
+                  <ItemTitle className="font-mono text-xs">
                     {task.task_id} · {task.skill}
                   </ItemTitle>
                   <ItemDescription>
@@ -184,7 +184,7 @@ export function PartnerOverviewPage() {
           </CardContent>
           <CardFooter className="justify-between border-t">
             <span className="font-semibold text-foreground">Total</span>
-            <span className="text-lg font-bold text-foreground">
+            <span className="text-lg font-bold text-foreground tabular-nums">
               LKR {totalFee.toLocaleString()}
             </span>
           </CardFooter>

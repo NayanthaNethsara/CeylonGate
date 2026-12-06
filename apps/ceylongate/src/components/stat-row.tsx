@@ -17,17 +17,17 @@ export function StatRow({ stats }: { stats: Stat[] }) {
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-3",
+        "grid grid-cols-2 gap-3.5",
         stats.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
       )}
     >
       {stats.map((stat) => (
         <Card key={stat.label} size="sm">
-          <CardHeader>
-            <CardDescription>{stat.label}</CardDescription>
+          <CardHeader className="gap-1.5">
+            <CardDescription className="text-xs font-medium">{stat.label}</CardDescription>
             <CardTitle
               className={cn(
-                "text-2xl font-bold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl",
+                "text-2xl font-semibold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl sm:text-[26px]",
                 valueTones[stat.tone ?? "default"],
               )}
             >

@@ -239,6 +239,76 @@ async def get_session_view(nic: str, session_id: str) -> dict[str, Any]:
         }
 
 
+def _session_title(first_prompt: str | None, summary: str) -> str:
+    candidate = (first_prompt or summary or "").strip()
+    if not candidate:
+        return "New conversation"
+    single_line = " ".join(candidate.split())
+    return single_line if len(single_line) <= 64 else f"{single_line[:61].rstrip()}..."
+
+
+async def list_sessions(nic: str, limit: int = 25) -> list[dict[str, Any]]:
+    """List recent active sessions for a citizen, titled by first user prompt or summary."""
+    owner_ref = user_ref(nic)
+    now = utcnow()
+    async with get_database().session() as db:
+        rows = list(
+            await db.scalars(
+                select(CitizenSession)
+                .where(CitizenSession.user_ref == owner_ref)
+                .order_by(CitizenSession.last_seen_at.desc())
+                .limit(limit)
+            )
+        )
+        active = [row for row in rows if _ensure_aware(row.expires_at) > now]
+        if not active:
+            return []
+
+        session_ids = [row.id for row in active]
+        msgs = await db.scalars(
+            select(CitizenMessage)
+            .where(
+                CitizenMessage.session_id.in_(session_ids),
+                CitizenMessage.role == "user",
+            )
+            .order_by(CitizenMessage.id.asc())
+        )
+        first_prompt_by_session: dict[str, str] = {}
+        for msg in msgs:
+            if msg.session_id not in first_prompt_by_session:
+                first_prompt_by_session[msg.session_id] = msg.content
+
+        return [
+            {
+                "session_id": row.id,
+                "title": _session_title(first_prompt_by_session.get(row.id), row.summary),
+                "language": row.language,
+                "last_seen_at": row.last_seen_at,
+                "created_at": row.created_at,
+            }
+            for row in active
+        ]
+
+
+async def delete_session(nic: str, session_id: str) -> None:
+    """Delete a citizen-owned session and its messages and pending actions."""
+    owner_ref = user_ref(nic)
+    async with get_database().session() as db:
+        session_row = await db.get(CitizenSession, session_id)
+        if session_row is None or session_row.user_ref != owner_ref:
+            raise CGError("NOT_FOUND", "Session not found")
+        for msg in await db.scalars(
+            select(CitizenMessage).where(CitizenMessage.session_id == session_id)
+        ):
+            await db.delete(msg)
+        for pending in await db.scalars(
+            select(CitizenPendingAction).where(CitizenPendingAction.session_id == session_id)
+        ):
+            await db.delete(pending)
+        await db.delete(session_row)
+        await db.commit()
+
+
 async def latest_session_for_user(owner_ref: str) -> CitizenSession | None:
     """Find the most recently active non-expired session for a citizen user_ref."""
     now = utcnow()

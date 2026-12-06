@@ -2,13 +2,14 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
-  --font-sans: var(--font-mono);
-  --font-heading: var(--font-mono);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -26,9 +27,24 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
+  --color-identity: var(--identity);
+  --color-identity-accent: var(--identity-accent);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -40,30 +56,95 @@
 }
 
 :root {
-  --radius: 0;
+  --radius: 0.625rem;
+  --target-size: 24px;
 
-  --background: #fcfaf7;
-  --foreground: #21170f;
-  --card: #fcfaf7;
-  --card-foreground: #21170f;
-  --popover: #fcfaf7;
-  --popover-foreground: #21170f;
-  --primary: #8a3f16;
-  --primary-foreground: #fcfaf7;
-  --secondary: #f3ebe3;
-  --secondary-foreground: #21170f;
-  --muted: #f3ebe3;
-  --muted-foreground: #6e5a4b;
-  --accent: #f3ebe3;
-  --accent-foreground: #21170f;
-  --destructive: #b0322a;
-  --success: #2a6b4f;
-  --border: rgb(33 23 15 / 0.12);
-  --input: rgb(33 23 15 / 0.24);
-  --ring: #8a3f16;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: #9c4217;
+  --primary-foreground: #ffffff;
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.46 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --success: #146c43;
+  --identity: #7a1c2e;
+  --identity-accent: #c68b1e;
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: #9c4217;
+
+  --chart-1: #9c4217;
+  --chart-2: #c68b1e;
+  --chart-3: #146c43;
+  --chart-4: #7a1c2e;
+  --chart-5: #bd2d24;
+
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: #9c4217;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: #9c4217;
 
   color-scheme: light;
   accent-color: var(--primary);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: #e5854f;
+  --primary-foreground: #1d0c04;
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --success: #38c284;
+  --identity: #c94a62;
+  --identity-accent: #e6b347;
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: #e5854f;
+
+  --chart-1: #e5854f;
+  --chart-2: #e6b347;
+  --chart-3: #38c284;
+  --chart-4: #c94a62;
+  --chart-5: #ff6b61;
+
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: #e5854f;
+  --sidebar-primary-foreground: #1d0c04;
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: #e5854f;
+
+  color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 @layer base {
@@ -71,13 +152,55 @@
     @apply border-border outline-ring/50;
   }
   html {
-    @apply font-mono antialiased;
+    @apply font-sans antialiased;
+    scroll-padding-top: calc(4rem + env(safe-area-inset-top, 0px));
+    text-size-adjust: 100%;
   }
   body {
     @apply bg-background text-foreground;
+    font-size: 14px;
+    overflow-wrap: break-word;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading text-foreground;
+    text-wrap: balance;
+  }
+  p,
+  li {
+    text-wrap: pretty;
+  }
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot="card"],
+  [data-slot="input"],
+  [data-slot="textarea"],
+  [data-slot="button"],
+  [data-slot="alert"] {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

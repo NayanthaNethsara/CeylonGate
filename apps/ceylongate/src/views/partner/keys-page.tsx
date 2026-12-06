@@ -266,9 +266,11 @@ export function KeysPage() {
               <TableBody>
                 {visibleKeys.map((key) => (
                   <TableRow key={key.id}>
-                    <TableCell className="text-foreground">{key.name}</TableCell>
-                    <TableCell>{key.client_id}</TableCell>
-                    <TableCell className="whitespace-normal">{key.scopes.join(" · ")}</TableCell>
+                    <TableCell className="font-medium text-foreground">{key.name}</TableCell>
+                    <TableCell className="font-mono text-xs">{key.client_id}</TableCell>
+                    <TableCell className="font-mono text-xs whitespace-normal">
+                      {key.scopes.join(" · ")}
+                    </TableCell>
                     <TableCell>{formatColomboDate(key.expires_at)}</TableCell>
                     <TableCell>
                       {key.last_used_at ? formatColomboDateTime(key.last_used_at) : "Never"}
@@ -520,7 +522,7 @@ export function KeysPage() {
                         {delivery.status_code !== null ? ` (${delivery.status_code})` : ""}
                       </Badge>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="tabular-nums">
                       {delivery.attempt} / {delivery.max_attempts}
                     </TableCell>
                     <TableCell>{formatColomboDateTime(delivery.delivered_at)}</TableCell>

@@ -17,6 +17,7 @@ import {
 import { SignInDialog } from "@/components/sign-in-dialog";
 import { FormattedText } from "@/components/formatted-text";
 import { ProtocolTrace } from "@/components/protocol-trace";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -46,6 +47,7 @@ import {
   startOAuthLogin,
   useStoredAuth,
 } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 
 type ChatMessage = {
   role: "guest" | "concierge";
@@ -145,7 +147,7 @@ export function ConciergePage() {
     try {
       await startOAuthLogin("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start sign-in.");
+      setError(formatAuthError(err, "Could not start sign-in."));
     }
   }
 
@@ -155,7 +157,7 @@ export function ConciergePage() {
     try {
       await signInDemoGuest();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo sign-in failed.");
+      setError(formatAuthError(err, "Demo sign-in failed."));
     }
   }
 
@@ -245,15 +247,27 @@ export function ConciergePage() {
     : null;
 
   return (
-    <div className="flex min-h-svh flex-col">
-      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+    <div className="flex min-h-dvh flex-col [@media(min-width:1024px)_and_(min-height:600px)]:h-dvh [@media(min-width:1024px)_and_(min-height:600px)]:overflow-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      <div
+        aria-hidden="true"
+        className="h-[3px] w-full bg-gradient-to-r from-identity via-identity-accent to-primary"
+      />
+      <header className="sticky top-0 z-20 border-b border-border/60 bg-background/95 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex items-center gap-3">
             <span className="flex size-9 items-center justify-center bg-primary text-primary-foreground">
               <CompassIcon className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-sm font-semibold">Cinnamon Life Concierge</h1>
+              <h1 className="text-[15px] font-semibold tracking-[-0.015em]">
+                Cinnamon Life Concierge
+              </h1>
               <p className="text-xs text-muted-foreground">Sri Lanka travel studio</p>
             </div>
           </div>
@@ -267,7 +281,7 @@ export function ConciergePage() {
             {auth ? (
               <>
                 <Badge variant="secondary" title={auth.email ?? auth.displayName}>
-                  <span aria-hidden="true" className="size-1.5 bg-success" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                   <span className="max-w-36 truncate">{auth.displayName}</span>
                 </Badge>
                 <Button type="button" variant="ghost" size="sm" onClick={clearStoredAuth}>
@@ -281,12 +295,17 @@ export function ConciergePage() {
                 Sign in
               </Button>
             )}
+            <ThemeToggle />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-4 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_360px]">
-        <div className="flex min-w-0 flex-col gap-4">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto grid min-h-0 w-full max-w-screen-2xl flex-1 gap-4 px-4 py-3 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden"
+      >
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
           {health.isError && (
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden="true" />
@@ -296,15 +315,15 @@ export function ConciergePage() {
             </Alert>
           )}
 
-          <Card className="min-h-[34rem] flex-1">
-            <CardContent className="flex-1 overflow-y-auto">
+          <Card size="sm" className="min-h-[26rem] flex-1 overflow-hidden lg:min-h-0">
+            <CardContent className="min-h-0 flex-1 overflow-y-auto">
               {messages.length === 0 ? (
-                <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 py-8 text-center">
-                  <span className="flex size-12 items-center justify-center bg-primary text-primary-foreground">
-                    <CompassIcon className="size-6" aria-hidden="true" />
+                <div className="mx-auto flex max-w-3xl flex-col items-center gap-4 py-4 text-center">
+                  <span className="flex size-10 items-center justify-center bg-primary text-primary-foreground">
+                    <CompassIcon className="size-5" aria-hidden="true" />
                   </span>
-                  <div className="flex flex-col gap-2">
-                    <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                  <div className="flex flex-col gap-1.5">
+                    <h2 className="text-[clamp(1.35rem,1rem+1.2vw,1.85rem)] font-semibold tracking-[-0.02em]">
                       Where in Sri Lanka shall we take you?
                     </h2>
                     <p className="text-muted-foreground">
@@ -320,9 +339,12 @@ export function ConciergePage() {
                           key={starter.title}
                           type="button"
                           onClick={() => setInput(starter.prompt)}
-                          className="text-left"
+                          className="text-left transition-transform hover:-translate-y-0.5"
                         >
-                          <Card size="sm" className="h-full transition-colors hover:bg-muted">
+                          <Card
+                            size="sm"
+                            className="h-full transition-all hover:border-primary/40 hover:shadow-md"
+                          >
                             <CardHeader>
                               <div className="flex items-center justify-between gap-2">
                                 <Badge variant="secondary">{starter.tag}</Badge>
@@ -345,20 +367,20 @@ export function ConciergePage() {
                         key={index}
                         className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground"
                       >
-                        <p className="text-[10px] tracking-wide uppercase opacity-80">
+                        <p className="text-[10px] font-semibold tracking-wide uppercase opacity-80">
                           {auth?.displayName ?? "Guest"}
                         </p>
-                        <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap">
+                        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap">
                           {message.text}
                         </p>
                       </div>
                     ) : (
                       <div key={index} className="mr-auto flex max-w-2xl items-start gap-3">
-                        <span className="flex size-8 shrink-0 items-center justify-center border bg-muted text-primary">
+                        <span className="flex size-8 shrink-0 items-center justify-center border border-border/60 bg-muted text-primary">
                           <CompassIcon className="size-4" aria-hidden="true" />
                         </span>
-                        <div className="border bg-muted/50 px-4 py-3">
-                          <p className="mb-1.5 text-[10px] tracking-wide text-muted-foreground uppercase">
+                        <div className="border border-border/60 bg-muted/45 px-4 py-3">
+                          <p className="mb-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                             Cinnamon Life Concierge
                           </p>
                           <FormattedText text={message.text} />
@@ -378,7 +400,7 @@ export function ConciergePage() {
               )}
             </CardContent>
 
-            <CardFooter className="flex-col items-stretch gap-3 border-t">
+            <CardFooter className="shrink-0 flex-col items-stretch gap-2.5 border-t border-border/60 bg-card">
               {error && (
                 <Alert variant="destructive">
                   <AlertCircleIcon aria-hidden="true" />
@@ -397,7 +419,10 @@ export function ConciergePage() {
                   )}
                 </Alert>
               )}
-              <form onSubmit={submit} className="flex flex-col gap-2">
+              <form
+                onSubmit={submit}
+                className="flex flex-col gap-2 border border-border bg-muted/35 p-2.5"
+              >
                 <Textarea
                   id="concierge-input"
                   name="message"
@@ -407,8 +432,9 @@ export function ConciergePage() {
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder="Ask the concierge to plan your Sri Lanka trip (Enter to send)"
+                  className="border-0 bg-transparent ring-0 hover:bg-transparent focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {auth ? (
                       <Badge variant="outline" className="text-success">
@@ -431,7 +457,7 @@ export function ConciergePage() {
                       type="button"
                       onClick={() => setInput(DEMO_PROMPT)}
                     >
-                      5-day Ella, Yala & ETA
+                      5-day Ella, Yala &amp; ETA
                     </Button>
                   </div>
                   {auth ? (
@@ -459,8 +485,8 @@ export function ConciergePage() {
           </Card>
         </div>
 
-        <aside className="flex flex-col gap-4">
-          <Card>
+        <aside className="flex min-h-0 flex-col gap-4 lg:overflow-y-auto">
+          <Card size="sm">
             <CardHeader>
               <CardTitle className="text-base">Proposed itinerary</CardTitle>
               <CardDescription>Each item shows which service provides it</CardDescription>
@@ -468,7 +494,10 @@ export function ConciergePage() {
             <CardContent className="flex flex-col gap-3">
               {currentTrip && currentTrip.plan.length > 0 ? (
                 currentTrip.plan.map((item, index) => (
-                  <div key={`${item.source}-${index}`} className="border p-3">
+                  <div
+                    key={`${item.source}-${index}`}
+                    className="border border-border/60 bg-muted/40 p-3.5"
+                  >
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <Badge variant={item.source === "hotel" ? "secondary" : "outline"}>
                         {SOURCE_LABELS[item.source]}
@@ -491,7 +520,7 @@ export function ConciergePage() {
           </Card>
 
           {currentTrip?.consent && (
-            <Card>
+            <Card size="sm">
               <CardHeader>
                 <CardTitle className="text-base">Government consent</CardTitle>
                 <CardDescription>
@@ -521,25 +550,35 @@ export function ConciergePage() {
           )}
 
           {currentTrip && (currentTrip.bookings.length > 0 || currentTrip.tasks.length > 0) && (
-            <Card>
+            <Card size="sm">
               <CardHeader>
                 <CardTitle className="text-base">Confirmed bookings & ETA status</CardTitle>
                 <CardDescription>Live from CeylonGate gateway & Sovereign Agent</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 {currentTrip.bookings.map((booking) => (
-                  <div key={booking.reference} className="border p-2.5 text-xs">
+                  <div
+                    key={booking.reference}
+                    className="border border-border/60 bg-muted/40 p-3 text-xs"
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-foreground">{booking.reference}</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {booking.reference}
+                      </span>
                       <Badge variant="secondary">{SOURCE_LABELS[booking.source]}</Badge>
                     </div>
                     <p className="mt-1 text-muted-foreground">{booking.summary}</p>
                   </div>
                 ))}
                 {currentTrip.tasks.map((task) => (
-                  <div key={task.task_id} className="border p-2.5 text-xs">
+                  <div
+                    key={task.task_id}
+                    className="border border-border/60 bg-muted/40 p-3 text-xs"
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-foreground">{task.task_id}</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {task.task_id}
+                      </span>
                       <Badge variant={task.state === "completed" ? "secondary" : "outline"}>
                         {task.state}
                       </Badge>
@@ -548,7 +587,7 @@ export function ConciergePage() {
                       <p className="mt-1 text-muted-foreground">{task.status_message}</p>
                     )}
                     {task.travellers.length > 0 && (
-                      <ul className="mt-2 flex flex-col gap-1 border-t pt-2">
+                      <ul className="mt-2 flex flex-col gap-1 border-t border-border/60 pt-2">
                         {task.travellers.map((traveller) => (
                           <li
                             key={traveller.traveller}
@@ -572,7 +611,7 @@ export function ConciergePage() {
         </aside>
       </main>
 
-      <footer className="border-t px-4 py-3 text-xs text-muted-foreground sm:px-6">
+      <footer className="border-t border-border/35 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs text-muted-foreground sm:px-6">
         Demo partner, outside government. Ministry systems are sandboxed.
       </footer>
 

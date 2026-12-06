@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { Loader2Icon } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import {
   type LoginAudience,
   type StoredAuth,
 } from "@/lib/auth";
+import { formatAuthError, formatAuthStepMessage } from "@/lib/errors";
 
 const paramLabels: Record<string, string> = {
   username: "Username, NIC number or official email",
@@ -43,7 +44,22 @@ function needsInput(authenticator: Authenticator): boolean {
 }
 
 function isFlowIdError(err: unknown): boolean {
-  return err instanceof Error && /flow\s*id/i.test(err.message);
+  return err instanceof Error && /flow\s*id|sign-in session expired/i.test(err.message);
+}
+
+function retainNonConfidentialValues(
+  authenticator: Authenticator | null,
+  previousValues: Record<string, string>,
+): Record<string, string> {
+  if (!authenticator) return {};
+  const retained: Record<string, string> = {};
+  for (const param of sortedParams(authenticator)) {
+    if (!isConfidential(param) && !/otp|token|code/i.test(param.param)) {
+      const prev = previousValues[param.param];
+      if (prev) retained[param.param] = prev;
+    }
+  }
+  return retained;
 }
 
 export function NativeSignIn({
@@ -66,10 +82,18 @@ export function NativeSignIn({
       onSignedIn(result.auth);
       return;
     }
-    setStep(result.step);
-    setValues({});
-    const options = result.step.authenticators;
-    setSelected(result.step.stepType === "AUTHENTICATOR_PROMPT" ? (options[0] ?? null) : null);
+    const nextAuth =
+      result.step.stepType === "AUTHENTICATOR_PROMPT"
+        ? (result.step.authenticators[0] ?? null)
+        : null;
+    setStep((previousStep) => {
+      const isRetry =
+        previousStep?.flowId === result.step.flowId &&
+        nextAuth?.authenticatorId === selected?.authenticatorId;
+      setValues((prevValues) => (isRetry ? retainNonConfidentialValues(nextAuth, prevValues) : {}));
+      return result.step;
+    });
+    setSelected(nextAuth);
   }
 
   async function run(action: () => Promise<FlowResult>) {
@@ -78,7 +102,7 @@ export function NativeSignIn({
     try {
       apply(await action());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed.");
+      setError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -125,7 +149,7 @@ export function NativeSignIn({
       .then((result) => !cancelled && applyInitialStep(result))
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not reach the identity server.");
+          setError(formatAuthError(err, "Could not reach the government identity server."));
         }
       })
       .finally(() => !cancelled && setBusy(false));
@@ -155,40 +179,48 @@ export function NativeSignIn({
     void run(() => submitWithFlowRecovery(step, selected.authenticatorId, values));
   }
 
-  const messages = step?.messages.filter((message) => message.message) ?? [];
+  const rawMessages =
+    step?.messages.filter((message) => message.message || message.messageId) ?? [];
+  const formattedMessages = rawMessages.reduce<{ key: string; type: string; text: string }[]>(
+    (acc, message) => {
+      const text = formatAuthStepMessage(message);
+      if (!acc.some((item) => item.text === text && item.type === message.type)) {
+        acc.push({ key: message.messageId ?? message.message ?? text, type: message.type, text });
+      }
+      return acc;
+    },
+    [],
+  );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {error && (
-        <Alert variant="destructive">
-          <AlertTitle>Sign-in problem</AlertTitle>
-          <AlertDescription className="flex flex-col gap-2">
-            <span>{error}</span>
-            {/app[- ]native/i.test(error) && (
-              <span>
-                If app-native sign-in is not enabled for this application, use the identity server
-                page instead.
-              </span>
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>
+            {error}
+            {!step && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={restartFlow}
+                  className="font-medium underline underline-offset-4"
+                >
+                  Try again
+                </button>
+              </>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              disabled={busy}
-              onClick={restartFlow}
-            >
-              Restart sign-in
-            </Button>
           </AlertDescription>
         </Alert>
       )}
-      {messages.map((message) => (
+      {formattedMessages.map((message) => (
         <Alert
-          key={message.messageId ?? message.message}
+          key={message.key}
+          role={message.type === "ERROR" ? "alert" : "status"}
           variant={message.type === "ERROR" ? "destructive" : "default"}
         >
-          <AlertDescription>{message.message}</AlertDescription>
+          <AlertDescription>{message.text}</AlertDescription>
         </Alert>
       ))}
 
@@ -218,7 +250,7 @@ export function NativeSignIn({
 
       {step && selected && (
         <form onSubmit={submit}>
-          <FieldGroup>
+          <FieldGroup className="gap-3.5">
             {sortedParams(selected).map((param, index) => (
               <Field key={`${selected.authenticatorId}-${param.param}`}>
                 <FieldLabel htmlFor={`auth-${param.param}`}>{labelFor(param)}</FieldLabel>

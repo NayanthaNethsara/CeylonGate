@@ -70,9 +70,22 @@ async def test_profile_companions_and_persistent_bookings(gateway: Gateway) -> N
     permit_pending = ctx.pending[-1]
     assert permit_pending.args["travellers"] == [nic, "926781234V", f"{nic}-G1"]
 
-    # Verify session restore and cross-citizen 404 isolation
+    # Verify session listing, restore, delete, and cross-citizen 404 isolation
     citizen = await gateway.citizen(nic)
     stranger = await gateway.citizen("198845601234")
+    await store.append_message(session_row.id, "user", "Check trains to Ella tomorrow")
+    sessions_list = await gateway.portal.get("/citizen/sessions", headers=citizen)
+    assert sessions_list.status_code == 200
+    assert any(
+        item["session_id"] == session_row.id and "Ella" in item["title"]
+        for item in sessions_list.json()
+    )
+    stranger_sessions = await gateway.portal.get("/citizen/sessions", headers=stranger)
+    assert stranger_sessions.status_code == 200
+    assert all(item["session_id"] != session_row.id for item in stranger_sessions.json())
+    assert (
+        await gateway.portal.delete(f"/citizen/sessions/{session_row.id}", headers=stranger)
+    ).status_code == 404
     assert (
         await gateway.portal.get(f"/citizen/sessions/{session_row.id}", headers=stranger)
     ).status_code == 404
@@ -314,3 +327,87 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
 
     metrics = (await gateway.internal("GET", "/internal/metrics")).json()
     assert metrics["revenue_by_service"].get("wildlife_group", 0) == 0
+
+
+async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> None:
+    nic = "903450342V"
+    citizen = await gateway.citizen(nic)
+
+    added_comp = await gateway.portal.post(
+        "/citizen/companions",
+        json={"name": "Kasun Perera", "nic_no": "941112233V", "relation": "brother"},
+        headers=citizen,
+    )
+    assert added_comp.status_code == 200, added_comp.text
+    assert any(c["name"] == "Kasun Perera" for c in added_comp.json()["companions"])
+
+    runs_res = await gateway.portal.get(
+        "/citizen/trains/search",
+        params={"origin": "Kandy", "destination": "Ella", "date": "2026-12-05", "pax": 2},
+        headers=citizen,
+    )
+    assert runs_res.status_code == 200, runs_res.text
+    runs = runs_res.json()
+    assert any(item["run_id"] == RUN for item in runs)
+    alt_run = next(item["run_id"] for item in runs if item["run_id"] != RUN)
+
+    sched = await gateway.portal.get("/citizen/trains/1005", headers=citizen)
+    assert sched.status_code == 200, sched.text
+    assert sched.json()["train"]["train_no"] == "1005"
+
+    train_book = await gateway.portal.post(
+        "/citizen/trains/book",
+        json={"run_id": RUN, "people": 2, "companion_nics": ["941112233V"]},
+        headers=citizen,
+    )
+    assert train_book.status_code == 200, train_book.text
+    train_data = train_book.json()
+    assert train_data["seats"] == 2
+    assert train_data["pnr"]
+
+    rebooked = await gateway.portal.post(
+        f"/citizen/bookings/{train_data['booking_id']}/rebook",
+        json={"new_run_id": alt_run},
+        headers=citizen,
+    )
+    assert rebooked.status_code == 200, rebooked.text
+    assert rebooked.json()["run_id"] == alt_run
+
+    parks_res = await gateway.portal.get("/citizen/parks", headers=citizen)
+    assert parks_res.status_code == 200, parks_res.text
+    assert any(park["park_id"] == "yala" for park in parks_res.json())
+
+    status_res = await gateway.portal.get("/citizen/parks/yala/status", headers=citizen)
+    assert status_res.status_code == 200, status_res.text
+    assert len(status_res.json()) >= 1
+
+    slots_res = await gateway.portal.get(
+        "/citizen/wildlife/slots",
+        params={"park": "yala", "date": "2026-12-06"},
+        headers=citizen,
+    )
+    assert slots_res.status_code == 200, slots_res.text
+    slots = slots_res.json()
+    assert any(item["slot_id"] == SLOT for item in slots)
+    alt_slot = next(
+        item["slot_id"]
+        for item in slots
+        if item["slot_id"] != SLOT and item["block_status"] == "open"
+    )
+
+    safari_book = await gateway.portal.post(
+        "/citizen/wildlife/book",
+        json={"slot_id": SLOT, "people": 2, "companion_nics": ["941112233V"]},
+        headers=citizen,
+    )
+    assert safari_book.status_code == 200, safari_book.text
+    safari_data = safari_book.json()
+    assert safari_data["permit_no"]
+
+    rescheduled = await gateway.portal.post(
+        f"/citizen/bookings/{safari_data['booking_id']}/reschedule",
+        json={"new_slot_id": alt_slot},
+        headers=citizen,
+    )
+    assert rescheduled.status_code == 200, rescheduled.text
+    assert rescheduled.json()["status"] == "rescheduled"

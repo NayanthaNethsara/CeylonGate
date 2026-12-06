@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
+import { ArrowUpRightIcon, LockIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -23,6 +24,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { isWso2Configured, signInDemo, useStoredAuth } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
 import { useAccessToken, useAnswerConsent, useConsentRequest } from "@/lib/queries";
 
@@ -48,14 +50,17 @@ const disclosures = [
   {
     heading: "Partner will receive",
     text: "Booking numbers, the permit number and the ETA outcome.",
+    icon: ArrowUpRightIcon,
   },
   {
     heading: "Stays with the government",
     text: "Your passport details, travel history and any officer notes.",
+    icon: LockIcon,
   },
   {
     heading: "You can stop this",
     text: "Withdraw at any time. Every use is recorded and you can see it.",
+    icon: ShieldOffIcon,
   },
 ];
 
@@ -80,7 +85,7 @@ export function ConsentPage() {
     try {
       await signInDemo({ email: guestEmail.trim() });
     } catch (error) {
-      setSignInError(error instanceof Error ? error.message : "Sign-in failed.");
+      setSignInError(formatAuthError(error));
     } finally {
       setSigningIn(false);
     }
@@ -100,7 +105,11 @@ export function ConsentPage() {
             </span>
           }
         >
-          {auth && <span className="text-xs text-foreground">Signed in as {auth.displayName}</span>}
+          {auth && (
+            <span className="border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground">
+              Signed in as {auth.displayName}
+            </span>
+          )}
         </GovHeader>
       }
       footer={
@@ -110,10 +119,17 @@ export function ConsentPage() {
         </>
       }
     >
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col justify-center gap-4 px-4 py-4 sm:px-6 lg:px-10 lg:py-5"
+      >
         {!isPreview && !token ? (
-          <Card className="mx-auto w-full max-w-md">
-            <CardHeader>
+          <Card className="mx-auto my-auto w-full max-w-md">
+            <CardHeader className="gap-2">
+              <span className="flex size-10 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
+                <ShieldCheckIcon className="size-5" aria-hidden="true" />
+              </span>
               <CardTitle>Sign in to review this consent request</CardTitle>
               <CardDescription>
                 Verify your identity with the government before approving partner access.
@@ -124,6 +140,7 @@ export function ConsentPage() {
                 <Button
                   type="button"
                   size="lg"
+                  className="w-full"
                   onClick={() =>
                     navigate(`/login?returnTo=${encodeURIComponent(`/consent/${requestId}`)}`)
                   }
@@ -152,7 +169,7 @@ export function ConsentPage() {
                         onChange={(event) => setGuestEmail(event.target.value)}
                       />
                     </Field>
-                    <Button type="submit" size="lg" disabled={signingIn}>
+                    <Button type="submit" size="lg" className="w-full" disabled={signingIn}>
                       {signingIn ? "Signing in…" : "Continue as guest"}
                     </Button>
                   </FieldGroup>
@@ -187,7 +204,7 @@ export function ConsentPage() {
               </Alert>
             )}
 
-            <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
               <Card>
                 <CardHeader>
                   <CardTitle>What you are allowing</CardTitle>
@@ -209,7 +226,7 @@ export function ConsentPage() {
                             <StepIndex>{padIndex(index)}</StepIndex>
                           </ItemMedia>
                           <ItemContent>
-                            <ItemTitle className="text-sm">{item.label}</ItemTitle>
+                            <ItemTitle>{item.label}</ItemTitle>
                             <ItemDescription className="text-foreground">
                               {item.detail}
                             </ItemDescription>
@@ -222,7 +239,7 @@ export function ConsentPage() {
                     <Note>Loading consent items…</Note>
                   )}
                 </CardContent>
-                <CardFooter className="gap-2">
+                <CardFooter className="gap-2.5">
                   {status === "pending" ? (
                     <>
                       <Button
@@ -253,7 +270,7 @@ export function ConsentPage() {
                     </>
                   ) : (
                     <Alert role="status">
-                      <AlertTitle>
+                      <AlertTitle className="text-primary">
                         {status === "allowed" || status === "approved" ? "Allowed" : "Declined"}
                       </AlertTitle>
                       <AlertDescription>
@@ -266,15 +283,23 @@ export function ConsentPage() {
                 </CardFooter>
               </Card>
 
-              <div className="flex flex-col gap-4">
-                {disclosures.map((item) => (
-                  <Card key={item.heading} size="sm">
-                    <CardHeader>
-                      <CardTitle>{item.heading}</CardTitle>
-                      <CardDescription>{item.text}</CardDescription>
-                    </CardHeader>
-                  </Card>
-                ))}
+              <div className="flex flex-col gap-3">
+                {disclosures.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Card key={item.heading} size="sm">
+                      <CardHeader className="gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex size-7 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
+                            <Icon className="size-3.5" aria-hidden="true" />
+                          </span>
+                          <CardTitle>{item.heading}</CardTitle>
+                        </div>
+                        <CardDescription>{item.text}</CardDescription>
+                      </CardHeader>
+                    </Card>
+                  );
+                })}
               </div>
             </div>
           </>

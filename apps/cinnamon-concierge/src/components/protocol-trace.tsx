@@ -20,7 +20,7 @@ export function ProtocolTrace({ steps }: { steps?: ProtocolTraceItem[] }) {
       : `Verified live · ${steps.length} ${steps.length === 1 ? "check" : "checks"}`;
 
   return (
-    <details className="group mt-3 border-t pt-2.5 text-xs">
+    <details className="group mt-3 border-t border-border/40 pt-2.5 text-xs">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon
           aria-hidden="true"
@@ -47,6 +47,7 @@ export function ProtocolTrace({ steps }: { steps?: ProtocolTraceItem[] }) {
                     ? "default"
                     : "secondary"
               }
+              className="font-mono text-[10px]"
             >
               {kindLabels[step.kind]} · {step.name}
             </Badge>

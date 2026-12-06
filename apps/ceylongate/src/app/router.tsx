@@ -28,8 +28,24 @@ export const router = createBrowserRouter([
       },
       {
         path: "/citizen/book",
+        element: <Navigate to="/citizen/services" replace />,
+      },
+      {
+        path: "/citizen/services",
         lazy: async () => ({
-          Component: (await import("@/views/citizen/book-page")).BookPage,
+          Component: (await import("@/views/citizen/services/services-page")).ServicesPage,
+        }),
+      },
+      {
+        path: "/citizen/services/railways",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/services/railways-page")).RailwaysServicePage,
+        }),
+      },
+      {
+        path: "/citizen/services/wildlife",
+        lazy: async () => ({
+          Component: (await import("@/views/citizen/services/wildlife-page")).WildlifeServicePage,
         }),
       },
       {

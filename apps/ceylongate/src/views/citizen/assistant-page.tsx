@@ -523,7 +523,7 @@ export function AssistantPage() {
                 <Note className="border-t border-border/50 pt-3">
                   {t("assistant.manualLinkPrefix")}{" "}
                   <Link
-                    to="/citizen/book"
+                    to="/citizen/services"
                     className="font-medium text-foreground underline underline-offset-4"
                   >
                     {t("assistant.manualLinkLabel")}

@@ -61,6 +61,8 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
   if (
     pathname === "/citizen" ||
     pathname === "/citizen/book" ||
+    pathname === "/citizen/services" ||
+    pathname.startsWith("/citizen/services/") ||
     pathname === "/citizen/bookings" ||
     pathname === "/citizen/privacy"
   ) {

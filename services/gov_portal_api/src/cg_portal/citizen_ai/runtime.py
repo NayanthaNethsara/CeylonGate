@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from cg_common.config import get_settings
+from cg_common.errors import CGError
 from cg_common.ids import user_ref
 from google.adk.events import Event
 from google.adk.runners import Runner
@@ -190,94 +191,163 @@ async def citizen_turn(
     return reply, session_row.id, ctx.trace, pending
 
 
+async def submit_group_safari_request(
+    nic: str,
+    *,
+    block_id: str,
+    on_date: str,
+    jeeps: int,
+    preferred_start: str = "06:00",
+    summary: str | None = None,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Submit an async multi-jeep group safari request via A2A and update scoped memory."""
+    owner_ref = user_ref(nic)
+    clean_block = block_id.strip()
+    clean_start = preferred_start.strip() or "06:00"
+    resolved_summary = (
+        summary.strip()
+        if summary
+        else f"Group safari request: {jeeps} jeep(s) at {clean_block} on {on_date} ({clean_start})"
+    )
+    rpc = await call_citizen_a2a(
+        nic,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": str(uuid.uuid4()),
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {
+                            "data": {
+                                "skill": "group_permit_request",
+                                "block": clean_block,
+                                "date": on_date,
+                                "jeeps": jeeps,
+                                "preferred_start": clean_start,
+                            }
+                        }
+                    ],
+                }
+            },
+        },
+    )
+    parsed = parse_a2a_task(rpc)
+    if parsed.get("error"):
+        raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A request failed"))
+    await store.upsert_active_request(
+        owner_ref,
+        {
+            "task_id": parsed.get("task_id"),
+            "skill": "group_permit_request",
+            "state": parsed.get("state"),
+            "status_message": parsed.get("message") or resolved_summary,
+            "start_time": clean_start,
+        },
+    )
+    if session_id:
+        await store.append_message(
+            session_id,
+            "system",
+            f"Submitted group safari request ({parsed.get('state')}): {resolved_summary}",
+        )
+    await send_mock_email(
+        owner_ref,
+        "a2a.submitted",
+        "Group safari request sent to Wildlife Warden",
+        f"{resolved_summary}\nCurrent status: {parsed.get('state')}",
+        ref_id=parsed.get("task_id"),
+    )
+    return {**parsed, "fee_lkr": 0}
+
+
+async def reply_group_safari_request(
+    nic: str,
+    *,
+    task_id: str,
+    accept: bool,
+    summary: str | None = None,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Accept or decline a wildlife warden's counter-offer start time via A2A."""
+    owner_ref = user_ref(nic)
+    clean_task = task_id.strip()
+    resolved_summary = summary.strip() if summary else (
+        f"{'Accepted' if accept else 'Declined'} group safari offer for {clean_task}"
+    )
+    current = parse_a2a_task(
+        await call_citizen_a2a(
+            nic, {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": clean_task}}
+        )
+    )
+    message: dict[str, Any] = {
+        "messageId": str(uuid.uuid4()),
+        "role": "ROLE_USER",
+        "taskId": clean_task,
+        "parts": [{"data": {"accept": bool(accept)}}],
+    }
+    if current.get("context_id"):
+        message["contextId"] = current["context_id"]
+    rpc = await call_citizen_a2a(
+        nic,
+        {"jsonrpc": "2.0", "id": 2, "method": "SendMessage", "params": {"message": message}},
+    )
+    parsed = parse_a2a_task(rpc)
+    if parsed.get("error"):
+        raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A reply failed"))
+    outcome = parsed.get("outcome") or {}
+    await store.upsert_active_request(
+        owner_ref,
+        {
+            "task_id": clean_task,
+            "skill": "group_permit_request",
+            "state": parsed.get("state"),
+            "status_message": parsed.get("message") or resolved_summary,
+            "start_time": outcome.get("start_time"),
+            "permit_nos": outcome.get("permit_nos", []),
+        },
+    )
+    if session_id:
+        await store.append_message(
+            session_id,
+            "system",
+            f"Group safari decision confirmed ({parsed.get('state')}): {resolved_summary}",
+        )
+    await send_mock_email(
+        owner_ref,
+        "a2a.updated",
+        f"Group safari request {parsed.get('state')}",
+        f"{resolved_summary}\nStatus: {parsed.get('message') or parsed.get('state')}",
+        ref_id=clean_task,
+    )
+    return {**parsed, "fee_lkr": 0}
+
+
 async def _dispatch_confirmed(
     nic: str, owner_ref: str, session_id: str, tool: str, args: dict[str, Any], summary: str
 ) -> dict[str, Any]:
     if tool == "a2a.group_permit_request":
-        rpc = await call_citizen_a2a(
+        return await submit_group_safari_request(
             nic,
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": str(uuid.uuid4()),
-                        "role": "ROLE_USER",
-                        "parts": [{"data": {"skill": "group_permit_request", **args}}],
-                    }
-                },
-            },
+            block_id=str(args.get("block", "")),
+            on_date=str(args.get("date", "")),
+            jeeps=int(args.get("jeeps", 1)),
+            preferred_start=str(args.get("preferred_start", "06:00")),
+            summary=summary,
+            session_id=session_id,
         )
-        parsed = parse_a2a_task(rpc)
-        await store.upsert_active_request(
-            owner_ref,
-            {
-                "task_id": parsed.get("task_id"),
-                "skill": "group_permit_request",
-                "state": parsed.get("state"),
-                "status_message": parsed.get("message") or summary,
-            },
-        )
-        await store.append_message(
-            session_id,
-            "system",
-            f"Submitted group safari request ({parsed.get('state')}): {summary}",
-        )
-        await send_mock_email(
-            owner_ref,
-            "a2a.submitted",
-            "Group safari request sent to Wildlife Warden",
-            f"{summary}\nCurrent status: {parsed.get('state')}",
-            ref_id=parsed.get("task_id"),
-        )
-        return {**parsed, "fee_lkr": 0}
 
     if tool == "a2a.group_permit_reply":
-        task_id = str(args["task_id"])
-        current = parse_a2a_task(
-            await call_citizen_a2a(
-                nic, {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": task_id}}
-            )
-        )
-        message: dict[str, Any] = {
-            "messageId": str(uuid.uuid4()),
-            "role": "ROLE_USER",
-            "taskId": task_id,
-            "parts": [{"data": {"accept": bool(args["accept"])}}],
-        }
-        if current.get("context_id"):
-            message["contextId"] = current["context_id"]
-        rpc = await call_citizen_a2a(
+        return await reply_group_safari_request(
             nic,
-            {"jsonrpc": "2.0", "id": 2, "method": "SendMessage", "params": {"message": message}},
+            task_id=str(args["task_id"]),
+            accept=bool(args["accept"]),
+            summary=summary,
+            session_id=session_id,
         )
-        parsed = parse_a2a_task(rpc)
-        outcome = parsed.get("outcome") or {}
-        await store.upsert_active_request(
-            owner_ref,
-            {
-                "task_id": task_id,
-                "skill": "group_permit_request",
-                "state": parsed.get("state"),
-                "status_message": parsed.get("message") or summary,
-                "start_time": outcome.get("start_time"),
-                "permit_nos": outcome.get("permit_nos", []),
-            },
-        )
-        await store.append_message(
-            session_id,
-            "system",
-            f"Group safari decision confirmed ({parsed.get('state')}): {summary}",
-        )
-        await send_mock_email(
-            owner_ref,
-            "a2a.updated",
-            f"Group safari request {parsed.get('state')}",
-            f"{summary}\nStatus: {parsed.get('message') or parsed.get('state')}",
-            ref_id=task_id,
-        )
-        return {**parsed, "fee_lkr": 0}
 
     if tool == "wildlife.refund":
         result = await gateway(

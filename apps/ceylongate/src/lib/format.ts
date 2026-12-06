@@ -65,6 +65,16 @@ export function formatRelativeDue(iso: string | null | undefined): string {
   return `due in ${days} d`;
 }
 
+export function colomboDateInput(offsetDays = 0): string {
+  const target = new Date(Date.now() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: COLOMBO_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(target);
+}
+
 export function maskNic(nic: string | null | undefined): string {
   if (!nic) return "";
   return `••••${nic.slice(-4)}`;

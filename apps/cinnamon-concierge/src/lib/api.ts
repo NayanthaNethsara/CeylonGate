@@ -1,3 +1,5 @@
+import { formatHttpFallback, resolveApiErrorMessage } from "@/lib/errors";
+
 export interface ProtocolTraceItem {
   name: string;
   kind: "a2a" | "mcp_resource" | "mcp_tool";
@@ -84,28 +86,6 @@ function parseJsonBody(text: string): unknown {
   }
 }
 
-function resolveErrorDetail(payload: unknown, text: string, status: number): string {
-  if (payload && typeof payload === "object") {
-    if ("error" in payload) {
-      const err = (payload as { error?: { message?: unknown } }).error;
-      if (err && typeof err.message === "string" && err.message) {
-        return err.message;
-      }
-    }
-    if ("detail" in payload) {
-      const detail = (payload as { detail?: unknown }).detail;
-      if (typeof detail === "string" && detail) {
-        return detail;
-      }
-    }
-  }
-  const trimmed = text.trim();
-  if (trimmed && !trimmed.startsWith("<") && trimmed.length <= 240) {
-    return trimmed;
-  }
-  return `HTTP ${status}`;
-}
-
 async function apiCall<T>(
   path: string,
   token: string | null,
@@ -118,15 +98,20 @@ async function apiCall<T>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const response = await fetch(`${HOTEL_AGENT_URL}${path}`, {
-    method: options.method ?? (options.body !== undefined ? "POST" : "GET"),
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${HOTEL_AGENT_URL}${path}`, {
+      method: options.method ?? (options.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, formatHttpFallback(0));
+  }
   const text = await response.text();
   const payload = parseJsonBody(text);
   if (!response.ok) {
-    throw new ApiError(response.status, resolveErrorDetail(payload, text, response.status));
+    throw new ApiError(response.status, resolveApiErrorMessage(payload, text, response.status));
   }
   return (payload ?? {}) as T;
 }

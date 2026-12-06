@@ -58,7 +58,12 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
   }
   const pathname = (rawPath.split(/[?#]/)[0] || "/").replace(/\/+$/, "") || "/";
 
-  if (pathname === "/citizen" || pathname === "/citizen/bookings") {
+  if (
+    pathname === "/citizen" ||
+    pathname === "/citizen/book" ||
+    pathname === "/citizen/bookings" ||
+    pathname === "/citizen/privacy"
+  ) {
     return identity.kind === "citizen";
   }
   if (pathname === "/partner" || pathname === "/partner/keys") {

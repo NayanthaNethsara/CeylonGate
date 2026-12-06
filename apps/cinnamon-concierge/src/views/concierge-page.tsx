@@ -47,6 +47,7 @@ import {
   startOAuthLogin,
   useStoredAuth,
 } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 
 type ChatMessage = {
   role: "guest" | "concierge";
@@ -146,7 +147,7 @@ export function ConciergePage() {
     try {
       await startOAuthLogin("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start sign-in.");
+      setError(formatAuthError(err, "Could not start sign-in."));
     }
   }
 
@@ -156,7 +157,7 @@ export function ConciergePage() {
     try {
       await signInDemoGuest();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo sign-in failed.");
+      setError(formatAuthError(err, "Demo sign-in failed."));
     }
   }
 

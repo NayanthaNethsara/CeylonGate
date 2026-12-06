@@ -1,35 +1,35 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { Link } from "react-router";
 import {
   ArrowUpIcon,
   Loader2Icon,
-  MailIcon,
+  MessageSquareIcon,
   MicIcon,
-  RotateCcwIcon,
+  PlusIcon,
   SparklesIcon,
+  Trash2Icon,
   Volume2Icon,
 } from "lucide-react";
 import { SANDBOX_NOTICE } from "@/components/portal-layout";
-import { KeyValueList } from "@/components/section-card";
 import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ApiError,
   type CitizenSessionMessage,
@@ -38,15 +38,15 @@ import {
   type PendingBooking,
   type ProtocolTraceItem,
 } from "@/lib/api";
-import { parkBlockRows } from "@/lib/park-status";
 import {
   useAccessToken,
   useCancelPending,
-  useCitizenNotifications,
   useCitizenParkStatus,
   useCitizenSession,
+  useCitizenSessions,
   useCitizenTurn,
   useConfirmPending,
+  useDeleteCitizenSession,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
@@ -176,7 +176,6 @@ const INPUT_COPY: Record<
 };
 
 export function AssistantPage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [languageOverride, setLanguageOverride] = useState<CitizenLanguage | null>(null);
   const [listening, setListening] = useState(false);
@@ -193,10 +192,11 @@ export function AssistantPage() {
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const parkStatus = useCitizenParkStatus();
+  const sessions = useCitizenSessions();
   const sessionQuery = useCitizenSession(sessionId);
-  const notifications = useCitizenNotifications();
   const confirmPending = useConfirmPending();
   const cancelPending = useCancelPending();
+  const deleteSession = useDeleteCitizenSession();
 
   const isSessionNotFound =
     sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404;
@@ -222,9 +222,29 @@ export function AssistantPage() {
   function resetChat() {
     setSessionId(undefined);
     setOutcomes([]);
+    setLanguageOverride(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     }
+  }
+
+  function selectSession(id: string) {
+    setSessionId(id);
+    setOutcomes([]);
+    setLanguageOverride(null);
+  }
+
+  function handleDeleteSession(id: string) {
+    deleteSession.mutate(
+      { sessionId: id },
+      {
+        onSuccess: () => {
+          if (activeSessionId === id) {
+            resetChat();
+          }
+        },
+      },
+    );
   }
 
   function submitMessage(raw: string) {
@@ -395,6 +415,11 @@ export function AssistantPage() {
     window.speechSynthesis.speak(utterance);
   }
 
+  const sessionItems = (sessions.data ?? []).map((item) => ({
+    value: item.session_id,
+    label: item.title,
+  }));
+
   return (
     <CitizenLayout
       viewportFit
@@ -410,37 +435,95 @@ export function AssistantPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto grid min-h-0 w-full max-w-screen-2xl flex-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden lg:px-8"
+        className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 px-4 py-4 sm:px-6 lg:overflow-hidden"
       >
-        <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-col gap-3">
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-            {entries.length > 0 && (
-              <div className="flex max-w-3xl items-center justify-between">
-                <Eyebrow>සංවාදය · Session</Eyebrow>
-                <Button type="button" variant="ghost" size="sm" onClick={resetChat}>
-                  <RotateCcwIcon aria-hidden="true" />
-                  New chat
+        {(sessionItems.length > 0 || entries.length > 0) && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {sessionItems.length > 0 && (
+                <Select
+                  items={sessionItems}
+                  value={activeSessionId ?? null}
+                  onValueChange={(next) => {
+                    if (next) selectSession(next);
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Past chats"
+                    className="h-8 max-w-xs border-b-0 text-xs"
+                  >
+                    <MessageSquareIcon
+                      className="size-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <SelectValue placeholder="Past chats" />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    {sessionItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {activeSessionId && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Delete current chat"
+                  disabled={deleteSession.isPending}
+                  onClick={() => handleDeleteSession(activeSessionId)}
+                >
+                  <Trash2Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 </Button>
-              </div>
+              )}
+            </div>
+            {(entries.length > 0 || activeSessionId) && (
+              <Button type="button" size="xs" variant="outline" onClick={resetChat}>
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+                New chat
+              </Button>
             )}
-            {entries.length === 0 ? (
-              <Card className="max-w-3xl">
-                <CardHeader className="gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex size-8 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
-                      <SparklesIcon className="size-4" aria-hidden="true" />
-                    </span>
-                    <Eyebrow>පුරවැසි සේවා · Citizen services</Eyebrow>
-                  </div>
-                  <CardTitle className="text-xl leading-snug sm:text-2xl">
-                    Ask in Sinhala, Tamil or English to check trains, Yala blocks, or book seats
-                  </CardTitle>
-                  <CardDescription lang="en">
-                    Uses your protected citizen quota at LKR 0 platform fee. Always confirms with
-                    you before booking.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-2">
+          </div>
+        )}
+
+        {closedBlocks.length > 0 && entries.length === 0 && (
+          <Alert variant="destructive" lang="en" className="shrink-0">
+            <AlertTitle>Yala park notice</AlertTitle>
+            <AlertDescription>
+              {closedBlocks
+                .map(
+                  (block) =>
+                    `${block.name} closed until ${block.closed_to ?? "notice"}${block.reason ? ` (${block.reason})` : ""}`,
+                )
+                .join(" · ")}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+          {entries.length === 0 ? (
+            <Card className="my-auto w-full">
+              <CardHeader className="gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-8 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
+                    <SparklesIcon className="size-4" aria-hidden="true" />
+                  </span>
+                  <Eyebrow>පුරවැසි සේවා · Service Assistant</Eyebrow>
+                </div>
+                <CardTitle className="text-xl leading-snug sm:text-2xl">
+                  Ask in Sinhala, Tamil or English to check trains, Yala blocks, or book seats
+                </CardTitle>
+                <CardDescription lang="en">
+                  Uses your protected citizen quota at LKR 0 platform fee. Always confirms with you
+                  before booking.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <div className="flex flex-wrap gap-2">
                   {STARTERS.map((starter) => (
                     <Button
                       key={starter.label}
@@ -454,275 +537,211 @@ export function AssistantPage() {
                       {starter.label}
                     </Button>
                   ))}
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="flex max-w-3xl flex-col gap-5">
-                {entries.map((entry, index) =>
-                  entry.kind === "system" ? (
-                    <Alert key={index} lang="en" className="bg-primary/6">
-                      <AlertTitle className="text-primary">Government update</AlertTitle>
-                      <AlertDescription>{entry.content}</AlertDescription>
-                    </Alert>
-                  ) : (
-                    <div key={index} className="flex flex-col gap-3">
-                      {entry.question && (
-                        <div className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground">
-                          <p className="text-[10px] font-semibold tracking-wider uppercase opacity-75">
-                            ඔබ · You
-                          </p>
-                          <p className="mt-1 text-sm leading-relaxed">{entry.question}</p>
-                        </div>
-                      )}
-                      <div className="mr-auto w-full max-w-2xl border bg-card p-4">
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
-                          {index === entries.length - 1 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              lang="en"
-                              onClick={toggleReadAloud}
-                              className="text-primary"
-                            >
-                              <Volume2Icon aria-hidden="true" />
-                              {readingAloud ? "Stop reading" : "Read aloud"}
-                            </Button>
-                          )}
-                        </div>
-                        <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                          {entry.reply}
+                </div>
+                <Note lang="en" className="border-t border-border/50 pt-3">
+                  Prefer standard forms without AI?{" "}
+                  <Link
+                    to="/citizen/book"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    Search &amp; book train seats or safari permits directly
+                  </Link>
+                  .
+                </Note>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="flex flex-col gap-5">
+              {entries.map((entry, index) =>
+                entry.kind === "system" ? (
+                  <Alert key={index} lang="en" className="bg-primary/6">
+                    <AlertTitle className="text-primary">Government update</AlertTitle>
+                    <AlertDescription>{entry.content}</AlertDescription>
+                  </Alert>
+                ) : (
+                  <div key={index} className="flex flex-col gap-3">
+                    {entry.question && (
+                      <div className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground">
+                        <p className="text-[10px] font-semibold tracking-wider uppercase opacity-75">
+                          ඔබ · You
                         </p>
-                        {entry.trace.length > 0 && (
-                          <div
+                        <p className="mt-1 text-sm leading-relaxed">{entry.question}</p>
+                      </div>
+                    )}
+                    <div className="mr-auto w-full max-w-2xl border bg-card p-4">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
+                        {index === entries.length - 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
                             lang="en"
-                            className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5"
+                            onClick={toggleReadAloud}
+                            className="text-primary"
                           >
-                            {entry.trace.map((item, traceIndex) => (
-                              <Badge
-                                key={`${item.name}-${traceIndex}`}
-                                variant={item.status === "error" ? "destructive" : "secondary"}
-                                className="font-mono text-[10px]"
-                              >
-                                {TRACE_LABELS[item.kind]} · {item.name}
-                              </Badge>
-                            ))}
-                          </div>
+                            <Volume2Icon aria-hidden="true" />
+                            {readingAloud ? "Stop reading" : "Read aloud"}
+                          </Button>
                         )}
                       </div>
-                    </div>
-                  ),
-                )}
-              </div>
-            )}
-
-            {(pending.length > 0 || outcomes.length > 0) && (
-              <Card lang="en" className="max-w-3xl bg-primary/[0.04]" aria-live="polite">
-                <CardHeader>
-                  <Eyebrow className="text-primary">සැලැස්ම · Plan</Eyebrow>
-                  <CardTitle className="text-lg">
-                    {pending.length > 0 ? "Check and confirm your booking" : "Your bookings"}
-                  </CardTitle>
-                  <CardDescription>
-                    Nothing is booked until you press Confirm. You can cancel any item.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  {planError && (
-                    <Alert variant="destructive">
-                      <AlertDescription>{planError.message}</AlertDescription>
-                    </Alert>
-                  )}
-                  {pending.map((booking) => (
-                    <div key={booking.id} className="flex flex-col gap-3 border bg-card p-3.5">
-                      <p className="text-[15px] font-medium text-foreground">{booking.summary}</p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="lg"
-                          className="min-w-36"
-                          disabled={planBusy}
-                          onClick={() => confirmBooking(booking)}
+                      <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                        {entry.reply}
+                      </p>
+                      {entry.trace.length > 0 && (
+                        <div
+                          lang="en"
+                          className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5"
                         >
-                          {confirmPending.isPending &&
-                          confirmPending.variables?.bookingId === booking.id
-                            ? "Booking…"
-                            : "තහවුරු කරන්න · Confirm"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="lg"
-                          variant="outline"
-                          disabled={planBusy}
-                          onClick={() => cancelBooking(booking)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  {outcomes.map((outcome) => (
-                    <Alert key={outcome.id} role="status">
-                      <AlertTitle
-                        className={cn("font-mono", outcome.kind === "booked" && "text-primary")}
-                      >
-                        {outcome.kind === "booked"
-                          ? bookingReference(outcome.result)
-                          : "No longer waiting"}
-                      </AlertTitle>
-                      <AlertDescription>
-                        {outcome.kind === "booked"
-                          ? outcome.summary
-                          : `${outcome.summary} · ${outcome.message}`}
-                      </AlertDescription>
-                    </Alert>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {turnMutation.error && (
-              <Alert variant="destructive" lang="en" className="max-w-3xl">
-                <AlertTitle>The assistant could not answer</AlertTitle>
-                <AlertDescription>{turnMutation.error.message}</AlertDescription>
-              </Alert>
-            )}
-
-            {speechNote && (
-              <Alert lang="en" className="max-w-3xl">
-                <AlertDescription>{speechNote}</AlertDescription>
-              </Alert>
-            )}
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex max-w-3xl shrink-0 flex-col gap-1.5 pt-1">
-            <div className="flex items-center gap-2.5 border bg-card p-2 shadow-xs">
-              <Button
-                type="button"
-                size="icon-lg"
-                variant={listening ? "destructive" : "secondary"}
-                aria-label={listening ? "Stop listening" : "Tap and speak"}
-                aria-pressed={listening}
-                onClick={toggleListening}
-                className="size-11 shrink-0"
-              >
-                <MicIcon className="size-5" aria-hidden="true" />
-              </Button>
-              <div className="min-w-0 flex-1">
-                <label htmlFor="ask" className="sr-only">
-                  {listening ? inputCopy.listening : inputCopy.idle}
-                </label>
-                <InputGroup className="h-11 border-0 bg-transparent shadow-none ring-0 hover:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
-                  <InputGroupInput
-                    id="ask"
-                    name="message"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={listening ? inputCopy.listening : inputCopy.placeholder}
-                    className="text-sm"
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      type="submit"
-                      variant="default"
-                      size="sm"
-                      disabled={!token || turnMutation.isPending || !draft.trim()}
-                      className="h-8 px-3"
-                    >
-                      {turnMutation.isPending ? (
-                        <Loader2Icon className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <ArrowUpIcon aria-hidden="true" />
+                          {entry.trace.map((item, traceIndex) => (
+                            <Badge
+                              key={`${item.name}-${traceIndex}`}
+                              variant={item.status === "error" ? "destructive" : "secondary"}
+                              className="font-mono text-[10px]"
+                            >
+                              {TRACE_LABELS[item.kind]} · {item.name}
+                            </Badge>
+                          ))}
+                        </div>
                       )}
-                      {inputCopy.send}
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
-              </div>
-            </div>
-            {turnMutation.isPending && (
-              <Note lang="en" className="px-2">
-                Checking live services through the gateway…
-              </Note>
-            )}
-          </form>
-        </section>
-
-        <Card
-          size="sm"
-          aria-label="Live service summary"
-          className="self-start lg:max-h-full lg:overflow-y-auto"
-        >
-          <CardHeader>
-            <CardDescription>සජීවී තත්ත්වය · Live truth</CardDescription>
-            <CardTitle className="text-base">Yala &amp; Railways · Citizen channel</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {closedBlocks.length > 0 && (
-              <Alert variant="destructive">
-                <AlertTitle>වසා ඇති කලාප · Closed blocks</AlertTitle>
-                <AlertDescription>
-                  {closedBlocks
-                    .map(
-                      (block) =>
-                        `${block.name} closed until ${block.closed_to ?? "notice"}${block.reason ? ` (${block.reason})` : ""}`,
-                    )
-                    .join(" · ")}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {parkStatus.data ? (
-              <KeyValueList items={parkBlockRows(parkStatus.data)} />
-            ) : (
-              <Note lang="en">
-                {parkStatus.isPending ? "Loading Yala status…" : "Park status unavailable."}
-              </Note>
-            )}
-
-            <div className="flex items-baseline justify-between border border-border/60 bg-muted/45 px-3.5 py-3">
-              <span className="text-sm font-medium text-foreground">සේවා ගාස්තුව · Platform fee</span>
-              <span className="text-2xl font-bold tracking-tight text-primary tabular-nums">
-                රු. 0
-              </span>
-            </div>
-            <Note lang="en">
-              Citizen bookings use the protected local quota and are logged at zero fee.
-            </Note>
-
-            {(notifications.data?.length ?? 0) > 0 && (
-              <div lang="en" className="flex flex-col gap-2 border-t border-border/40 pt-4">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <MailIcon className="size-3.5" aria-hidden="true" />
-                  <span>Recent email notifications</span>
-                </div>
-                <div className="flex flex-col gap-2">
-                  {notifications.data?.slice(0, 3).map((item) => (
-                    <div
-                      key={item.id}
-                      className="border border-border/60 bg-muted/40 p-2.5 text-xs"
-                    >
-                      <div className="font-medium text-foreground">{item.subject}</div>
-                      <div className="line-clamp-2 text-muted-foreground">{item.body}</div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="flex-col gap-2">
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+
+          {(pending.length > 0 || outcomes.length > 0) && (
+            <Card lang="en" className="bg-primary/[0.04]" aria-live="polite">
+              <CardHeader>
+                <Eyebrow className="text-primary">සැලැස්ම · Plan</Eyebrow>
+                <CardTitle className="text-lg">
+                  {pending.length > 0 ? "Check and confirm your booking" : "Your bookings"}
+                </CardTitle>
+                <CardDescription>
+                  Nothing is booked until you press Confirm. You can cancel any item.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {planError && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertDescription>{planError.message}</AlertDescription>
+                  </Alert>
+                )}
+                {pending.map((booking) => (
+                  <div key={booking.id} className="flex flex-col gap-3 border bg-card p-3.5">
+                    <p className="text-[15px] font-medium text-foreground">{booking.summary}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="lg"
+                        className="min-w-36"
+                        disabled={planBusy}
+                        onClick={() => confirmBooking(booking)}
+                      >
+                        {confirmPending.isPending &&
+                        confirmPending.variables?.bookingId === booking.id
+                          ? "Booking…"
+                          : "තහවුරු කරන්න · Confirm"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="outline"
+                        disabled={planBusy}
+                        onClick={() => cancelBooking(booking)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {outcomes.map((outcome) => (
+                  <Alert key={outcome.id} role="status">
+                    <AlertTitle
+                      className={cn("font-mono", outcome.kind === "booked" && "text-primary")}
+                    >
+                      {outcome.kind === "booked"
+                        ? bookingReference(outcome.result)
+                        : "No longer waiting"}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {outcome.kind === "booked"
+                        ? outcome.summary
+                        : `${outcome.summary} · ${outcome.message}`}
+                    </AlertDescription>
+                  </Alert>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {turnMutation.error && (
+            <Alert variant="destructive" lang="en" role="alert">
+              <AlertTitle>The assistant could not answer</AlertTitle>
+              <AlertDescription>{turnMutation.error.message}</AlertDescription>
+            </Alert>
+          )}
+
+          {speechNote && (
+            <Alert lang="en">
+              <AlertDescription>{speechNote}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex shrink-0 flex-col gap-1.5 pt-1">
+          <div className="flex items-center gap-2.5 border bg-card p-2 shadow-xs">
             <Button
               type="button"
-              size="lg"
-              className="w-full"
-              onClick={() => navigate("/citizen/bookings")}
+              size="icon-lg"
+              variant={listening ? "destructive" : "secondary"}
+              aria-label={listening ? "Stop listening" : "Tap and speak"}
+              aria-pressed={listening}
+              onClick={toggleListening}
+              className="size-11 shrink-0"
             >
-              මගේ වෙන්කිරීම් බලන්න · View my bookings
+              <MicIcon className="size-5" aria-hidden="true" />
             </Button>
-          </CardFooter>
-        </Card>
+            <div className="min-w-0 flex-1">
+              <label htmlFor="ask" className="sr-only">
+                {listening ? inputCopy.listening : inputCopy.idle}
+              </label>
+              <InputGroup className="h-11 border-0 bg-transparent shadow-none ring-0 hover:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+                <InputGroupInput
+                  id="ask"
+                  name="message"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={listening ? inputCopy.listening : inputCopy.placeholder}
+                  className="text-sm"
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    type="submit"
+                    variant="default"
+                    size="sm"
+                    disabled={!token || turnMutation.isPending || !draft.trim()}
+                    className="h-8 px-3"
+                  >
+                    {turnMutation.isPending ? (
+                      <Loader2Icon className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowUpIcon aria-hidden="true" />
+                    )}
+                    {inputCopy.send}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </div>
+          </div>
+          {turnMutation.isPending && (
+            <Note lang="en" className="px-2">
+              Checking live services through the gateway…
+            </Note>
+          )}
+        </form>
       </main>
     </CitizenLayout>
   );

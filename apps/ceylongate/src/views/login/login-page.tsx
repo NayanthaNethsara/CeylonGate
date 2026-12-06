@@ -41,6 +41,7 @@ import {
   sanitizeReturnTo,
   signInDemo,
 } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 import { padIndex } from "@/lib/format";
 import { useApplyPartner } from "@/lib/queries";
 import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
@@ -234,7 +235,7 @@ export function LoginPage() {
       );
       await handleSignedIn(auth.accessToken);
     } catch (error) {
-      setSignInError(error instanceof Error ? error.message : "Sign-in failed.");
+      setSignInError(formatAuthError(error));
     } finally {
       setSigningIn(false);
     }
@@ -310,7 +311,10 @@ export function LoginPage() {
           <CardContent className="flex flex-col gap-4">
             <Tabs
               value={audienceValue}
-              onValueChange={(value) => setAudienceValue(value as Audience)}
+              onValueChange={(value) => {
+                setAudienceValue(value as Audience);
+                setSignInError(null);
+              }}
             >
               <TabsList className="grid h-auto w-full grid-cols-3">
                 {audiences.map((item) => (
@@ -332,21 +336,19 @@ export function LoginPage() {
             </Tabs>
 
             {signInError && (
-              <Alert variant="destructive">
+              <Alert variant="destructive" role="alert">
                 <AlertDescription>{signInError}</AlertDescription>
               </Alert>
             )}
             {identityServer ? (
               <NativeSignIn
-                key={clientIdForAudience(audienceValue)}
+                key={`${audienceValue}-${clientIdForAudience(audienceValue)}`}
                 audience={audienceValue}
                 destination={destination}
                 onSignedIn={(auth) => {
                   void handleSignedIn(auth.accessToken, auth.idToken).catch((error: unknown) => {
                     clearStoredAuth();
-                    setSignInError(
-                      error instanceof Error ? error.message : "Could not load your account role.",
-                    );
+                    setSignInError(formatAuthError(error, "Could not load your account role."));
                   });
                 }}
               />

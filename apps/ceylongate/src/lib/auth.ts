@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { portal } from "@/lib/api";
+import { formatAuthError, formatAuthStepMessage, formatHttpFallback } from "@/lib/errors";
 
 export type LoginAudience = "citizen" | "staff" | "partner";
 
@@ -52,7 +53,7 @@ export type AuthStep = {
 
 type FlowResponse = {
   flowId?: string;
-  flowStatus?: "INCOMPLETE" | "FAILED_INCOMPLETE" | "SUCCESS_COMPLETED";
+  flowStatus?: "INCOMPLETE" | "FAIL_INCOMPLETE" | "FAILED_INCOMPLETE" | "SUCCESS_COMPLETED";
   nextStep?: {
     stepType: AuthStep["stepType"];
     authenticators?: Authenticator[];
@@ -305,6 +306,14 @@ export async function startRedirectLogin(audience: LoginAudience = "citizen"): P
   window.location.assign(`${baseUrl}/oauth2/authorize?${params.toString()}`);
 }
 
+async function fetchIdentityServer(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    throw new Error(formatAuthError(err), { cause: err });
+  }
+}
+
 async function exchangeCode(code: string): Promise<StoredAuth> {
   const { baseUrl, clientId: defaultClientId } = requireWso2Config();
   const clientId = window.sessionStorage.getItem(CLIENT_ID_KEY) || defaultClientId;
@@ -312,9 +321,12 @@ async function exchangeCode(code: string): Promise<StoredAuth> {
   if (!verifier) {
     throw new Error("Sign-in session expired. Please start again.");
   }
-  const response = await fetch(`${baseUrl}/oauth2/token`, {
+  const response = await fetchIdentityServer(`${baseUrl}/oauth2/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Accept-Language": "en-US,en;q=0.9",
+    },
     body: new URLSearchParams({
       grant_type: "authorization_code",
       client_id: clientId,
@@ -323,14 +335,26 @@ async function exchangeCode(code: string): Promise<StoredAuth> {
       code_verifier: verifier,
     }).toString(),
   });
-  const data = (await response.json()) as {
+  const text = await response.text();
+  let data: {
     access_token?: string;
     id_token?: string;
     error_description?: string;
     error?: string;
-  };
+  } = {};
+  try {
+    data = text ? (JSON.parse(text) as typeof data) : {};
+  } catch {
+    data = {};
+  }
   if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description ?? data.error ?? "Token exchange failed");
+    const rawReason = `${data.error ?? ""} ${data.error_description ?? ""}`.trim();
+    throw new Error(
+      formatAuthError(
+        rawReason || formatHttpFallback(response.status, "identity server"),
+        "Token exchange failed. Please sign in again.",
+      ),
+    );
   }
   window.sessionStorage.removeItem(VERIFIER_KEY);
   window.sessionStorage.removeItem(STATE_KEY);
@@ -367,8 +391,9 @@ async function readFlow(response: Response): Promise<FlowResponse> {
     data = {};
   }
   if (!response.ok) {
+    const rawError = `${data.code ?? ""} ${data.description ?? data.message ?? ""}`.trim();
     throw new Error(
-      data.description ?? data.message ?? `Identity server returned ${response.status}`,
+      formatAuthError(rawError || formatHttpFallback(response.status, "identity server")),
     );
   }
   return data;
@@ -379,8 +404,20 @@ async function toFlowResult(data: FlowResponse, fallbackAuthnUrl: string): Promi
   if (data.flowStatus === "SUCCESS_COMPLETED" && code) {
     return { status: "done", auth: await exchangeCode(code) };
   }
+  if (data.flowStatus === "FAIL_INCOMPLETE" || data.flowStatus === "FAILED_INCOMPLETE") {
+    const stepMessage = data.nextStep?.messages?.find((item) => item.message || item.messageId);
+    const reason = stepMessage
+      ? formatAuthStepMessage(stepMessage)
+      : formatAuthError(`${data.code ?? ""} ${data.description ?? data.message ?? ""}`.trim());
+    throw new Error(reason);
+  }
   if (!data.flowId || !data.nextStep) {
-    throw new Error("The identity server did not return a sign-in step.");
+    const reason = `${data.code ?? ""} ${data.description ?? data.message ?? ""}`.trim();
+    throw new Error(
+      reason
+        ? formatAuthError(reason)
+        : "The identity server did not return a sign-in step. Please try again.",
+    );
   }
   const authnLink = data.links?.find((link) => link.name === "authentication");
   return {
@@ -400,10 +437,11 @@ export async function startNativeLogin(audience: LoginAudience = "citizen"): Pro
   const { state, challenge } = await preparePkce(clientId);
   const params = authorizeParams(state, challenge, clientId);
   params.set("response_mode", "direct");
-  const response = await fetch(`${baseUrl}/oauth2/authorize`, {
+  const response = await fetchIdentityServer(`${baseUrl}/oauth2/authorize`, {
     method: "POST",
     headers: {
       Accept: "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: params.toString(),
@@ -416,9 +454,13 @@ export async function submitAuthenticator(
   authenticatorId: string,
   params?: Record<string, string>,
 ): Promise<FlowResult> {
-  const response = await fetch(step.authnUrl, {
+  const response = await fetchIdentityServer(step.authnUrl, {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    headers: {
+      Accept: "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({
       flowId: step.flowId,
       selectedAuthenticator: params ? { authenticatorId, params } : { authenticatorId },

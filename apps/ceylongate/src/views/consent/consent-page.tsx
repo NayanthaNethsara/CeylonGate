@@ -24,6 +24,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { isWso2Configured, signInDemo, useStoredAuth } from "@/lib/auth";
+import { formatAuthError } from "@/lib/errors";
 import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
 import { useAccessToken, useAnswerConsent, useConsentRequest } from "@/lib/queries";
 
@@ -84,7 +85,7 @@ export function ConsentPage() {
     try {
       await signInDemo({ email: guestEmail.trim() });
     } catch (error) {
-      setSignInError(error instanceof Error ? error.message : "Sign-in failed.");
+      setSignInError(formatAuthError(error));
     } finally {
       setSigningIn(false);
     }

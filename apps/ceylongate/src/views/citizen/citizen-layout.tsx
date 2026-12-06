@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { GovHeader, PortalShell } from "@/components/portal-layout";
+import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Toggle } from "@/components/ui/toggle";
 import { maskNic } from "@/lib/format";
@@ -10,9 +10,11 @@ import { cn } from "@/lib/utils";
 
 export type CitizenLanguage = "si" | "ta" | "en";
 
-const citizenNav = [
-  { label: "සහායක · Assistant", to: "/citizen" },
-  { label: "මගේ වෙන්කිරීම් · Bookings", to: "/citizen/bookings" },
+const primaryPages = [
+  { label: "Book Travel", to: "/citizen/book", end: true },
+  { label: "Bookings & Permits", to: "/citizen/bookings", end: true },
+  { label: "Privacy & Data", to: "/citizen/privacy", end: true },
+  { label: "Assistant", to: "/citizen", end: true },
 ];
 
 const languages: { value: CitizenLanguage; label: string; lang: string }[] = [
@@ -24,7 +26,7 @@ const languages: { value: CitizenLanguage; label: string; lang: string }[] = [
 export function CitizenLayout({
   language,
   onLanguageChange,
-  footer,
+  footer = SANDBOX_NOTICE,
   viewportFit = false,
   children,
 }: {
@@ -45,72 +47,71 @@ export function CitizenLayout({
     onLanguageChange?.(chosen);
   };
 
-  return (
-    <PortalShell
-      viewportFit={viewportFit && !largeText}
-      footer={footer}
-      header={
-        <GovHeader
-          subtitle={
-            <span lang="si" className="text-xs text-muted-foreground">
-              පුරවැසි සේවා සහායක
-            </span>
-          }
-        >
-          <nav
-            aria-label="Citizen"
-            lang={activeLanguage}
-            className="order-last flex w-full gap-1 overflow-x-auto bg-muted p-1 lg:order-none lg:mr-auto lg:w-auto"
-          >
-            {citizenNav.map((item) => (
+  const lockViewport = viewportFit && !largeText;
+
+  const header = (
+    <GovHeader>
+      <nav
+        aria-label="Primary"
+        className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"
+      >
+        <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
+          {primaryPages.map((item) => (
+            <li key={item.to}>
               <NavLink
-                key={item.to}
                 to={item.to}
-                end
+                end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    "inline-flex h-7 shrink-0 items-center justify-center px-3 text-xs font-medium whitespace-nowrap transition-all",
+                    "inline-flex items-center border-b-2 py-1 text-sm font-medium whitespace-nowrap transition-colors",
                     isActive
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "border-primary text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
                   )
                 }
               >
                 {item.label}
               </NavLink>
-            ))}
-          </nav>
-          <ChoiceToggle
-            label="Language"
-            choices={languages}
-            value={activeLanguage}
-            onChange={setLanguage}
-          />
-          <Toggle
-            variant="outline"
-            size="sm"
-            aria-label="Larger text"
-            pressed={largeText}
-            onPressedChange={setLargeText}
-          >
-            A+
-          </Toggle>
-          {me?.name && (
-            <span className="hidden border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground sm:inline">
-              {me.name} ·{" "}
-              <span className="font-mono text-muted-foreground">NIC {maskNic(me.nic)}</span>
-            </span>
-          )}
-          <SignOutButton />
-        </GovHeader>
-      }
-    >
-      <div
-        lang={activeLanguage}
-        className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <ChoiceToggle
+        label="Language"
+        choices={languages}
+        value={activeLanguage}
+        onChange={setLanguage}
+      />
+      <Toggle
+        variant="outline"
+        size="sm"
+        aria-label="Larger text"
+        pressed={largeText}
+        onPressedChange={setLargeText}
       >
-        {children}
-      </div>
+        A+
+      </Toggle>
+      {me?.name && (
+        <span className="hidden border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground sm:inline">
+          {me.name} · <span className="font-mono text-muted-foreground">NIC {maskNic(me.nic)}</span>
+        </span>
+      )}
+      <SignOutButton />
+    </GovHeader>
+  );
+
+  const body = (
+    <div
+      lang={activeLanguage}
+      className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}
+    >
+      {children}
+    </div>
+  );
+
+  return (
+    <PortalShell viewportFit={lockViewport} footer={footer} header={header}>
+      {body}
     </PortalShell>
   );
 }

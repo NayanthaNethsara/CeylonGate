@@ -110,7 +110,10 @@ export function ServicesPage() {
                 </span>
               </div>
             </div>
-            <Link to="/citizen" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link
+              to="/citizen/assistant"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
               {t("services.openAssistant")}
             </Link>
           </CardContent>

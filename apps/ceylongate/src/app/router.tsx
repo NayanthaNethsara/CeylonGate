@@ -22,6 +22,10 @@ export const router = createBrowserRouter([
     children: [
       {
         path: "/citizen",
+        element: <Navigate to="/citizen/services" replace />,
+      },
+      {
+        path: "/citizen/assistant",
         lazy: async () => ({
           Component: (await import("@/views/citizen/assistant-page")).AssistantPage,
         }),

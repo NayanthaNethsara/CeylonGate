@@ -357,8 +357,16 @@ export const en = {
   "assistant.noLongerWaiting": "No longer waiting",
   "assistant.errorTitle": "The assistant could not answer",
   "assistant.voiceUnsupported":
-    "Voice recognition is not supported in this browser. Type your request below.",
+    "Voice recording is not supported in this browser. Type your request below.",
+  "assistant.voicePermissionDenied":
+    "Microphone access was denied. Allow microphone permission or type your request below.",
   "assistant.voiceCaptureFailed": "Could not capture voice audio. Type your request below.",
+  "assistant.voiceEmpty":
+    "No speech was detected. Try speaking closer to the microphone or type below.",
+  "assistant.voiceUnavailable":
+    "Gemini voice transcription is currently unavailable. Type your request below.",
+  "assistant.recording": "Recording… {seconds}s",
+  "assistant.transcribing": "Transcribing voice with Gemini…",
   "assistant.speakOrType": "Speak or type your request",
   "assistant.listening": "Listening…",
   "assistant.inputPlaceholder": "e.g. Check Kandy to Ella trains tomorrow or Yala block status",

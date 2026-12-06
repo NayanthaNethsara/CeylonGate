@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     officer_model_url: str = ""
     citizen_model_provider: Literal["gemini", "vllm"] = "gemini"
     citizen_model: str = "gemma-4-31b-it"
+    citizen_voice_model: str = "gemini-2.5-flash"
     citizen_model_url: str = ""
     google_api_key: str = ""
 

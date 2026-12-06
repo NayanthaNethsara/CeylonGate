@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import {
@@ -8,6 +8,7 @@ import {
   MicIcon,
   PlusIcon,
   SparklesIcon,
+  SquareIcon,
   Trash2Icon,
   Volume2Icon,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   type PendingBooking,
   type ProtocolTraceItem,
 } from "@/lib/api";
+import { useVoiceRecorder, type RecordedAudio } from "@/hooks/use-voice-recorder";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_META, type Locale } from "@/lib/i18n/types";
 import {
@@ -48,6 +50,7 @@ import {
   useCitizenTurn,
   useConfirmPending,
   useDeleteCitizenSession,
+  useTranscribeCitizenVoice,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
@@ -109,21 +112,6 @@ function bookingReference(result: ConfirmedBooking, formatCurrency: (n: number) 
     : `${reference} · ${formatCurrency(result.fee_lkr)}`;
 }
 
-type SpeechRecognitionResultEvent = {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-};
-
-type BrowserSpeechRecognition = {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-};
-
 const STARTERS: { language: Locale; label: string; prompt: string }[] = [
   {
     language: "si",
@@ -151,7 +139,6 @@ const STARTERS: { language: Locale; label: string; prompt: string }[] = [
 export function AssistantPage() {
   const queryClient = useQueryClient();
   const { locale, setLocale, t, formatCurrency, localizeApiError } = useI18n();
-  const [listening, setListening] = useState(false);
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
@@ -161,15 +148,51 @@ export function AssistantPage() {
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
 
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
+  const transcribeVoice = useTranscribeCitizenVoice();
   const parkStatus = useCitizenParkStatus();
   const sessions = useCitizenSessions();
   const sessionQuery = useCitizenSession(sessionId);
   const confirmPending = useConfirmPending();
   const cancelPending = useCancelPending();
   const deleteSession = useDeleteCitizenSession();
+
+  function transcribeAudio(audio: RecordedAudio | null) {
+    if (!audio) {
+      setSpeechNote(t("assistant.voiceCaptureFailed"));
+      return;
+    }
+    transcribeVoice.mutate(
+      { audio_base64: audio.audioBase64, mime_type: audio.mimeType, language: locale },
+      {
+        onSuccess: (result) => {
+          const text = result.transcript.trim();
+          if (!text) {
+            setSpeechNote(t("assistant.voiceEmpty"));
+            return;
+          }
+          setSpeechNote(null);
+          setDraft((prev) => (prev ? `${prev} ${text}` : text));
+        },
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 503) {
+            setSpeechNote(t("assistant.voiceUnavailable"));
+            return;
+          }
+          setSpeechNote(localizeApiError(error));
+        },
+      },
+    );
+  }
+
+  const {
+    isSupported: voiceSupported,
+    isRecording,
+    elapsedSeconds,
+    startRecording,
+    stopRecording,
+  } = useVoiceRecorder(transcribeAudio);
 
   const isSessionNotFound =
     sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404;
@@ -337,40 +360,27 @@ export function AssistantPage() {
     }
   }
 
-  function toggleListening() {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+  async function toggleListening() {
+    if (isRecording) {
+      const audio = await stopRecording();
+      transcribeAudio(audio);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRecognition;
-      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
-    };
-    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
-    if (!SpeechRec) {
+    if (!voiceSupported) {
       setSpeechNote(t("assistant.voiceUnsupported"));
       return;
     }
     setSpeechNote(null);
-    const recognition = new SpeechRec();
-    recognition.lang = LOCALE_META[locale].speechLang;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
-      if (transcript) {
-        setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
-    };
-    recognition.onerror = () => {
-      setListening(false);
-      setSpeechNote(t("assistant.voiceCaptureFailed"));
-    };
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
+    try {
+      await startRecording();
+    } catch (error) {
+      const isDenied =
+        error instanceof Error &&
+        (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+      setSpeechNote(
+        isDenied ? t("assistant.voicePermissionDenied") : t("assistant.voiceCaptureFailed"),
+      );
+    }
   }
 
   function toggleReadAloud() {
@@ -663,17 +673,26 @@ export function AssistantPage() {
             <Button
               type="button"
               size="icon-lg"
-              variant={listening ? "destructive" : "secondary"}
-              aria-label={listening ? t("assistant.stopListening") : t("assistant.tapToSpeak")}
-              aria-pressed={listening}
-              onClick={toggleListening}
+              variant={isRecording ? "destructive" : "secondary"}
+              aria-label={isRecording ? t("assistant.stopListening") : t("assistant.tapToSpeak")}
+              aria-pressed={isRecording}
+              disabled={!token || transcribeVoice.isPending}
+              onClick={() => void toggleListening()}
               className="size-11 shrink-0"
             >
-              <MicIcon className="size-5" aria-hidden="true" />
+              {transcribeVoice.isPending ? (
+                <Loader2Icon className="size-5 animate-spin" aria-hidden="true" />
+              ) : isRecording ? (
+                <SquareIcon className="size-4 fill-current" aria-hidden="true" />
+              ) : (
+                <MicIcon className="size-5" aria-hidden="true" />
+              )}
             </Button>
             <div className="min-w-0 flex-1">
               <label htmlFor="ask" className="sr-only">
-                {listening ? t("assistant.listening") : t("assistant.speakOrType")}
+                {isRecording
+                  ? t("assistant.recording", { seconds: elapsedSeconds })
+                  : t("assistant.speakOrType")}
               </label>
               <InputGroup className="h-11 border-0 bg-transparent shadow-none ring-0 hover:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
                 <InputGroupInput
@@ -683,7 +702,9 @@ export function AssistantPage() {
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder={
-                    listening ? t("assistant.listening") : t("assistant.inputPlaceholder")
+                    isRecording
+                      ? t("assistant.recording", { seconds: elapsedSeconds })
+                      : t("assistant.inputPlaceholder")
                   }
                   className="text-sm"
                 />
@@ -692,7 +713,9 @@ export function AssistantPage() {
                     type="submit"
                     variant="default"
                     size="sm"
-                    disabled={!token || turnMutation.isPending || !draft.trim()}
+                    disabled={
+                      !token || turnMutation.isPending || transcribeVoice.isPending || !draft.trim()
+                    }
                     className="h-8 px-3"
                   >
                     {turnMutation.isPending ? (
@@ -706,6 +729,12 @@ export function AssistantPage() {
               </InputGroup>
             </div>
           </div>
+          {isRecording && (
+            <Note className="px-2 text-destructive">
+              {t("assistant.recording", { seconds: elapsedSeconds })}
+            </Note>
+          )}
+          {transcribeVoice.isPending && <Note className="px-2">{t("assistant.transcribing")}</Note>}
           {turnMutation.isPending && (
             <Note className="px-2">{t("assistant.checkingServices")}</Note>
           )}

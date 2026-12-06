@@ -558,6 +558,11 @@ export type CitizenReply = {
   pending: PendingBooking[];
 };
 
+export type CitizenVoiceTranscript = {
+  transcript: string;
+  detected_language: "si" | "ta" | "en";
+};
+
 export type ConfirmedBooking = {
   status?: string;
   fee_lkr?: number;

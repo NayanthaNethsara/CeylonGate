@@ -11,14 +11,15 @@ Mock ministry systems for Railways, Wildlife, Immigration and the citizen regist
 | Immigration | `GET /immigration/travellers/{passport}`, `/history/{passport}`, `/watchlist/{passport}`, `POST /immigration/etas` |
 | Citizens | `GET /citizens/{nic}`, alerts and acknowledgement, companions |
 | Admin | `POST /admin/reset`, `GET /admin/quota`, `PUT /admin/quota` |
+| Health | `GET /healthz`, `GET /readyz` (PostgreSQL) |
 
 ## Layout
 
-`routers/` (HTTP), `schemas/` (request and response models), `services/` (railways and wildlife rules), `repositories/`, `common.py` (quota policy, Colombo time, references), `seed.py`.
+`routers/` (HTTP), `schemas/` (request and response models), `services/` (railways and wildlife rules), `repositories/`, `common.py` (quota policy, Colombo time `now_colombo`, which the tests fix, references), `seed.py`.
 
 ## Behaviour
 
-Closed blocks return `409 BLOCK_CLOSED`. Cancelled train runs return `409 RUN_CANCELLED`. Citizen quota ratios and the release window live in `sbx.quota_settings`, set by the gateway.
+Closed blocks return `409 BLOCK_CLOSED`. Cancelled train runs return `409 RUN_CANCELLED`. A closure refund is accepted only for an issued permit on a block closed on the permit's date (otherwise `409 CONFLICT`). New and rebooked seats are numbered above every seat still held on the run, so a cancellation never hands out a seat someone holds. Citizen quota ratios and the release window live in `sbx.quota_settings`, set by the gateway.
 
 ## Settings
 

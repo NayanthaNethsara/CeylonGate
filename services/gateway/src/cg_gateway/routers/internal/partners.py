@@ -8,6 +8,7 @@ from cg_common.web import ActingOfficer
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from cg_gateway import periods
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
 from cg_gateway.models import Partner, PartnerApplication
@@ -15,14 +16,6 @@ from cg_gateway.policy import policy_value
 from cg_gateway.repositories import PartnerRepository
 
 router = APIRouter()
-
-
-def _today_start() -> datetime:
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-
-
-def _month_start() -> datetime:
-    return _today_start().replace(day=1)
 
 
 class ApplicationOut(BaseModel):
@@ -153,8 +146,8 @@ class PartnerOut(BaseModel):
 async def list_partners(session: Session) -> list[PartnerOut]:
     repo = PartnerRepository(session)
     partners = await repo.list_partners_ordered()
-    calls = await repo.count_calls_by_partner_since(_today_start())
-    fees = await repo.sum_fees_by_partner_since(_month_start())
+    calls = await repo.count_calls_by_partner_since(periods.today_start())
+    fees = await repo.sum_fees_by_partner_since(periods.month_start())
     return [
         PartnerOut(
             id=partner.id,

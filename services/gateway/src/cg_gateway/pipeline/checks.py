@@ -53,8 +53,6 @@ async def authenticate(session: AsyncSession, ctx: CallContext) -> None:
 
 
 async def active_partner(session: AsyncSession, partner_id: str) -> Partner:
-    if await get_cache().revocation_get(partner_id):
-        raise CGError("PARTNER_REVOKED", "This partner's access has been switched off")
     partner = await session.get(Partner, partner_id)
     if partner is None:
         raise CGError("FORBIDDEN", "Unknown partner")

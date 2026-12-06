@@ -141,3 +141,21 @@ async def test_segment_search_and_rebook(railways_client: AsyncClient) -> None:
     )
     assert rebooked.status_code == 200
     assert rebooked.json()["run_id"] == "1015-2026-12-05-second"
+
+
+async def test_a_cancellation_never_hands_out_a_seat_someone_holds(
+    railways_client: AsyncClient,
+) -> None:
+    async def book(travellers: list[str]) -> dict:
+        response = await railways_client.post(
+            "/railways/bookings",
+            json={"run_id": RUN, "travellers": travellers, "channel": "citizen"},
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first = await book(["903450342V", "926781234V"])
+    second = await book(["612340987V"])
+    assert (await railways_client.delete(f"/railways/bookings/{first['pnr']}")).status_code == 200
+    third = await book(["198845601234", "198612304567"])
+    assert not set(third["seat_numbers"]) & set(second["seat_numbers"])

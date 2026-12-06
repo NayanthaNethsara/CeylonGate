@@ -106,7 +106,7 @@ Every MCP tool call, every partner A2A task and every citizen booking runs `cg_g
 | Step | Refuses with | Rule |
 |---|---|---|
 | `authenticate` | `UNAUTHENTICATED`, `FORBIDDEN` | Valid token; partner tokens must map to a registered partner and carry the MCP resource audience |
-| `partner_status` | `PARTNER_REVOKED`, `PARTNER_PENDING` | Redis revocation cache first, then the database |
+| `partner_status` | `PARTNER_REVOKED`, `PARTNER_PENDING` | The partner's status in the database |
 | `credential` | `KEY_REVOKED`, `KEY_EXPIRED`, `WRONG_ENVIRONMENT`, `IP_NOT_ALLOWED` | Live key, matching `X-CG-Environment`, IP allowlist; sandbox keys never run delegated tasks |
 | `service_enabled` | `SERVICE_PAUSED` | Service switch in `gw.service_catalogue` (kill switch for partners and citizens) |
 | `scope` | `SCOPE_MISSING` | Scope on token, partner and key |
@@ -174,6 +174,8 @@ Every state change calls the gateway's `/internal/a2a/updates`, which syncs the 
 
 Wardens and railways supervisors type what changed, in Sinhala, Tamil or English. The officer model parses it into structured changes (close or open a block, cancel, delay or restore a train, ...) restricted to the officer's own department and office. The draft shows the number of partner and citizen bookings affected. On confirm the portal calls the gateway's `/internal/state-changes`, which updates the ministry system, audits it and publishes `state.changed` for partners and dashboards. A manual park-operations page does the same without AI.
 
+When a block closes, permit holders can ask for a refund (the citizen assistant's `request_closure_refund`, or `POST /citizen/bookings/{id}/decline-alternative`). The wildlife system accepts a refund only for an issued permit on a block that is closed on the permit's date; the warden approves it in the workbench.
+
 ### 5.5 Capacity and citizen quota
 
 Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%). Partners cannot book into it until `quota.release_hours` before departure. The portal scans the next 14 days every 30 seconds for runs above 85% load and suggests an extra carriage with an AI explanation (the load figures decide; without a model the suggestion is still made and the explanation is added by a later scan); the supervisor approves, and the added seats are split by the same ratio.
@@ -186,11 +188,11 @@ Only the portal may push policy. Each push is a snapshot (`cg_common.policy.Poli
 
 ### 5.7 Partner lifecycle
 
-Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner sets the Redis flag, ends all its active consents and refuses the next call.
+Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner marks it revoked, ends all its active consents and refuses the next call; a Redis flag also ends its open event streams (the seed resets these flags).
 
 ### 5.8 Audit and events
 
-`gw.audit_log` is an append-only hash chain: each row's hash covers the previous hash and the row's fields. Appends are serialised with a PostgreSQL advisory lock. `/internal/audit/verify` recomputes the chain; `/internal/audit/export` returns a bundle with a detached ES256 signature. Auditors can follow one trace ID across audit rows, fees, bookings and webhooks.
+`gw.audit_log` is an append-only hash chain: each row's hash covers the previous hash and the row's fields. Appends are serialised with a PostgreSQL advisory lock. `/internal/audit/verify` recomputes the chain; `/internal/audit/export` returns a bundle with a detached ES256 signature. Auditors can follow one trace ID across audit rows, fees, bookings and webhooks. Dashboard and billing periods (today, this week, this month) start at midnight Colombo time (`cg_gateway/periods.py`).
 
 Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, ...) are published to a Redis channel with a replay buffer. Both streams are SSE with `Last-Event-ID` replay.
 
@@ -207,7 +209,7 @@ Each Python service follows the same layers:
 
 ```
 main.py           app factory, lifespan (connect, check the schema is at the latest migration,
-                  seed an empty dev database, background jobs)
+                  seed an empty dev database, background jobs), readiness checks
 migrations/       Alembic history for the service's schema (version table lives in that schema)
 routers/          HTTP routes: validation, access checks, response models
 services/         business logic shared by routes and background jobs
@@ -218,6 +220,8 @@ seed.py           demo data
 ```
 
 The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence).
+
+Every government service answers `GET /healthz` (the process is up) and `GET /readyz` (its database, and Redis for the gateway and portal, answer; otherwise 503 with the names of the failed checks). Docker Compose health checks use `/readyz`.
 
 The web apps use React Router views, TanStack Query hooks in `lib/queries.ts`, one fetch wrapper in `lib/api.ts`, and shadcn components in `components/ui`.
 
@@ -235,8 +239,8 @@ All Python services read one `Settings` class (`cg_common.config`) from the envi
 
 - Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`
 - Secrets: `INTERNAL_TOKEN_{PORTAL,GATEWAY,SOVEREIGN}`, `PORTAL_IDENTITY_KEY` and `PORTAL_IDENTITY_PUBLIC_KEY` (PEM, path or one line with `\n`), `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
-- Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs, `STAFF_MFA_*`
-- Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `PARTNER_MODEL`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
+- Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs (`.env.example` holds the local values `ceylongate-web` and `cinnamon-web`), `STAFF_MFA_*`
+- Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
 - Cinnamon as registered with the government: `HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_AGENT_ID`, `WSO2_CINNAMON_CLIENT_ID`
 
 The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. In local auth mode, `HOTEL_LOCAL_JWT_SECRET` must equal `LOCAL_JWT_SECRET`, because that secret stands in for the shared identity provider.
@@ -247,6 +251,6 @@ Web apps read `NEXT_PUBLIC_*` variables at build time (the prefix is kept from a
 
 ## 10. Testing
 
-`tests/system.py` starts every service in-process, wires their HTTP clients to each other with ASGI transports, resets each schema in the `ceylongate_test` database (creating tables from the models for speed, which the migration check keeps honest) and pins the date. Model calls are replaced with deterministic stubs. `tests/scenario/` runs the same 17-step walkthrough as `make scenario`, which instead drives running services over HTTP.
+`tests/system.py` starts every service in-process, wires their HTTP clients to each other with ASGI transports, resets each schema in the `ceylongate_test` database (creating tables from the models for speed, which the migration check keeps honest) and pins the date in one place per service (`cg_portal.clock.today`, `cg_sandboxes.common.now_colombo`). Model calls are replaced with deterministic stubs. `tests/scenario/` runs the same 17-step walkthrough as `make scenario`, which instead drives running services over HTTP.
 
 CI (`.github/workflows/ci.yml`) runs on pull requests and pushes to `main` and `dev/**`: ruff, the migration check and the full suite against PostgreSQL and Redis service containers, and lint, format check and build for both web apps.

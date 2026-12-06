@@ -244,3 +244,20 @@ async def test_mcp_tool_inputs_match_the_guide() -> None:
         assert all(prop.get("description") for prop in schema["properties"].values()), (
             f"{name} has an undocumented field"
         )
+
+
+async def test_readiness_names_the_dependency_that_is_down(gateway: Gateway, monkeypatch) -> None:
+    from cg_common import cache
+
+    ready = await gateway.client.get("/readyz")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "service": "gateway", "failed": []}
+
+    async def redis_down() -> None:
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(cache.get_cache(), "ping", redis_down)
+    down = await gateway.client.get("/readyz")
+    assert down.status_code == 503
+    assert down.json()["failed"] == ["cache"]
+    assert (await gateway.client.get("/healthz")).status_code == 200

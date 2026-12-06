@@ -5,6 +5,7 @@ from cg_common.ids import user_ref
 from cg_portal import citizen_ai
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.privacy import PiiVault
+from cg_portal.citizen_ai.runtime import FALLBACK_MESSAGES
 from cg_portal.citizen_ai.tools import (
     ToolContext,
     build_account_tools,
@@ -13,7 +14,7 @@ from cg_portal.citizen_ai.tools import (
 )
 
 from tests.gateway.test_pipeline import HILL, consent_for
-from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer
+from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer, close_block
 
 
 async def _tool_map(nic: str, session_id: str) -> tuple[dict[str, Any], ToolContext]:
@@ -147,6 +148,7 @@ async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway)
             actor=as_citizen(nic),
         )
     ).json()
+    await close_block(gateway)
     refund_prop = await tools["request_closure_refund"](
         permit_no=booked["permit_no"], summary="Request refund after closure"
     )
@@ -173,7 +175,7 @@ async def test_citizen_turn_fallbacks_and_guardrail_block(
     )
     assert sid == "offline"
     assert trace == [] and pending == []
-    assert "not available" in reply_offline
+    assert reply_offline == FALLBACK_MESSAGES["offline"]["si"]
 
     monkeypatch.setattr(settings, "google_api_key", "dummy-key")
     blocked_reply, blocked_sid, blocked_trace, _ = await citizen_ai.citizen_turn(

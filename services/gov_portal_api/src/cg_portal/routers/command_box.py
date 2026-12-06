@@ -5,6 +5,7 @@ from cg_common.errors import CGError
 from cg_common.structured import generate_structured
 from fastapi import APIRouter, Depends, Query
 
+from cg_portal import clock
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.db import Session
@@ -26,14 +27,10 @@ router = APIRouter(prefix="/command-box", tags=["command box"])
 Publish = Annotated[Grant, Depends(requires("publish_field_update"))]
 
 
-def _today() -> date:
-    return date.today()
-
-
 @router.post("/interpret", response_model=StateChangeOut)
 async def interpret(body: InterpretIn, grant: Publish, session: Session) -> StateChangeOut:
     return await interpret_command(
-        session, grant, body, today=_today(), generate_fn=generate_structured
+        session, grant, body, today=clock.today(), generate_fn=generate_structured
     )
 
 
@@ -41,7 +38,7 @@ async def interpret(body: InterpretIn, grant: Publish, session: Session) -> Stat
 async def confirm(
     change_id: str, body: ConfirmIn, grant: Publish, session: Session
 ) -> StateChangeOut:
-    return await confirm_draft(session, change_id, body, grant, today=_today())
+    return await confirm_draft(session, change_id, body, grant, today=clock.today())
 
 
 @router.post("/{change_id}/cancel", response_model=StateChangeOut)
@@ -67,7 +64,7 @@ async def park_slots(
 ) -> list[dict[str, Any]]:
     if grant.staff.department_id != "wildlife":
         raise CGError("FORBIDDEN", "Park slots are available to wildlife staff only")
-    params = {"park": "yala", "date": (day or _today()).isoformat()}
+    params = {"park": "yala", "date": (day or clock.today()).isoformat()}
     if block:
         params["block"] = block
     return await gateway("GET", "/internal/wildlife/slots", params=params)
@@ -80,9 +77,9 @@ async def set_block_status(
     grant: Publish,
     session: Session,
 ) -> dict[str, Any]:
-    return await apply_manual_block_status(session, block_id, body, grant, today=_today())
+    return await apply_manual_block_status(session, block_id, body, grant, today=clock.today())
 
 
 @router.get("/train-status", response_model=list[TrainStatusOut])
 async def train_status(_grant: Publish) -> list[TrainStatusOut]:
-    return await build_train_statuses(today=_today())
+    return await build_train_statuses(today=clock.today())

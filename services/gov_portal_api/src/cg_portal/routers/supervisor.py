@@ -8,6 +8,7 @@ from cg_common.events import publish_event
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from cg_portal import clock
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.db import Session
@@ -140,15 +141,11 @@ def _train_options(catalog: list[dict[str, Any]]) -> list[TrainOption]:
     )
 
 
-def _today() -> date:
-    return date.today()
-
-
 @router.get("/load", response_model=LoadOut)
 async def load(
     _grant: Capacity, session: Session, train_no: str = "1005", travel_class: str = "second"
 ) -> LoadOut:
-    start = _today()
+    start = clock.today()
     end = start + timedelta(days=HORIZON_DAYS - 1)
     runs = await gateway(
         "GET",

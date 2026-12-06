@@ -42,7 +42,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await database.dispose()
 
 
-app = create_service_app("sovereign-agent", lifespan=lifespan)
+app = create_service_app(
+    "sovereign-agent",
+    lifespan=lifespan,
+    ready={"database": lambda: get_database().verify_connection()},
+)
 app.include_router(internal.router)
 app.router.routes.extend(a2a_routes())
 

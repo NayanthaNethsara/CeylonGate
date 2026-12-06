@@ -98,6 +98,23 @@ def acting_as(actor: Actor) -> dict[str, str]:
     return {IDENTITY_HEADER: sign_actor(actor)}
 
 
+async def close_block(gateway: Gateway, block: str = "yala-b5", day: str = "2026-12-06") -> None:
+    closed = await gateway.internal(
+        "POST",
+        "/internal/state-changes",
+        json={
+            "service": "wildlife",
+            "action": "close_block",
+            "target": block,
+            "from_date": day,
+            "to_date": day,
+            "reason": "Flooded track",
+        },
+        actor=as_officer("stf_perera"),
+    )
+    assert closed.status_code == 200, closed.text
+
+
 def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -> str:
     return issue_local_token(
         subject,
@@ -124,26 +141,21 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway.services.a2a_routing import use_portal_transport, use_sovereign_transport
     from cg_hotel import planner as hotel_planner
     from cg_portal import clients as portal_clients
+    from cg_portal import clock as portal_clock
     from cg_portal import db as portal_db
     from cg_portal import demand as portal_demand
-    from cg_portal import policies as portal_policies
     from cg_portal.main import app as portal_app
     from cg_portal.models import SCHEMA as PORTAL_SCHEMA
     from cg_portal.models import Base as PortalBase
     from cg_portal.routers import admin_partners as portal_admin_partners
     from cg_portal.routers import command_box as portal_command_box
-    from cg_portal.routers import railways as portal_railways
-    from cg_portal.routers import supervisor as portal_supervisor
     from cg_portal.seed import reset_and_seed as seed_portal
     from cg_sandboxes import common as sandbox_common
     from cg_sandboxes import db as sandbox_db
     from cg_sandboxes.main import app as sandbox_app
     from cg_sandboxes.models import SCHEMA as SANDBOX_SCHEMA
     from cg_sandboxes.models import Base as SandboxBase
-    from cg_sandboxes.routers import admin as sandbox_admin
-    from cg_sandboxes.routers import wildlife as sandbox_wildlife
     from cg_sandboxes.seed import reset_and_seed as seed_sandbox
-    from cg_sandboxes.services import railways as sandbox_railways
     from cg_sovereign import a2a_app as sovereign_a2a
     from cg_sovereign import briefs as sovereign_briefs
     from cg_sovereign import clients as sovereign_clients
@@ -153,17 +165,9 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_sovereign.models import Base as SovereignBase
 
     fixed_now = datetime.combine(TODAY, time(9, 0), tzinfo=sandbox_common.COLOMBO)
-    for mod in (sandbox_common, sandbox_railways, sandbox_admin, sandbox_wildlife):
-        monkeypatch.setattr(mod, "now_colombo", lambda: fixed_now)
-    for mod in (
-        portal_demand,
-        portal_policies,
-        portal_command_box,
-        portal_supervisor,
-        portal_railways,
-        hotel_planner,
-    ):
-        monkeypatch.setattr(mod, "_today", lambda: TODAY)
+    monkeypatch.setattr(sandbox_common, "now_colombo", lambda: fixed_now)
+    monkeypatch.setattr(portal_clock, "today", lambda: TODAY)
+    monkeypatch.setattr(hotel_planner, "_today", lambda: TODAY)
     for ai_mod in (
         portal_command_box,
         portal_admin_partners,

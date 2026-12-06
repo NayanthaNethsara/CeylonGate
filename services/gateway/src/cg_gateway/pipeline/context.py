@@ -13,6 +13,7 @@ class Action:
     scope: str
     needs_consent: bool = False
     booking: bool = False
+    writes: bool = False
     billed_on_completion: bool = False
     event: str | None = None
 
@@ -28,6 +29,7 @@ ACTIONS: dict[str, Action] = {
             "railways",
             "railways:book",
             needs_consent=True,
+            writes=True,
             booking=True,
             event="booking.created",
         ),
@@ -36,6 +38,7 @@ ACTIONS: dict[str, Action] = {
             "railways",
             "railways:book",
             needs_consent=True,
+            writes=True,
             event="booking.cancelled",
         ),
         Action(
@@ -43,6 +46,7 @@ ACTIONS: dict[str, Action] = {
             "railways",
             "railways:book",
             needs_consent=True,
+            writes=True,
             event="booking.rebooked",
         ),
         Action("wildlife.list_parks", "wildlife", "wildlife:read"),
@@ -54,6 +58,7 @@ ACTIONS: dict[str, Action] = {
             "wildlife",
             "wildlife:book",
             needs_consent=True,
+            writes=True,
             booking=True,
             event="booking.created",
         ),
@@ -62,6 +67,7 @@ ACTIONS: dict[str, Action] = {
             "wildlife",
             "wildlife:book",
             needs_consent=True,
+            writes=True,
             event="booking.rescheduled",
         ),
         Action(
@@ -69,6 +75,7 @@ ACTIONS: dict[str, Action] = {
             "wildlife",
             "wildlife:book",
             needs_consent=True,
+            writes=True,
             event="booking.cancelled",
         ),
         Action(

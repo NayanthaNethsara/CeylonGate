@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from cg_common.config import get_settings
 from cg_common.ids import user_ref
-from cg_common.models import get_model
 from google.adk.events import Event
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
@@ -21,6 +20,7 @@ from cg_portal.citizen_ai.guardrails import (
     localized_refusal,
 )
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
+from cg_portal.citizen_ai.model import get_model
 from cg_portal.citizen_ai.nodes import build_citizen_workflow
 from cg_portal.citizen_ai.notifications import send_mock_email
 from cg_portal.citizen_ai.persistence import store
@@ -43,8 +43,8 @@ _adk_sessions = InMemorySessionService()
 FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
     "offline": {
         "en": "The assistant is not available right now. Please try again later.",
-        "si": "The assistant is not available right now. Please try again later.",
-        "ta": "The assistant is not available right now. Please try again later.",
+        "si": "සහායකයා මේ මොහොතේ ලබා ගත නොහැක. කරුණාකර පසුව නැවත උත්සාහ කරන්න.",
+        "ta": "உதவியாளர் தற்போது கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",
     },
     "error": {
         "en": "I could not complete that request right now. Please try again in a moment.",

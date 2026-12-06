@@ -4,7 +4,8 @@ from cg_common.quota import citizen_quota
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from cg_sandboxes.common import QUOTA_KEYS, now_colombo, quota_policy
+from cg_sandboxes import common
+from cg_sandboxes.common import QUOTA_KEYS, quota_policy
 from cg_sandboxes.db import Session
 from cg_sandboxes.models import QuotaSetting
 from cg_sandboxes.repositories import QuotaRepository
@@ -40,7 +41,7 @@ async def apply_quota(body: QuotaIn, session: Session) -> dict[str, float]:
             repo.add_setting(QuotaSetting(key=key, value=values[field]))
         else:
             row.value = values[field]
-    today = now_colombo().date()
+    today = common.now_colombo().date()
     for run in await repo.list_runs_from(today):
         run.citizen_quota = citizen_quota(run.capacity, body.railways_ratio)
     for slot in await repo.list_slots_from(today):

@@ -5,10 +5,10 @@ from cg_common.quota import Allocation, citizen_quota, split_added_capacity
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_sandboxes import common
 from cg_sandboxes.common import (
     departure_at,
     ensure_capacity,
-    now_colombo,
     quota_policy,
     reference,
 )
@@ -50,7 +50,7 @@ def _fare_for(train: Train, travel_class: str) -> int:
 def _run_out(run: Run, train: Train, release_hours: int, fare_ratio: float = 1.0) -> RunOut:
     departure = departure_at(run.date, train.depart_time)
     allocation = _allocation(run)
-    now = now_colombo()
+    now = common.now_colombo()
     booked = run.booked_partner + run.booked_citizen
     bookable = run.status != "cancelled"
     base_fare = _fare_for(train, run.travel_class)
@@ -112,12 +112,20 @@ async def _load_run(session: AsyncSession, run_id: str, lock: bool = False) -> t
     return run, train
 
 
-def _assign_seats(travel_class: str, prior_booked: int, seats: int) -> tuple[str, list[str]]:
-    coach = COACH_BY_CLASS.get(travel_class, "S1")
-    seat_numbers = [
-        f"{coach}-{number}" for number in range(prior_booked + 1, prior_booked + seats + 1)
-    ]
-    return coach, seat_numbers
+async def _assign_seats(session: AsyncSession, run: Run, seats: int) -> tuple[str, list[str]]:
+    """Seats numbered above every seat still held on the run, so a cancellation never hands out
+    a seat someone holds. Seeded passengers have no booking rows; they hold the first numbers."""
+    coach = COACH_BY_CLASS.get(run.travel_class, "B1")
+    held = await session.scalars(
+        select(RailBooking.seat_numbers).where(
+            RailBooking.run_id == run.run_id, RailBooking.status.in_(("booked", "checked_in"))
+        )
+    )
+    highest = max(
+        (int(seat.rsplit("-", 1)[1]) for numbers in held for seat in numbers or []), default=0
+    )
+    start = max(highest, run.booked_partner + run.booked_citizen) + 1
+    return coach, [f"{coach}-{start + offset}" for offset in range(seats)]
 
 
 async def _create_missing_runs(
@@ -173,7 +181,7 @@ async def get_train_detail(session: AsyncSession, train_no: str) -> TrainDetailO
     train = await session.get(Train, train_no)
     if train is None:
         raise CGError("NOT_FOUND", f"Train {train_no} not found")
-    start = now_colombo().date()
+    start = common.now_colombo().date()
     end = start + timedelta(days=6)
     runs = await search_runs(session, train_no=train_no, date_from=start, date_to=end)
     return TrainDetailOut(train=_train_catalog_out(train), upcoming_runs=runs)
@@ -208,7 +216,7 @@ async def create_train(session: AsyncSession, body: TrainCreateIn) -> TrainCatal
     )
     session.add(train)
     ratio = (await quota_policy(session)).railways_ratio
-    start = now_colombo().date()
+    start = common.now_colombo().date()
     await _create_missing_runs(session, train, start, start + timedelta(days=SEED_DAYS - 1), ratio)
     await session.commit()
     return _train_catalog_out(train)
@@ -238,7 +246,7 @@ async def retire_train(session: AsyncSession, train_no: str) -> TrainCatalogOut:
     train = await session.get(Train, train_no)
     if train is None:
         raise CGError("NOT_FOUND", f"Train {train_no} not found")
-    today = now_colombo().date()
+    today = common.now_colombo().date()
     run_ids = select(Run.run_id).where(Run.train_no == train_no, Run.date >= today)
     booked_count = await session.scalar(
         select(RailBooking.pnr)
@@ -438,7 +446,7 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
     departure = departure_at(run.date, train.depart_time)
     release_hours = (await quota_policy(session)).release_hours
     allocation = _allocation(run)
-    now = now_colombo()
+    now = common.now_colombo()
     if seats > allocation.available_for(allocation_channel, departure, now, release_hours):
         if allocation_channel == "partner" and seats <= allocation.total_available:
             raise CGError(
@@ -446,8 +454,7 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
             )
         raise CGError("NO_AVAILABILITY", "Not enough places left")
 
-    prior_booked = run.booked_partner + run.booked_citizen
-    coach, seat_numbers = _assign_seats(run.travel_class, prior_booked, seats)
+    coach, seat_numbers = await _assign_seats(session, run, seats)
     fare_lkr = _fare_for(train, run.travel_class) * seats
 
     if body.channel == "partner":
@@ -595,18 +602,14 @@ async def rebook_booking(session: AsyncSession, pnr: str, new_run_id: str) -> Bo
         booking.seats,
         (await quota_policy(session)).release_hours,
     )
+    booking.coach, booking.seat_numbers = await _assign_seats(session, new_run, booking.seats)
     if booking.channel == "partner":
         old_run.booked_partner = max(0, old_run.booked_partner - booking.seats)
-        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
         new_run.booked_partner += booking.seats
     else:
         old_run.booked_citizen = max(0, old_run.booked_citizen - booking.seats)
-        start_seat = new_run.booked_partner + new_run.booked_citizen + 1
         new_run.booked_citizen += booking.seats
-    coach = COACH_BY_CLASS.get(new_run.travel_class, "B1")
     booking.run_id = new_run.run_id
-    booking.coach = coach
-    booking.seat_numbers = [f"{coach}-{start_seat + offset}" for offset in range(booking.seats)]
     booking.fare_lkr = _fare_for(new_train, new_run.travel_class) * booking.seats
     await session.commit()
     return await get_booking(session, pnr)
@@ -641,7 +644,7 @@ async def cancel_booking(session: AsyncSession, pnr: str) -> BookingOut:
 async def operations_summary(
     session: AsyncSession, today: date | None = None
 ) -> OperationsSummaryOut:
-    target_day = today or now_colombo().date()
+    target_day = today or common.now_colombo().date()
     trains = list(await session.scalars(select(Train)))
     today_runs = list(await session.scalars(select(Run).where(Run.date == target_day)))
     bookings = list(await session.scalars(select(RailBooking)))

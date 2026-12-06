@@ -10,6 +10,7 @@ from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from cg_gateway import periods
 from cg_gateway.audit_log import append_audit
 from cg_gateway.crypto import new_secret, secret_hash
 from cg_gateway.db import Session
@@ -61,11 +62,6 @@ async def _portal_user(session: Session, principal: Any) -> tuple[PartnerUser, P
     return user, partner
 
 
-def _month_start() -> datetime:
-    now = datetime.now(UTC)
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-
 class PartnerMe(BaseModel):
     partner_id: str
     partner_name: str
@@ -98,7 +94,7 @@ class Usage(BaseModel):
 @router.get("/partner/usage", response_model=Usage)
 async def usage(principal: CurrentPrincipal, session: Session) -> Usage:
     _, partner = await _portal_user(session, principal)
-    since = _month_start()
+    since = periods.month_start()
     repo = PartnerRepository(session)
     return Usage(
         bookings=await repo.count_bookings_since(partner.id, since),
@@ -119,7 +115,7 @@ class BillingLine(BaseModel):
 async def billing(principal: CurrentPrincipal, session: Session) -> list[BillingLine]:
     user, partner = await _portal_user(session, principal)
     _require_role(user, BILLING_VIEWERS, "see billing")
-    rows = await PartnerRepository(session).list_billing_summary(partner.id, _month_start())
+    rows = await PartnerRepository(session).list_billing_summary(partner.id, periods.month_start())
     return [
         BillingLine(action=action, count=count, unit_fee_lkr=unit, total_lkr=total)
         for action, count, unit, total in rows

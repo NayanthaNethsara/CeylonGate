@@ -1,3 +1,7 @@
+from cg_common.cache import get_cache
+from cg_gateway.db import get_database
+from cg_gateway.seed import reset_and_seed
+
 from tests.system import RUN, SLOT, Gateway, as_citizen, as_officer, guest_token
 
 HILL = ("cl_hillcountry_agent", "hillcountry-dev-secret")
@@ -75,6 +79,18 @@ async def test_revoked_partner_refused_and_refusal_audited(gateway: Gateway) -> 
     refused = (await gateway.internal("GET", "/internal/audit?refused_only=true")).json()
     assert refused[0]["outcome"] == "refused:PARTNER_REVOKED"
     assert (await gateway.internal("GET", "/internal/audit/verify")).json()["ok"]
+
+
+async def test_a_reset_lets_a_previously_revoked_partner_back_in(gateway: Gateway) -> None:
+    await gateway.internal(
+        "POST", "/internal/partners/ptr_test/revoke", actor=as_officer("stf_admin")
+    )
+    async with get_database().session() as session:
+        await reset_and_seed(session)
+    assert await get_cache().revocation_get("ptr_test") is False
+    token = await gateway.partner_token("cl_test_agent", "test-dev-secret")
+    search = {"origin": "Kandy", "destination": "Ella", "date": "2026-12-05", "pax": 1}
+    assert "runs" in await gateway.tool("railways.search_trains", token, search)
 
 
 async def test_scope_and_service_switch(gateway: Gateway) -> None:

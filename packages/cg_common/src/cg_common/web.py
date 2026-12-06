@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -13,16 +13,21 @@ from cg_common.internal import Actor, Caller, caller_for, verify_actor
 from cg_common.telemetry import current_trace_id, setup_telemetry
 
 AcceptedApps = Callable[[Settings], tuple[str, ...]]
+ReadinessCheck = Callable[[], Awaitable[object]]
 
 
 def create_service_app(
-    service_name: str, accepted_apps: AcceptedApps | None = None, **kwargs: object
+    service_name: str,
+    accepted_apps: AcceptedApps | None = None,
+    *,
+    ready: Mapping[str, ReadinessCheck] | None = None,
+    **kwargs: Any,
 ) -> FastAPI:
     settings = get_settings()
     problems = settings.production_problems(service_name)
     if settings.app_env == "production" and problems:
         raise RuntimeError(f"{service_name} refuses to start: {'; '.join(problems)}")
-    app = FastAPI(title=service_name, **kwargs)  # type: ignore[arg-type]
+    app = FastAPI(title=service_name, **kwargs)
     app.state.accepted_apps = accepted_apps
     setup_telemetry(service_name, app)
     app.add_middleware(
@@ -45,6 +50,21 @@ def create_service_app(
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "service": service_name}
+
+    @app.get("/readyz")
+    async def readyz() -> JSONResponse:
+        """Ready only when every dependency answers: the database, and Redis where used."""
+        failed = []
+        for name, check in (ready or {}).items():
+            try:
+                await check()
+            except Exception:
+                failed.append(name)
+        status = "unavailable" if failed else "ready"
+        return JSONResponse(
+            status_code=503 if failed else 200,
+            content={"status": status, "service": service_name, "failed": failed},
+        )
 
     return app
 

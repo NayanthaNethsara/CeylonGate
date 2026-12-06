@@ -7,6 +7,7 @@ A2A server for sensitive services: `eta_application` and `group_permit_request`.
 | Area | Routes |
 |---|---|
 | A2A | `POST /a2a` (JSON-RPC), agent card (served publicly by the gateway) |
+| Health | `GET /healthz`, `GET /readyz` (PostgreSQL) |
 | Internal | `GET /internal/cases`, `GET /internal/cases/{id}`, `POST /internal/cases/{id}/decision` (optional `travellers` for per-traveller decisions), `POST /internal/cases/{id}/request-info`, `GET /internal/stats`, `GET`/`PUT /internal/rules` (versioned snapshot from the portal; older versions are refused) |
 
 Missing accommodation moves the task to `input-required` with a structured `proof_of_accommodation` request, which the partner agent answers on the same task.

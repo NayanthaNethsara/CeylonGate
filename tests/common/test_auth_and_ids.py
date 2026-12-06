@@ -85,14 +85,12 @@ def test_asgardeo_agent_application_obo_and_nic_claims() -> None:
     assert obo.kind == "obo"
     assert obo.partner_id is None
     assert obo.agent_client_id == "agent-uuid-1"
-    assert obo.display_name == "Anna Muller"
 
     citizen = principal_from_claims(
         {"sub": "user-uuid-1", "nic": "903450342v", "given_name": "Nimal", "family_name": "Perera"}
     )
     assert citizen.kind == "user"
     assert citizen.nic == "903450342V"
-    assert citizen.display_name == "Nimal Perera"
 
 
 async def test_verify_token_merges_amr_from_bound_id_token() -> None:

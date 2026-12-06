@@ -639,6 +639,16 @@ export type CitizenSafariSlot = {
   available_for_you: number;
 };
 
+export type CitizenGroupSafariRequest = {
+  task_id: string;
+  state: string;
+  status_message: string;
+  start_time: string | null;
+  permit_nos: string[];
+  created_at: string | null;
+  completed_at: string | null;
+};
+
 export type CitizenManualBookResult = {
   ref: string;
   booking_id: string;

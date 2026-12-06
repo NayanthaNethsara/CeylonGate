@@ -525,3 +525,58 @@ async def test_citizen_voice_transcription_validation_offline_and_mocked(
     assert captured["mime"] == "audio/webm"
     assert captured["bytes"] == b"RIFF\x00\x00\x00\x00WAVE"
     assert captured["hint"] == "si"
+
+
+async def test_citizen_direct_rest_group_safari_round_trip(gateway: Gateway) -> None:
+    nic = "903450342V"
+    citizen = await gateway.citizen(nic)
+
+    created_res = await gateway.portal.post(
+        "/citizen/wildlife/group-requests",
+        json={"block_id": "yala-b1", "date": "2026-12-06", "jeeps": 3, "preferred_start": "06:00"},
+        headers=citizen,
+    )
+    assert created_res.status_code == 200, created_res.text
+    created = created_res.json()
+    assert created["state"] == "working"
+    assert created["fee_lkr"] == 0
+    task_id = created["task_id"]
+    assert task_id
+
+    listed_res = await gateway.portal.get("/citizen/wildlife/group-requests", headers=citizen)
+    assert listed_res.status_code == 200, listed_res.text
+    assert any(item["task_id"] == task_id for item in listed_res.json())
+
+    waiting = (
+        await gateway.sovereign.get(
+            "/internal/cases?state=awaiting_officer&skill=group_permit_request"
+        )
+    ).json()
+    assert len(waiting) == 1
+    decided = await gateway.sovereign.post(
+        f"/internal/cases/{waiting[0]['id']}/decision",
+        json={
+            "decision": "counter_offer",
+            "start_time": "07:30",
+            "note": "Shift to 07:30 for congestion",
+        },
+        headers=acting_as(as_officer("stf_warden")),
+    )
+    assert decided.status_code == 200, decided.text
+
+    updated_res = await gateway.portal.get("/citizen/wildlife/group-requests", headers=citizen)
+    assert updated_res.status_code == 200, updated_res.text
+    match = next(item for item in updated_res.json() if item["task_id"] == task_id)
+    assert match["state"] == "input-required"
+    assert match["start_time"] == "07:30"
+
+    replied_res = await gateway.portal.post(
+        f"/citizen/wildlife/group-requests/{task_id}/reply",
+        json={"accept": True},
+        headers=citizen,
+    )
+    assert replied_res.status_code == 200, replied_res.text
+    final = replied_res.json()
+    assert final["state"] == "completed"
+    assert final["fee_lkr"] == 0
+    assert len(final["outcome"]["permit_nos"]) == 3

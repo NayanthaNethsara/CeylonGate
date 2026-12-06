@@ -14,6 +14,7 @@ import {
   type CaseSummary,
   type ChainReport,
   type CitizenAlert,
+  type CitizenGroupSafariRequest,
   type CitizenManualBookResult,
   type CitizenNotification,
   type CitizenPark,
@@ -502,6 +503,29 @@ export const useBookCitizenSafari = () =>
   >(
     (body) => ({ path: "/citizen/wildlife/book", body }),
     ["citizen-bookings", "citizen-slots", "data-log"],
+  );
+export const useCitizenParkBlocks = (park: string) =>
+  useApi<ParkBlock[]>(["citizen-park-blocks", park], `/citizen/parks/${park}/status`);
+export const useCitizenGroupRequests = () =>
+  useApi<CitizenGroupSafariRequest[]>(
+    ["citizen-group-requests"],
+    "/citizen/wildlife/group-requests",
+  );
+export const useSubmitGroupSafariRequest = () =>
+  useAction<
+    { block_id: string; date: string; jeeps: number; preferred_start: string },
+    ConfirmedBooking
+  >(
+    (body) => ({ path: "/citizen/wildlife/group-requests", body }),
+    ["citizen-group-requests", "citizen-notifications", "data-log"],
+  );
+export const useReplyGroupSafariRequest = () =>
+  useAction<{ taskId: string; accept: boolean }, ConfirmedBooking>(
+    ({ taskId, accept }) => ({
+      path: `/citizen/wildlife/group-requests/${taskId}/reply`,
+      body: { accept },
+    }),
+    ["citizen-group-requests", "citizen-bookings", "citizen-notifications", "data-log"],
   );
 export const useCitizenAlerts = () => useApi<CitizenAlert[]>(["citizen-alerts"], "/citizen/alerts");
 export const useAcknowledgeCitizenAlert = () =>

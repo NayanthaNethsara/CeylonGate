@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type CitizenManualBookResult } from "@/lib/api";
-import { colomboDateInput, formatColomboDate } from "@/lib/format";
+import { colomboDateInput } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useBookCitizenSafari,
   useBookCitizenTrain,
@@ -41,18 +42,6 @@ const TRAIN_STATIONS = [
   "Ella",
 ];
 
-const TRAIN_CLASS_OPTIONS = [
-  { value: "all", label: "All classes" },
-  { value: "first", label: "First class" },
-  { value: "second", label: "Second class" },
-  { value: "observation", label: "Observation" },
-];
-
-const PARTY_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6].map((n) => ({
-  value: String(n),
-  label: `${n} ${n === 1 ? "person" : "people"}`,
-}));
-
 function toggleCompanionNic(current: string[], nicNo: string, checked: boolean): string[] {
   if (checked) {
     return current.includes(nicNo) ? current : [...current, nicNo];
@@ -61,6 +50,7 @@ function toggleCompanionNic(current: string[], nicNo: string, checked: boolean):
 }
 
 export function BookPage() {
+  const { t, formatDate, formatCurrency, formatStatus, localizeApiError } = useI18n();
   const defaultDate = colomboDateInput(1);
   const profile = useCitizenProfile();
   const parks = useCitizenParks();
@@ -96,11 +86,25 @@ export function BookPage() {
   const bookTrain = useBookCitizenTrain();
   const bookSafari = useBookCitizenSafari();
 
+  const trainClassOptions = [
+    { value: "all", label: t("book.classAll") },
+    { value: "first", label: t("book.classFirst") },
+    { value: "second", label: t("book.classSecond") },
+    { value: "observation", label: t("book.classObservation") },
+  ];
+
+  const partySizeOptions = [1, 2, 3, 4, 5, 6].map((n) => ({
+    value: String(n),
+    label: t(n === 1 ? "book.personSingular" : "book.personPlural", { count: n }),
+  }));
+
   const companions = profile.data?.companions ?? [];
   const parkItems = (parks.data ?? []).map((park) => ({
     value: park.park_id,
     label: `${park.name} (${park.district})`,
   }));
+  const fallbackParkItems =
+    parkItems.length > 0 ? parkItems : [{ value: "yala", label: "Yala National Park" }];
   const selectedPark = (parks.data ?? []).find((park) => park.park_id === safariQuery.park);
 
   function submitTrainSearch(event: FormEvent) {
@@ -151,45 +155,53 @@ export function BookPage() {
         className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8"
       >
         <PageHeader
-          eyebrow="සෘජු වෙන්කිරීම් · Direct Services"
-          title="Search & book train seats or safari permits"
-          description="Use standard government booking services directly with your citizen quota at LKR 0 platform fee."
+          eyebrow={t("book.eyebrow")}
+          title={t("book.title")}
+          description={t("book.description")}
         />
 
         {actionError && (
-          <Alert variant="destructive" lang="en" role="alert">
-            <AlertTitle>Booking could not be completed</AlertTitle>
-            <AlertDescription>{actionError.message}</AlertDescription>
+          <Alert variant="destructive" role="alert">
+            <AlertTitle>{t("book.errorTitle")}</AlertTitle>
+            <AlertDescription>{localizeApiError(actionError)}</AlertDescription>
           </Alert>
         )}
 
         {lastBooking && (
-          <Alert role="status" lang="en">
+          <Alert role="status">
             <AlertTitle className="font-mono text-primary">
-              Confirmed · {lastBooking.pnr ?? lastBooking.permit_no ?? lastBooking.booking_id}
+              {t("book.confirmedTitle", {
+                ref: lastBooking.pnr ?? lastBooking.permit_no ?? lastBooking.booking_id,
+              })}
             </AlertTitle>
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 {lastBooking.pnr
-                  ? `Reserved ${lastBooking.seats ?? 1} seat(s)${lastBooking.coach ? ` in Coach ${lastBooking.coach}` : ""}${lastBooking.seat_numbers?.length ? ` (${lastBooking.seat_numbers.join(", ")})` : ""}.`
-                  : `Issued safari permit for ${lastBooking.pax ?? 1} visitor(s).`}
+                  ? t("book.confirmedTrain", {
+                      count: lastBooking.seats ?? 1,
+                      coach: lastBooking.coach ? ` (${lastBooking.coach})` : "",
+                      seats: lastBooking.seat_numbers?.length
+                        ? ` · ${lastBooking.seat_numbers.join(", ")}`
+                        : "",
+                    })
+                  : t("book.confirmedSafari", { count: lastBooking.pax ?? 1 })}
               </span>
               <Link
                 to="/citizen/bookings"
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                View in Bookings &amp; Permits
+                {t("book.viewInBookings")}
               </Link>
             </AlertDescription>
           </Alert>
         )}
 
         {companions.length > 0 && (
-          <SectionCard title="Travel party (optional)">
-            <div lang="en" className="flex flex-col gap-2">
+          <SectionCard title={t("book.partyTitle")}>
+            <div className="flex flex-col gap-2">
               <Note className="flex items-center gap-1.5">
                 <UsersIcon className="size-3.5" aria-hidden="true" />
-                Select saved family members to include on your next ticket or permit.
+                {t("book.partyHint")}
               </Note>
               <div className="flex flex-wrap gap-4 pt-1">
                 {companions.map((companion) => {
@@ -221,11 +233,11 @@ export function BookPage() {
           <TabsList>
             <TabsTrigger value="trains">
               <TrainFrontIcon aria-hidden="true" />
-              Train Tickets
+              {t("book.tabTrains")}
             </TabsTrigger>
             <TabsTrigger value="safari">
               <TreesIcon aria-hidden="true" />
-              Safari Permits
+              {t("book.tabSafari")}
             </TabsTrigger>
           </TabsList>
 
@@ -235,33 +247,33 @@ export function BookPage() {
                 <search>
                   <form
                     onSubmit={submitTrainSearch}
-                    aria-label="Search trains"
+                    aria-label={t("book.searchTrains")}
                     className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
                   >
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="train-origin">Origin station</Label>
+                      <Label htmlFor="train-origin">{t("book.originLabel")}</Label>
                       <Input
                         id="train-origin"
                         name="origin"
                         list="citizen-rail-stations"
-                        placeholder="Any origin"
+                        placeholder={t("book.originPlaceholder")}
                         value={originDraft}
                         onChange={(event) => setOriginDraft(event.target.value)}
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="train-destination">Destination station</Label>
+                      <Label htmlFor="train-destination">{t("book.destinationLabel")}</Label>
                       <Input
                         id="train-destination"
                         name="destination"
                         list="citizen-rail-stations"
-                        placeholder="Any destination"
+                        placeholder={t("book.destinationPlaceholder")}
                         value={destinationDraft}
                         onChange={(event) => setDestinationDraft(event.target.value)}
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="train-date">Travel date</Label>
+                      <Label htmlFor="train-date">{t("book.travelDateLabel")}</Label>
                       <Input
                         id="train-date"
                         name="date"
@@ -271,9 +283,9 @@ export function BookPage() {
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="train-class">Travel class</Label>
+                      <Label htmlFor="train-class">{t("book.classLabel")}</Label>
                       <Select
-                        items={TRAIN_CLASS_OPTIONS}
+                        items={trainClassOptions}
                         value={trainClassDraft}
                         onValueChange={(next) => next && setTrainClassDraft(next)}
                       >
@@ -281,7 +293,7 @@ export function BookPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {TRAIN_CLASS_OPTIONS.map((item) => (
+                          {trainClassOptions.map((item) => (
                             <SelectItem key={item.value} value={item.value}>
                               {item.label}
                             </SelectItem>
@@ -290,9 +302,9 @@ export function BookPage() {
                       </Select>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="train-pax">Seats needed</Label>
+                      <Label htmlFor="train-pax">{t("book.seatsLabel")}</Label>
                       <Select
-                        items={PARTY_SIZE_OPTIONS}
+                        items={partySizeOptions}
                         value={trainPaxDraft}
                         onValueChange={(next) => next && setTrainPaxDraft(next)}
                       >
@@ -300,7 +312,7 @@ export function BookPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {PARTY_SIZE_OPTIONS.map((item) => (
+                          {partySizeOptions.map((item) => (
                             <SelectItem key={item.value} value={item.value}>
                               {item.label}
                             </SelectItem>
@@ -310,7 +322,7 @@ export function BookPage() {
                     </div>
                     <Button type="submit" disabled={trains.isFetching}>
                       <SearchIcon aria-hidden="true" />
-                      {trains.isFetching ? "Searching…" : "Search trains"}
+                      {trains.isFetching ? t("book.searchingTrains") : t("book.searchTrains")}
                     </Button>
                   </form>
                 </search>
@@ -323,21 +335,18 @@ export function BookPage() {
             </Card>
 
             {trains.error && (
-              <Alert variant="destructive" role="alert" lang="en">
-                <AlertDescription>{trains.error.message}</AlertDescription>
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{localizeApiError(trains.error)}</AlertDescription>
               </Alert>
             )}
 
             <div className="flex flex-col gap-3">
               {trains.isPending ? (
-                <Note lang="en">Loading available trains…</Note>
+                <Note>{t("book.loadingTrains")}</Note>
               ) : (trains.data?.length ?? 0) === 0 ? (
                 <Card>
                   <CardContent className="py-8">
-                    <Note lang="en">
-                      No train runs matched your filters. Try clearing origin/destination or picking
-                      another date.
-                    </Note>
+                    <Note>{t("book.noTrains")}</Note>
                   </CardContent>
                 </Card>
               ) : (
@@ -357,30 +366,30 @@ export function BookPage() {
                               {run.train_no} · {run.class}
                             </Eyebrow>
                             <Badge variant={isCancelled ? "destructive" : "secondary"}>
-                              {run.status}
+                              {formatStatus(run.status)}
                               {run.delay_minutes > 0 ? ` (+${run.delay_minutes}m)` : ""}
                             </Badge>
                             {run.platform && (
                               <span className="font-mono text-xs text-muted-foreground">
-                                Platform {run.platform}
+                                {t("book.platform", { platform: run.platform })}
                               </span>
                             )}
                           </div>
                           <span className="text-base font-semibold text-foreground">
-                            {run.name} · {run.origin} to {run.destination}
+                            {run.name} · {run.origin} → {run.destination}
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {formatColomboDate(run.date)} · {run.depart_time}–{run.arrive_time} ·{" "}
+                            {formatDate(run.date)} · {run.depart_time}–{run.arrive_time} ·{" "}
                             {run.stops.join(" · ")}
                           </span>
                         </div>
                         <div className="flex items-center gap-4">
                           <div className="text-right">
                             <div className="font-mono text-sm font-semibold text-foreground">
-                              LKR {run.fare_lkr.toLocaleString()} / seat
+                              {t("book.perSeat", { fare: formatCurrency(run.fare_lkr) })}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                              {run.available_for_you} citizen seat(s) free
+                              {t("book.seatsFree", { count: run.available_for_you })}
                             </div>
                           </div>
                           <Button
@@ -389,12 +398,12 @@ export function BookPage() {
                             onClick={() => handleBookTrain(run.run_id)}
                           >
                             {isBookingThis
-                              ? "Booking…"
+                              ? t("book.bookingBusy")
                               : isCancelled
-                                ? "Cancelled"
+                                ? formatStatus("cancelled")
                                 : !enoughSeats
-                                  ? "Insufficient seats"
-                                  : `Book ${seatCount} seat${seatCount === 1 ? "" : "s"}`}
+                                  ? t("book.insufficientSeats")
+                                  : t("book.bookSeats", { count: seatCount })}
                           </Button>
                         </div>
                       </CardContent>
@@ -411,17 +420,13 @@ export function BookPage() {
                 <search>
                   <form
                     onSubmit={submitSafariSearch}
-                    aria-label="Search safari slots"
+                    aria-label={t("book.checkSlots")}
                     className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
                   >
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="safari-park">National park</Label>
+                      <Label htmlFor="safari-park">{t("book.parkLabel")}</Label>
                       <Select
-                        items={
-                          parkItems.length > 0
-                            ? parkItems
-                            : [{ value: "yala", label: "Yala National Park" }]
-                        }
+                        items={fallbackParkItems}
                         value={parkDraft}
                         onValueChange={(next) => next && setParkDraft(next)}
                       >
@@ -429,10 +434,7 @@ export function BookPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {(parkItems.length > 0
-                            ? parkItems
-                            : [{ value: "yala", label: "Yala National Park" }]
-                          ).map((item) => (
+                          {fallbackParkItems.map((item) => (
                             <SelectItem key={item.value} value={item.value}>
                               {item.label}
                             </SelectItem>
@@ -441,7 +443,7 @@ export function BookPage() {
                       </Select>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="safari-date">Safari date</Label>
+                      <Label htmlFor="safari-date">{t("book.safariDateLabel")}</Label>
                       <Input
                         id="safari-date"
                         name="date"
@@ -452,9 +454,9 @@ export function BookPage() {
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="safari-pax">Visitors (1 jeep)</Label>
+                      <Label htmlFor="safari-pax">{t("book.visitorsLabel")}</Label>
                       <Select
-                        items={PARTY_SIZE_OPTIONS}
+                        items={partySizeOptions}
                         value={safariPaxDraft}
                         onValueChange={(next) => next && setSafariPaxDraft(next)}
                       >
@@ -462,7 +464,7 @@ export function BookPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {PARTY_SIZE_OPTIONS.map((item) => (
+                          {partySizeOptions.map((item) => (
                             <SelectItem key={item.value} value={item.value}>
                               {item.label}
                             </SelectItem>
@@ -472,7 +474,7 @@ export function BookPage() {
                     </div>
                     <Button type="submit" disabled={slots.isFetching}>
                       <SearchIcon aria-hidden="true" />
-                      {slots.isFetching ? "Checking…" : "Check safari slots"}
+                      {slots.isFetching ? t("book.checkingSlots") : t("book.checkSlots")}
                     </Button>
                   </form>
                 </search>
@@ -481,30 +483,34 @@ export function BookPage() {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-xs text-muted-foreground">
                     <span className="font-medium text-foreground">{selectedPark.name}</span>
                     <span>
-                      Citizen entry: LKR {selectedPark.entry_fee_citizen_lkr.toLocaleString()}
+                      {t("book.citizenEntryFee", {
+                        fee: formatCurrency(selectedPark.entry_fee_citizen_lkr),
+                      })}
                     </span>
-                    <span>Jeep fee: LKR {selectedPark.jeep_fee_lkr.toLocaleString()}</span>
-                    <span>Highlights: {selectedPark.highlights.join(", ")}</span>
+                    <span>
+                      {t("book.jeepFee", { fee: formatCurrency(selectedPark.jeep_fee_lkr) })}
+                    </span>
+                    <span>
+                      {t("book.highlights", { items: selectedPark.highlights.join(", ") })}
+                    </span>
                   </div>
                 )}
               </CardContent>
             </Card>
 
             {slots.error && (
-              <Alert variant="destructive" role="alert" lang="en">
-                <AlertDescription>{slots.error.message}</AlertDescription>
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{localizeApiError(slots.error)}</AlertDescription>
               </Alert>
             )}
 
             <div className="grid gap-3 md:grid-cols-2">
               {slots.isPending ? (
-                <Note lang="en">Checking safari availability…</Note>
+                <Note>{t("book.loadingSlots")}</Note>
               ) : (slots.data?.length ?? 0) === 0 ? (
                 <Card className="md:col-span-2">
                   <CardContent className="py-8">
-                    <Note lang="en">
-                      No safari slots found for this park and date. Try another date.
-                    </Note>
+                    <Note>{t("book.noSlots")}</Note>
                   </CardContent>
                 </Card>
               ) : (
@@ -520,17 +526,17 @@ export function BookPage() {
                         <div className="flex min-w-0 flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <Eyebrow>
-                              {formatColomboDate(slot.date)} · {slot.session}
+                              {formatDate(slot.date)} · {formatStatus(slot.session)}
                             </Eyebrow>
                             <Badge variant={isClosed ? "destructive" : "secondary"}>
-                              {slot.block_status}
+                              {formatStatus(slot.block_status)}
                             </Badge>
                           </div>
                           <span className="text-base font-semibold text-foreground">
                             {slot.block_name}
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {slot.available_for_you} citizen jeep slot(s) remaining
+                            {t("book.slotsRemaining", { count: slot.available_for_you })}
                           </span>
                         </div>
                         <Button
@@ -539,10 +545,10 @@ export function BookPage() {
                           onClick={() => handleBookSafari(slot.slot_id)}
                         >
                           {isBookingThis
-                            ? "Issuing…"
+                            ? t("book.issuing")
                             : isClosed
-                              ? "Closed"
-                              : `Book (${peopleCount})`}
+                              ? formatStatus("closed")
+                              : t("book.bookPermit", { count: peopleCount })}
                         </Button>
                       </CardContent>
                     </Card>

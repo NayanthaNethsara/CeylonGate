@@ -359,6 +359,19 @@ async def upsert_memory_companions(
         await db.commit()
 
 
+async def update_memory_language(owner_ref: str, preferred_language: str) -> None:
+    """Update the citizen's preferred language in shared memory without altering companions."""
+    async with get_database().session() as db:
+        memory = await db.get(CitizenMemory, owner_ref)
+        if memory is None:
+            memory = CitizenMemory(user_ref=owner_ref, preferred_language=preferred_language)
+            db.add(memory)
+        else:
+            memory.preferred_language = preferred_language
+        memory.updated_at = utcnow()
+        await db.commit()
+
+
 async def upsert_active_request(owner_ref: str, entry: dict[str, Any]) -> None:
     """Insert or update an active long-running A2A request in shared memory."""
     task_id = entry.get("task_id")

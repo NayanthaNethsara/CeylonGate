@@ -19,6 +19,7 @@ from cg_portal.citizen_ai.persistence import (
     delete_session,
     get_session_view,
     list_sessions,
+    update_memory_language,
 )
 from cg_portal.clients import gateway
 
@@ -128,9 +129,30 @@ async def a2a_update(body: CitizenA2AUpdateIn) -> dict[str, Any]:
     )
 
 
+class CitizenPreferencesIn(BaseModel):
+    preferred_language: Literal["si", "ta", "en"]
+
+
 @router.get("/me")
 async def me(nic: CurrentCitizen) -> dict[str, Any]:
     record = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
+    return {
+        "nic": nic,
+        "name": record["name"],
+        "preferred_language": record["preferred_language"],
+        "companions": record.get("companions", []),
+    }
+
+
+@router.patch("/me")
+async def update_me(body: CitizenPreferencesIn, nic: CurrentCitizen) -> dict[str, Any]:
+    record = await gateway(
+        "PATCH",
+        "/internal/citizen/profile",
+        actor=citizen(nic),
+        json={"preferred_language": body.preferred_language},
+    )
+    await update_memory_language(user_ref(nic), body.preferred_language)
     return {
         "nic": nic,
         "name": record["name"],
@@ -364,6 +386,7 @@ async def decline_alternative(booking_id: str, nic: CurrentCitizen) -> dict[str,
 
 class DataLogEntry(BaseModel):
     ts: datetime
+    action: str = ""
     what: str
     outcome: str
 
@@ -376,6 +399,7 @@ async def data_log(nic: CurrentCitizen) -> list[DataLogEntry]:
     return [
         DataLogEntry(
             ts=row["ts"],
+            action=row["action"],
             what=PLAIN_ACTIONS.get(row["action"], row["action"]),
             outcome="done" if row["outcome"] == "allowed" else "refused",
         )

@@ -2,26 +2,27 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Loader2Icon } from "lucide-react";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearStoredAuth, completeRedirectLogin, consumeReturnTo } from "@/lib/auth";
-import { formatAuthError } from "@/lib/errors";
+import { useI18n } from "@/lib/i18n/context";
 import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { locale, t, localizeAuthError } = useI18n();
   const [searchParams] = useSearchParams();
   const [exchangeError, setExchangeError] = useState<string | null>(null);
 
   const rawProviderError = searchParams.get("error_description") ?? searchParams.get("error");
-  const providerError = rawProviderError ? formatAuthError(rawProviderError) : null;
+  const providerError = rawProviderError ? localizeAuthError(rawProviderError) : null;
   const code = searchParams.get("code");
   const state = searchParams.get("state");
-  const validationError =
-    providerError ?? (!code || !state ? "Missing authorization code or state." : null);
+  const validationError = providerError ?? (!code || !state ? t("errors.auth.missingCode") : null);
 
   useEffect(() => {
     if (validationError || !code || !state) {
@@ -41,9 +42,7 @@ export function AuthCallbackPage() {
         if (cancelled) return;
         if (identity.kind === "unassigned") {
           clearStoredAuth();
-          setExchangeError(
-            "This account does not have a Citizen, Government Staff, or Partner role in CeylonGate.",
-          );
+          setExchangeError(t("errors.auth.unassigned"));
           return;
         }
         queryClient.clear();
@@ -52,38 +51,45 @@ export function AuthCallbackPage() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setExchangeError(formatAuthError(err));
+          setExchangeError(localizeAuthError(err));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [code, navigate, queryClient, state, validationError]);
+  }, [code, localizeAuthError, navigate, queryClient, state, t, validationError]);
 
   const error = validationError ?? exchangeError;
 
   return (
-    <PortalShell header={<GovHeader />}>
-      <main className="flex flex-1 items-center justify-center p-6">
+    <PortalShell
+      header={
+        <GovHeader>
+          <LanguageSwitcher />
+        </GovHeader>
+      }
+      footer={t("common.sandboxNotice")}
+    >
+      <main lang={locale} className="flex flex-1 items-center justify-center p-6">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>Signing you in</CardTitle>
+            <CardTitle>{t("login.callback.signingIn")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             {error ? (
               <>
                 <Alert variant="destructive">
-                  <AlertTitle>Sign-in failed</AlertTitle>
+                  <AlertTitle>{t("errors.auth.failedTitle")}</AlertTitle>
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
                 <Link to="/login" className={buttonVariants()}>
-                  Try again
+                  {t("common.tryAgain")}
                 </Link>
               </>
             ) : (
               <p className="flex items-center gap-2 text-muted-foreground">
                 <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-                Completing sign-in with the government identity server…
+                {t("login.callback.completing")}
               </p>
             )}
           </CardContent>

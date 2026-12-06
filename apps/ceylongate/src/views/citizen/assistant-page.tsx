@@ -11,7 +11,6 @@ import {
   Trash2Icon,
   Volume2Icon,
 } from "lucide-react";
-import { SANDBOX_NOTICE } from "@/components/portal-layout";
 import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +37,8 @@ import {
   type PendingBooking,
   type ProtocolTraceItem,
 } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
+import { LOCALE_META, type Locale } from "@/lib/i18n/types";
 import {
   useAccessToken,
   useCancelPending,
@@ -49,7 +50,7 @@ import {
   useDeleteCitizenSession,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
+import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 const SESSION_STORAGE_KEY = "cg_citizen_session_id";
 
@@ -92,7 +93,7 @@ const TRACE_LABELS: Record<ProtocolTraceItem["kind"], string> = {
   proposal: "Prepared",
 };
 
-function bookingReference(result: ConfirmedBooking): string {
+function bookingReference(result: ConfirmedBooking, formatCurrency: (n: number) => string): string {
   const permits = result.outcome?.permit_nos;
   const reference = result.pnr
     ? `PNR ${result.pnr}`
@@ -101,9 +102,11 @@ function bookingReference(result: ConfirmedBooking): string {
       : permits && permits.length > 0
         ? `Permits ${permits.join(", ")}`
         : result.task_id
-          ? `Warden review · ${result.state ?? "working"}`
-          : "Booked";
-  return result.fee_lkr === undefined ? reference : `${reference} · Fee LKR ${result.fee_lkr}`;
+          ? `${result.state ?? "working"}`
+          : (result.status ?? "OK");
+  return result.fee_lkr === undefined
+    ? reference
+    : `${reference} · ${formatCurrency(result.fee_lkr)}`;
 }
 
 type SpeechRecognitionResultEvent = {
@@ -121,13 +124,7 @@ type BrowserSpeechRecognition = {
   stop: () => void;
 };
 
-const SPEECH_LANG: Record<CitizenLanguage, string> = {
-  si: "si-LK",
-  ta: "ta-IN",
-  en: "en-US",
-};
-
-const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] = [
+const STARTERS: { language: Locale; label: string; prompt: string }[] = [
   {
     language: "si",
     label: "සිංහල · ඇල්ල සහ යාල",
@@ -151,33 +148,9 @@ const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] =
   },
 ];
 
-const INPUT_COPY: Record<
-  CitizenLanguage,
-  { idle: string; listening: string; placeholder: string; send: string }
-> = {
-  en: {
-    idle: "Speak or type your request",
-    listening: "Listening…",
-    placeholder: "e.g. Check Kandy to Ella trains tomorrow or Yala block status",
-    send: "Send",
-  },
-  si: {
-    idle: "කතා කරන්න, නැත්නම් ලියන්න",
-    listening: "අහගෙන ඉන්නවා…",
-    placeholder: "උදා: හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන බලන්න",
-    send: "යවන්න",
-  },
-  ta: {
-    idle: "பேசவும் அல்லது தட்டச்சு செய்யவும்",
-    listening: "கேட்கிறேன்…",
-    placeholder: "எ.கா: நாளை கண்டி முதல் எல்லா ரயில்களை பார்க்கவும்",
-    send: "அனுப்பு",
-  },
-};
-
 export function AssistantPage() {
   const queryClient = useQueryClient();
-  const [languageOverride, setLanguageOverride] = useState<CitizenLanguage | null>(null);
+  const { locale, setLocale, t, formatCurrency, localizeApiError } = useI18n();
   const [listening, setListening] = useState(false);
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
@@ -204,11 +177,9 @@ export function AssistantPage() {
   const activeSession = isSessionNotFound ? undefined : sessionQuery.data;
   const entries = activeSession ? messagesToEntries(activeSession.messages) : [];
   const pending = activeSession?.pending ?? [];
-  const language: CitizenLanguage = languageOverride ?? activeSession?.language ?? "en";
 
   const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
   const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
-  const inputCopy = INPUT_COPY[language];
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -222,7 +193,6 @@ export function AssistantPage() {
   function resetChat() {
     setSessionId(undefined);
     setOutcomes([]);
-    setLanguageOverride(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     }
@@ -231,7 +201,6 @@ export function AssistantPage() {
   function selectSession(id: string) {
     setSessionId(id);
     setOutcomes([]);
-    setLanguageOverride(null);
   }
 
   function handleDeleteSession(id: string) {
@@ -251,7 +220,7 @@ export function AssistantPage() {
     const message = raw.trim();
     if (!message || !token || turnMutation.isPending) return;
     turnMutation.mutate(
-      { message, language, session_id: activeSessionId },
+      { message, language: locale, session_id: activeSessionId },
       {
         onSuccess: (reply) => {
           const now = new Date().toISOString();
@@ -273,7 +242,7 @@ export function AssistantPage() {
             ["citizen-session", reply.session_id],
             (previous) => ({
               session_id: reply.session_id,
-              language,
+              language: locale,
               summary: previous?.summary ?? "",
               messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
               pending: reply.pending ?? [],
@@ -307,7 +276,12 @@ export function AssistantPage() {
 
   function goneOutcome(booking: PendingBooking, error: Error): PlanOutcome | null {
     if (!(error instanceof ApiError) || error.status !== 404) return null;
-    return { id: booking.id, summary: booking.summary, kind: "gone", message: error.message };
+    return {
+      id: booking.id,
+      summary: booking.summary,
+      kind: "gone",
+      message: localizeApiError(error),
+    };
   }
 
   function confirmBooking(booking: PendingBooking) {
@@ -375,12 +349,12 @@ export function AssistantPage() {
     };
     const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setSpeechNote("Voice recognition is not supported in this browser. Type your request below.");
+      setSpeechNote(t("assistant.voiceUnsupported"));
       return;
     }
     setSpeechNote(null);
     const recognition = new SpeechRec();
-    recognition.lang = SPEECH_LANG[language];
+    recognition.lang = LOCALE_META[locale].speechLang;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.onresult = (event) => {
@@ -391,7 +365,7 @@ export function AssistantPage() {
     };
     recognition.onerror = () => {
       setListening(false);
-      setSpeechNote("Could not capture voice audio. Type your request below.");
+      setSpeechNote(t("assistant.voiceCaptureFailed"));
     };
     recognition.onend = () => setListening(false);
     recognitionRef.current = recognition;
@@ -408,7 +382,7 @@ export function AssistantPage() {
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(latestReply);
-    utterance.lang = SPEECH_LANG[language];
+    utterance.lang = LOCALE_META[locale].speechLang;
     utterance.onend = () => setReadingAloud(false);
     utterance.onerror = () => setReadingAloud(false);
     setReadingAloud(true);
@@ -423,12 +397,10 @@ export function AssistantPage() {
   return (
     <CitizenLayout
       viewportFit
-      language={language}
-      onLanguageChange={(next) => setLanguageOverride(next)}
       footer={
         <>
-          <span lang="en">Free for citizens. Your voice is not stored.</span>
-          <span lang="en">{SANDBOX_NOTICE}</span>
+          <span>{t("assistant.footerNotice")}</span>
+          <span>{t("common.sandboxNotice")}</span>
         </>
       }
     >
@@ -450,14 +422,14 @@ export function AssistantPage() {
                 >
                   <SelectTrigger
                     size="sm"
-                    aria-label="Past chats"
+                    aria-label={t("assistant.pastChats")}
                     className="h-8 max-w-xs border-b-0 text-xs"
                   >
                     <MessageSquareIcon
                       className="size-3.5 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    <SelectValue placeholder="Past chats" />
+                    <SelectValue placeholder={t("assistant.pastChats")} />
                   </SelectTrigger>
                   <SelectContent align="start">
                     {sessionItems.map((item) => (
@@ -473,7 +445,7 @@ export function AssistantPage() {
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Delete current chat"
+                  aria-label={t("assistant.deleteChat")}
                   disabled={deleteSession.isPending}
                   onClick={() => handleDeleteSession(activeSessionId)}
                 >
@@ -484,20 +456,23 @@ export function AssistantPage() {
             {(entries.length > 0 || activeSessionId) && (
               <Button type="button" size="xs" variant="outline" onClick={resetChat}>
                 <PlusIcon className="size-3.5" aria-hidden="true" />
-                New chat
+                {t("assistant.newChat")}
               </Button>
             )}
           </div>
         )}
 
         {closedBlocks.length > 0 && entries.length === 0 && (
-          <Alert variant="destructive" lang="en" className="shrink-0">
-            <AlertTitle>Yala park notice</AlertTitle>
+          <Alert variant="destructive" className="shrink-0">
+            <AlertTitle>{t("assistant.yalaNotice")}</AlertTitle>
             <AlertDescription>
               {closedBlocks
-                .map(
-                  (block) =>
-                    `${block.name} closed until ${block.closed_to ?? "notice"}${block.reason ? ` (${block.reason})` : ""}`,
+                .map((block) =>
+                  t("bookings.closedUntil", {
+                    name: block.name,
+                    until: block.closed_to ?? t("common.notice"),
+                    reason: block.reason ? ` (${block.reason})` : "",
+                  }),
                 )
                 .join(" · ")}
             </AlertDescription>
@@ -512,15 +487,12 @@ export function AssistantPage() {
                   <span className="flex size-8 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
                     <SparklesIcon className="size-4" aria-hidden="true" />
                   </span>
-                  <Eyebrow>පුරවැසි සේවා · Service Assistant</Eyebrow>
+                  <Eyebrow>{t("assistant.eyebrow")}</Eyebrow>
                 </div>
                 <CardTitle className="text-xl leading-snug sm:text-2xl">
-                  Ask in Sinhala, Tamil or English to check trains, Yala blocks, or book seats
+                  {t("assistant.heroTitle")}
                 </CardTitle>
-                <CardDescription lang="en">
-                  Uses your protected citizen quota at LKR 0 platform fee. Always confirms with you
-                  before booking.
-                </CardDescription>
+                <CardDescription>{t("assistant.heroDescription")}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
                 <div className="flex flex-wrap gap-2">
@@ -530,7 +502,7 @@ export function AssistantPage() {
                       type="button"
                       variant="outline"
                       onClick={() => {
-                        setLanguageOverride(starter.language);
+                        setLocale(starter.language);
                         setDraft(starter.prompt);
                       }}
                     >
@@ -538,13 +510,13 @@ export function AssistantPage() {
                     </Button>
                   ))}
                 </div>
-                <Note lang="en" className="border-t border-border/50 pt-3">
-                  Prefer standard forms without AI?{" "}
+                <Note className="border-t border-border/50 pt-3">
+                  {t("assistant.manualLinkPrefix")}{" "}
                   <Link
                     to="/citizen/book"
                     className="font-medium text-foreground underline underline-offset-4"
                   >
-                    Search &amp; book train seats or safari permits directly
+                    {t("assistant.manualLinkLabel")}
                   </Link>
                   .
                 </Note>
@@ -554,8 +526,8 @@ export function AssistantPage() {
             <div className="flex flex-col gap-5">
               {entries.map((entry, index) =>
                 entry.kind === "system" ? (
-                  <Alert key={index} lang="en" className="bg-primary/6">
-                    <AlertTitle className="text-primary">Government update</AlertTitle>
+                  <Alert key={index} className="bg-primary/6">
+                    <AlertTitle className="text-primary">{t("assistant.govUpdate")}</AlertTitle>
                     <AlertDescription>{entry.content}</AlertDescription>
                   </Alert>
                 ) : (
@@ -563,25 +535,24 @@ export function AssistantPage() {
                     {entry.question && (
                       <div className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground">
                         <p className="text-[10px] font-semibold tracking-wider uppercase opacity-75">
-                          ඔබ · You
+                          {t("assistant.you")}
                         </p>
                         <p className="mt-1 text-sm leading-relaxed">{entry.question}</p>
                       </div>
                     )}
                     <div className="mr-auto w-full max-w-2xl border bg-card p-4">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
+                        <Eyebrow className="text-primary">{t("assistant.assistant")}</Eyebrow>
                         {index === entries.length - 1 && (
                           <Button
                             type="button"
                             variant="ghost"
                             size="xs"
-                            lang="en"
                             onClick={toggleReadAloud}
                             className="text-primary"
                           >
                             <Volume2Icon aria-hidden="true" />
-                            {readingAloud ? "Stop reading" : "Read aloud"}
+                            {readingAloud ? t("assistant.stopReading") : t("assistant.readAloud")}
                           </Button>
                         )}
                       </div>
@@ -589,10 +560,7 @@ export function AssistantPage() {
                         {entry.reply}
                       </p>
                       {entry.trace.length > 0 && (
-                        <div
-                          lang="en"
-                          className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5"
-                        >
+                        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5">
                           {entry.trace.map((item, traceIndex) => (
                             <Badge
                               key={`${item.name}-${traceIndex}`}
@@ -612,20 +580,20 @@ export function AssistantPage() {
           )}
 
           {(pending.length > 0 || outcomes.length > 0) && (
-            <Card lang="en" className="bg-primary/[0.04]" aria-live="polite">
+            <Card className="bg-primary/[0.04]" aria-live="polite">
               <CardHeader>
-                <Eyebrow className="text-primary">සැලැස්ම · Plan</Eyebrow>
+                <Eyebrow className="text-primary">{t("assistant.planEyebrow")}</Eyebrow>
                 <CardTitle className="text-lg">
-                  {pending.length > 0 ? "Check and confirm your booking" : "Your bookings"}
+                  {pending.length > 0
+                    ? t("assistant.planPendingTitle")
+                    : t("assistant.planDoneTitle")}
                 </CardTitle>
-                <CardDescription>
-                  Nothing is booked until you press Confirm. You can cancel any item.
-                </CardDescription>
+                <CardDescription>{t("assistant.planDescription")}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
                 {planError && (
                   <Alert variant="destructive" role="alert">
-                    <AlertDescription>{planError.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(planError)}</AlertDescription>
                   </Alert>
                 )}
                 {pending.map((booking) => (
@@ -641,8 +609,8 @@ export function AssistantPage() {
                       >
                         {confirmPending.isPending &&
                         confirmPending.variables?.bookingId === booking.id
-                          ? "Booking…"
-                          : "තහවුරු කරන්න · Confirm"}
+                          ? t("assistant.bookingBusy")
+                          : t("assistant.confirmBooking")}
                       </Button>
                       <Button
                         type="button"
@@ -651,7 +619,7 @@ export function AssistantPage() {
                         disabled={planBusy}
                         onClick={() => cancelBooking(booking)}
                       >
-                        Cancel
+                        {t("common.cancel")}
                       </Button>
                     </div>
                   </div>
@@ -662,8 +630,8 @@ export function AssistantPage() {
                       className={cn("font-mono", outcome.kind === "booked" && "text-primary")}
                     >
                       {outcome.kind === "booked"
-                        ? bookingReference(outcome.result)
-                        : "No longer waiting"}
+                        ? bookingReference(outcome.result, formatCurrency)
+                        : t("assistant.noLongerWaiting")}
                     </AlertTitle>
                     <AlertDescription>
                       {outcome.kind === "booked"
@@ -677,14 +645,14 @@ export function AssistantPage() {
           )}
 
           {turnMutation.error && (
-            <Alert variant="destructive" lang="en" role="alert">
-              <AlertTitle>The assistant could not answer</AlertTitle>
-              <AlertDescription>{turnMutation.error.message}</AlertDescription>
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
+              <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
             </Alert>
           )}
 
           {speechNote && (
-            <Alert lang="en">
+            <Alert>
               <AlertDescription>{speechNote}</AlertDescription>
             </Alert>
           )}
@@ -696,7 +664,7 @@ export function AssistantPage() {
               type="button"
               size="icon-lg"
               variant={listening ? "destructive" : "secondary"}
-              aria-label={listening ? "Stop listening" : "Tap and speak"}
+              aria-label={listening ? t("assistant.stopListening") : t("assistant.tapToSpeak")}
               aria-pressed={listening}
               onClick={toggleListening}
               className="size-11 shrink-0"
@@ -705,7 +673,7 @@ export function AssistantPage() {
             </Button>
             <div className="min-w-0 flex-1">
               <label htmlFor="ask" className="sr-only">
-                {listening ? inputCopy.listening : inputCopy.idle}
+                {listening ? t("assistant.listening") : t("assistant.speakOrType")}
               </label>
               <InputGroup className="h-11 border-0 bg-transparent shadow-none ring-0 hover:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
                 <InputGroupInput
@@ -714,7 +682,9 @@ export function AssistantPage() {
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder={listening ? inputCopy.listening : inputCopy.placeholder}
+                  placeholder={
+                    listening ? t("assistant.listening") : t("assistant.inputPlaceholder")
+                  }
                   className="text-sm"
                 />
                 <InputGroupAddon align="inline-end">
@@ -730,16 +700,14 @@ export function AssistantPage() {
                     ) : (
                       <ArrowUpIcon aria-hidden="true" />
                     )}
-                    {inputCopy.send}
+                    {t("assistant.send")}
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
             </div>
           </div>
           {turnMutation.isPending && (
-            <Note lang="en" className="px-2">
-              Checking live services through the gateway…
-            </Note>
+            <Note className="px-2">{t("assistant.checkingServices")}</Note>
           )}
         </form>
       </main>

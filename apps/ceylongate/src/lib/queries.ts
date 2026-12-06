@@ -432,6 +432,11 @@ export const useCancelPending = () =>
     [],
   );
 export const useCitizenProfile = () => useApi<CitizenProfile>(["citizen-profile"], "/citizen/me");
+export const useUpdateCitizenPreferences = () =>
+  useAction<{ preferred_language: "si" | "ta" | "en" }, CitizenProfile>(
+    (body) => ({ path: "/citizen/me", method: "PATCH", body }),
+    ["citizen-profile"],
+  );
 export const useAddCitizenCompanion = () =>
   useAction<{ name: string; nic_no: string; relation: string }, CitizenProfile>(
     (body) => ({ path: "/citizen/companions", body }),

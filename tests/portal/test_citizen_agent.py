@@ -411,3 +411,19 @@ async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> N
     )
     assert rescheduled.status_code == 200, rescheduled.text
     assert rescheduled.json()["status"] == "rescheduled"
+
+    pref_updated = await gateway.portal.patch(
+        "/citizen/me", json={"preferred_language": "ta"}, headers=citizen
+    )
+    assert pref_updated.status_code == 200, pref_updated.text
+    assert pref_updated.json()["preferred_language"] == "ta"
+
+    profile_after = await gateway.portal.get("/citizen/me", headers=citizen)
+    assert profile_after.status_code == 200, profile_after.text
+    assert profile_after.json()["preferred_language"] == "ta"
+
+    log_res = await gateway.portal.get("/citizen/data-log", headers=citizen)
+    assert log_res.status_code == 200, log_res.text
+    log_entries = log_res.json()
+    assert len(log_entries) >= 1
+    assert all(isinstance(entry.get("action"), str) and entry["action"] for entry in log_entries)

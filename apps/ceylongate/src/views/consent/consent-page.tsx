@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ArrowUpRightIcon, LockIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
-import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,9 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { isWso2Configured, signInDemo, useStoredAuth } from "@/lib/auth";
-import { formatAuthError } from "@/lib/errors";
-import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
+import { padIndex } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { useAccessToken, useAnswerConsent, useConsentRequest } from "@/lib/queries";
 
 const demoItems = [
@@ -46,20 +48,24 @@ const demoItems = [
   },
 ];
 
-const disclosures = [
+const disclosureConfigs: {
+  headingKey: TranslationKey;
+  bodyKey: TranslationKey;
+  icon: typeof ArrowUpRightIcon;
+}[] = [
   {
-    heading: "Partner will receive",
-    text: "Booking numbers, the permit number and the ETA outcome.",
+    headingKey: "consent.disclosure.receiveTitle",
+    bodyKey: "consent.disclosure.receiveBody",
     icon: ArrowUpRightIcon,
   },
   {
-    heading: "Stays with the government",
-    text: "Your passport details, travel history and any officer notes.",
+    headingKey: "consent.disclosure.staysTitle",
+    bodyKey: "consent.disclosure.staysBody",
     icon: LockIcon,
   },
   {
-    heading: "You can stop this",
-    text: "Withdraw at any time. Every use is recorded and you can see it.",
+    headingKey: "consent.disclosure.stopTitle",
+    bodyKey: "consent.disclosure.stopBody",
     icon: ShieldOffIcon,
   },
 ];
@@ -67,6 +73,7 @@ const disclosures = [
 export function ConsentPage() {
   const { requestId } = useParams();
   const navigate = useNavigate();
+  const { locale, t, formatDate, formatDateTime, localizeAuthError, localizeApiError } = useI18n();
   const [demoAnswer, setDemoAnswer] = useState<"pending" | "allowed" | "declined">("pending");
   const [guestEmail, setGuestEmail] = useState("anna@example.de");
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -85,7 +92,7 @@ export function ConsentPage() {
     try {
       await signInDemo({ email: guestEmail.trim() });
     } catch (error) {
-      setSignInError(formatAuthError(error));
+      setSignInError(localizeAuthError(error));
     } finally {
       setSigningIn(false);
     }
@@ -94,34 +101,42 @@ export function ConsentPage() {
   const consent = consentQuery.data;
   const items = isPreview ? demoItems : (consent?.items ?? []);
   const status = isPreview ? demoAnswer : (consent?.status ?? "pending");
+  const partnerName = consent?.partner_name ?? "Partner";
+
+  const approvedPrefix = consent?.consent_id
+    ? t("consent.approvedActive", { id: consent.consent_id })
+    : t("consent.approvedGranted");
+  const approvedUntil = consent?.expires_at
+    ? t("consent.approvedUntil", { time: formatDateTime(consent.expires_at) })
+    : "";
 
   return (
     <PortalShell
       header={
         <GovHeader
           subtitle={
-            <span className="text-xs text-muted-foreground">
-              CeylonGate consent · this page is run by the government, not the partner
-            </span>
+            <span className="text-xs text-muted-foreground">{t("consent.headerSubtitle")}</span>
           }
         >
+          <LanguageSwitcher />
           {auth && (
             <span className="border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground">
-              Signed in as {auth.displayName}
+              {t("consent.signedInAs", { name: auth.displayName })}
             </span>
           )}
         </GovHeader>
       }
       footer={
         <>
-          <span>Shown for the guest, served from the government domain.</span>
-          <span>{SANDBOX_NOTICE}</span>
+          <span>{t("consent.footerDomain")}</span>
+          <span>{t("common.sandboxNotice")}</span>
         </>
       }
     >
       <main
         id="main-content"
         tabIndex={-1}
+        lang={locale}
         className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col justify-center gap-4 px-4 py-4 sm:px-6 lg:px-10 lg:py-5"
       >
         {!isPreview && !token ? (
@@ -130,10 +145,8 @@ export function ConsentPage() {
               <span className="flex size-10 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
                 <ShieldCheckIcon className="size-5" aria-hidden="true" />
               </span>
-              <CardTitle>Sign in to review this consent request</CardTitle>
-              <CardDescription>
-                Verify your identity with the government before approving partner access.
-              </CardDescription>
+              <CardTitle>{t("consent.signInTitle")}</CardTitle>
+              <CardDescription>{t("consent.signInDescription")}</CardDescription>
             </CardHeader>
             <CardContent>
               {isWso2Configured() ? (
@@ -145,7 +158,7 @@ export function ConsentPage() {
                     navigate(`/login?returnTo=${encodeURIComponent(`/consent/${requestId}`)}`)
                   }
                 >
-                  Continue to government sign-in
+                  {t("consent.continueGovSignIn")}
                 </Button>
               ) : (
                 <form onSubmit={(event) => void handleDemoGuestSignIn(event)}>
@@ -156,7 +169,7 @@ export function ConsentPage() {
                       </Alert>
                     )}
                     <Field>
-                      <FieldLabel htmlFor="guest-email">Guest email (demo mode)</FieldLabel>
+                      <FieldLabel htmlFor="guest-email">{t("consent.guestEmailLabel")}</FieldLabel>
                       <Input
                         id="guest-email"
                         name="email"
@@ -170,7 +183,7 @@ export function ConsentPage() {
                       />
                     </Field>
                     <Button type="submit" size="lg" className="w-full" disabled={signingIn}>
-                      {signingIn ? "Signing in…" : "Continue as guest"}
+                      {signingIn ? t("login.submitting") : t("consent.continueAsGuest")}
                     </Button>
                   </FieldGroup>
                 </form>
@@ -182,40 +195,50 @@ export function ConsentPage() {
             <PageHeader
               eyebrow={
                 isPreview
-                  ? "Preview · Cinnamon Life Concierge"
-                  : `Request from ${consent?.partner_name ?? "partner"}${consent?.partner_since ? ` · approved since ${formatColomboDate(consent.partner_since)}` : ""}`
+                  ? t("consent.eyebrowPreview")
+                  : consent?.partner_since
+                    ? t("consent.eyebrowPartnerSince", {
+                        partner: partnerName,
+                        date: formatDate(consent.partner_since),
+                      })
+                    : t("consent.eyebrowPartner", { partner: partnerName })
               }
               title={
                 isPreview
-                  ? "Cinnamon Life asks to do three things for you"
-                  : `${consent?.partner_name ?? "Partner"} asks to act on your behalf`
+                  ? t("consent.titlePreview")
+                  : t("consent.titlePartner", { partner: partnerName })
               }
               description={
                 isPreview
-                  ? "Only these, only for this trip, for the next 30 minutes."
-                  : `${consent?.purpose ?? ""} · valid for ${consent?.lifetime_minutes ?? 30} minutes.`
+                  ? t("consent.descPreview")
+                  : t("consent.descPartner", {
+                      purpose: consent?.purpose ?? "",
+                      minutes: consent?.lifetime_minutes ?? 30,
+                    })
               }
             />
 
             {consentQuery.error && (
               <Alert variant="destructive">
-                <AlertTitle>Could not load consent request</AlertTitle>
-                <AlertDescription>{consentQuery.error.message}</AlertDescription>
+                <AlertTitle>{t("consent.loadErrorTitle")}</AlertTitle>
+                <AlertDescription>{localizeApiError(consentQuery.error)}</AlertDescription>
               </Alert>
             )}
 
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
               <Card>
                 <CardHeader>
-                  <CardTitle>What you are allowing</CardTitle>
+                  <CardTitle>{t("consent.allowingTitle")}</CardTitle>
                   {consent?.travellers && consent.travellers.length > 0 && (
-                    <CardDescription>Travellers: {consent.travellers.join(", ")}</CardDescription>
+                    <CardDescription>
+                      {t("consent.travellers", { names: consent.travellers.join(", ") })}
+                    </CardDescription>
                   )}
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   {answerConsent.error && (
                     <Alert variant="destructive">
-                      <AlertDescription>{answerConsent.error.message}</AlertDescription>
+                      <AlertDescription>{localizeApiError(answerConsent.error)}</AlertDescription>
                     </Alert>
                   )}
                   {items.length > 0 ? (
@@ -236,7 +259,7 @@ export function ConsentPage() {
                       ))}
                     </ItemGroup>
                   ) : (
-                    <Note>Loading consent items…</Note>
+                    <Note>{t("consent.loadingItems")}</Note>
                   )}
                 </CardContent>
                 <CardFooter className="gap-2.5">
@@ -252,7 +275,7 @@ export function ConsentPage() {
                             : answerConsent.mutate({ id: requestId, answer: "approve" })
                         }
                       >
-                        Allow these {items.length}
+                        {t("consent.allowButton", { count: items.length })}
                       </Button>
                       <Button
                         type="button"
@@ -265,18 +288,23 @@ export function ConsentPage() {
                             : answerConsent.mutate({ id: requestId, answer: "deny" })
                         }
                       >
-                        Decline
+                        {t("consent.declineButton")}
                       </Button>
                     </>
                   ) : (
                     <Alert role="status">
                       <AlertTitle className="text-primary">
-                        {status === "allowed" || status === "approved" ? "Allowed" : "Declined"}
+                        {status === "allowed" || status === "approved"
+                          ? t("consent.approvedTitle")
+                          : t("consent.declinedTitle")}
                       </AlertTitle>
                       <AlertDescription>
                         {status === "allowed" || status === "approved"
-                          ? `${consent?.consent_id ? `Consent ${consent.consent_id} active` : "Consent granted"}${consent?.expires_at ? ` until ${formatColomboDateTime(consent.expires_at)}` : ""}. You can return to the partner app now.`
-                          : "Nothing was shared with the partner."}
+                          ? t("consent.approvedBody", {
+                              prefix: approvedPrefix,
+                              until: approvedUntil,
+                            })
+                          : t("consent.declinedBody")}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -284,18 +312,18 @@ export function ConsentPage() {
               </Card>
 
               <div className="flex flex-col gap-3">
-                {disclosures.map((item) => {
+                {disclosureConfigs.map((item) => {
                   const Icon = item.icon;
                   return (
-                    <Card key={item.heading} size="sm">
+                    <Card key={item.headingKey} size="sm">
                       <CardHeader className="gap-1.5">
                         <div className="flex items-center gap-2">
                           <span className="flex size-7 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
                             <Icon className="size-3.5" aria-hidden="true" />
                           </span>
-                          <CardTitle>{item.heading}</CardTitle>
+                          <CardTitle>{t(item.headingKey)}</CardTitle>
                         </div>
-                        <CardDescription>{item.text}</CardDescription>
+                        <CardDescription>{t(item.bodyKey)}</CardDescription>
                       </CardHeader>
                     </Card>
                   );

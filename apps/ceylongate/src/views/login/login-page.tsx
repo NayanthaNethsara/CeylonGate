@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { GovernmentLine } from "@/components/brand";
-import { GovHeader, PortalShell, SANDBOX_NOTICE } from "@/components/portal-layout";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Eyebrow, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,9 @@ import {
   sanitizeReturnTo,
   signInDemo,
 } from "@/lib/auth";
-import { formatAuthError } from "@/lib/errors";
 import { padIndex } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { useApplyPartner } from "@/lib/queries";
 import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
 import { NativeSignIn } from "@/views/login/native-sign-in";
@@ -51,7 +53,7 @@ type Audience = "citizen" | "staff" | "partner";
 
 type LoginField = {
   id: string;
-  label: string;
+  labelKey: TranslationKey;
   defaultValue: string;
   type?: string;
   numeric?: boolean;
@@ -59,27 +61,28 @@ type LoginField = {
   isIdentifier?: boolean;
 };
 
-const audiences: {
+const audienceConfigs: {
   value: Audience;
-  label: string;
-  sublabel: string;
-  sublabelLang: string;
+  labelKey: TranslationKey;
+  sublabel?: string;
+  sublabelLang?: string;
+  sublabelKey?: TranslationKey;
   destination: string;
-  hint: string;
+  hintKey: TranslationKey;
   fields: LoginField[];
 }[] = [
   {
     value: "citizen",
-    label: "Citizen",
+    labelKey: "login.audience.citizen",
     sublabel: "පුරවැසි",
     sublabelLang: "si",
     destination: "/citizen",
-    hint: "No account needed. We send a code to the phone linked to your NIC.",
+    hintKey: "login.hint.citizen",
     fields: [
-      { id: "nic", label: "NIC number", defaultValue: "903450342V", isIdentifier: true },
+      { id: "nic", labelKey: "login.field.nic", defaultValue: "903450342V", isIdentifier: true },
       {
         id: "sms",
-        label: "6-digit code sent to your phone",
+        labelKey: "login.field.sms",
         defaultValue: "771 204",
         numeric: true,
         autoComplete: "one-time-code",
@@ -88,15 +91,15 @@ const audiences: {
   },
   {
     value: "staff",
-    label: "Staff",
+    labelKey: "login.audience.staff",
     sublabel: "රාජ්‍ය නිලධාරී",
     sublabelLang: "si",
     destination: "/staff",
-    hint: "Staff accounts are created by your department admin.",
+    hintKey: "login.hint.staff",
     fields: [
       {
         id: "officer",
-        label: "Official email or officer ID",
+        labelKey: "login.field.officer",
         defaultValue: "k.perera@wildlife.gov.lk",
         type: "email",
         autoComplete: "username",
@@ -104,14 +107,14 @@ const audiences: {
       },
       {
         id: "password",
-        label: "Password",
+        labelKey: "login.field.password",
         defaultValue: "password123",
         type: "password",
         autoComplete: "current-password",
       },
       {
         id: "totp",
-        label: "6-digit code from your authenticator app",
+        labelKey: "login.field.totp",
         defaultValue: "482 910",
         numeric: true,
         autoComplete: "one-time-code",
@@ -120,15 +123,14 @@ const audiences: {
   },
   {
     value: "partner",
-    label: "Partner",
-    sublabel: "Approved companies",
-    sublabelLang: "en",
+    labelKey: "login.audience.partner",
+    sublabelKey: "login.audience.partnerSublabel",
     destination: "/partner",
-    hint: "Partner accounts are created when the government approves your business.",
+    hintKey: "login.hint.partner",
     fields: [
       {
         id: "partner-email",
-        label: "Work email",
+        labelKey: "login.field.partnerEmail",
         defaultValue: "s.demel@cinnamon.demo",
         type: "email",
         autoComplete: "username",
@@ -136,7 +138,7 @@ const audiences: {
       },
       {
         id: "partner-password",
-        label: "Password",
+        labelKey: "login.field.password",
         defaultValue: "password123",
         type: "password",
         autoComplete: "current-password",
@@ -170,18 +172,20 @@ const APPLICATION_SCOPES = [
   "wildlife:group.request",
 ];
 
-const promises = [
-  "Free for citizens",
-  "Nothing shared without your consent",
-  "Every action recorded",
+const PROMISE_KEYS: TranslationKey[] = [
+  "login.promiseFree",
+  "login.promiseConsent",
+  "login.promiseRecorded",
 ];
 
 export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { locale, t, localizeAuthError, localizeApiError } = useI18n();
   const [audienceValue, setAudienceValue] = useState<Audience>("staff");
   const [searchParams] = useSearchParams();
-  const audience = audiences.find((item) => item.value === audienceValue) ?? audiences[1];
+  const audience =
+    audienceConfigs.find((item) => item.value === audienceValue) ?? audienceConfigs[1];
   const destination = sanitizeReturnTo(searchParams.get("returnTo"), audience.destination);
   const identityServer = isWso2Configured();
 
@@ -215,9 +219,7 @@ export function LoginPage() {
     const identity = await resolveSessionIdentity(token, idToken);
     if (identity.kind === "unassigned") {
       clearStoredAuth();
-      setSignInError(
-        "This account does not have a Citizen, Government Staff, or Partner role in CeylonGate.",
-      );
+      setSignInError(t("errors.auth.unassigned"));
       return;
     }
     queryClient.setQueryData(["session-identity", token, idToken ?? null], identity);
@@ -235,7 +237,7 @@ export function LoginPage() {
       );
       await handleSignedIn(auth.accessToken);
     } catch (error) {
-      setSignInError(formatAuthError(error));
+      setSignInError(localizeAuthError(error));
     } finally {
       setSigningIn(false);
     }
@@ -263,33 +265,37 @@ export function LoginPage() {
 
   return (
     <PortalShell
-      header={<GovHeader subtitle={<GovernmentLine />} />}
+      header={
+        <GovHeader subtitle={<GovernmentLine />}>
+          <LanguageSwitcher />
+        </GovHeader>
+      }
       footer={
         <>
-          <span>{SANDBOX_NOTICE}</span>
-          <span>Privacy notice · Personal Data Protection Act</span>
+          <span>{t("common.sandboxNotice")}</span>
+          <span>{t("common.privacyNotice")}</span>
         </>
       }
     >
       <main
         id="main-content"
         tabIndex={-1}
+        lang={locale}
         className="mx-auto grid w-full max-w-screen-2xl flex-1 items-center gap-8 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(400px,460px)] lg:gap-12 lg:px-10 lg:py-6"
       >
         <section className="flex flex-col gap-6">
           <div className="flex max-w-xl flex-col gap-3">
-            <Eyebrow>National service gateway</Eyebrow>
+            <Eyebrow>{t("login.eyebrow")}</Eyebrow>
             <h1 className="text-[clamp(1.75rem,1.25rem+1.6vw,2.65rem)] leading-[1.12] font-semibold tracking-[-0.025em]">
-              Government services, used safely by people and their agents
+              {t("login.heroTitle")}
             </h1>
             <p className="text-[15px] leading-relaxed text-muted-foreground">
-              Citizens use services free in Sinhala, Tamil or English. Officers decide what needs a
-              person. Approved businesses build on the same services, with your consent.
+              {t("login.heroDescription")}
             </p>
           </div>
           <ol className="grid max-w-2xl gap-4 sm:grid-cols-3">
-            {promises.map((promise, index) => (
-              <li key={promise} className="flex flex-col gap-2">
+            {PROMISE_KEYS.map((key, index) => (
+              <li key={key} className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
                   <StepIndex className="self-start">{padIndex(index)}</StepIndex>
                   <span
@@ -297,7 +303,7 @@ export function LoginPage() {
                     className="h-px flex-1 bg-gradient-to-r from-identity-accent/40 to-transparent"
                   />
                 </div>
-                <span className="text-[13px] font-medium text-foreground">{promise}</span>
+                <span className="text-[13px] font-medium text-foreground">{t(key)}</span>
               </li>
             ))}
           </ol>
@@ -305,8 +311,8 @@ export function LoginPage() {
 
         <Card size="sm" className="gap-4">
           <CardHeader>
-            <CardTitle className="text-base">Sign in</CardTitle>
-            <CardDescription>Choose who you are.</CardDescription>
+            <CardTitle className="text-base">{t("login.cardTitle")}</CardTitle>
+            <CardDescription>{t("login.cardDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Tabs
@@ -317,21 +323,26 @@ export function LoginPage() {
               }}
             >
               <TabsList className="grid h-auto w-full grid-cols-3">
-                {audiences.map((item) => (
-                  <TabsTrigger
-                    key={item.value}
-                    value={item.value}
-                    className="h-auto min-w-0 flex-col items-center gap-0.5 px-2.5 py-2 text-center whitespace-normal"
-                  >
-                    <span>{item.label}</span>
-                    <span
-                      lang={item.sublabelLang}
-                      className="text-[11px] font-normal tracking-normal text-muted-foreground normal-case"
+                {audienceConfigs.map((item) => {
+                  const secondary = item.sublabelKey ? t(item.sublabelKey) : item.sublabel;
+                  return (
+                    <TabsTrigger
+                      key={item.value}
+                      value={item.value}
+                      className="h-auto min-w-0 flex-col items-center gap-0.5 px-2.5 py-2 text-center whitespace-normal"
                     >
-                      {item.sublabel}
-                    </span>
-                  </TabsTrigger>
-                ))}
+                      <span>{t(item.labelKey)}</span>
+                      {secondary && (
+                        <span
+                          lang={item.sublabelLang}
+                          className="text-[11px] font-normal tracking-normal text-muted-foreground normal-case"
+                        >
+                          {secondary}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  );
+                })}
               </TabsList>
             </Tabs>
 
@@ -348,7 +359,7 @@ export function LoginPage() {
                 onSignedIn={(auth) => {
                   void handleSignedIn(auth.accessToken, auth.idToken).catch((error: unknown) => {
                     clearStoredAuth();
-                    setSignInError(formatAuthError(error, "Could not load your account role."));
+                    setSignInError(localizeAuthError(error, "errors.auth.roleLoadFailed"));
                   });
                 }}
               />
@@ -364,7 +375,7 @@ export function LoginPage() {
                   )}
                   {audience.fields.map((field, index) => (
                     <Field key={`${audience.value}-${field.id}`}>
-                      <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
+                      <FieldLabel htmlFor={field.id}>{t(field.labelKey)}</FieldLabel>
                       {index === 0 ? (
                         <Input
                           id={field.id}
@@ -398,7 +409,7 @@ export function LoginPage() {
                       {index === 0 && quickAccounts.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           <span className="text-[11px] font-medium text-muted-foreground">
-                            Demo profiles:
+                            {t("login.demoProfiles")}
                           </span>
                           {quickAccounts.map((account) => (
                             <Button
@@ -422,32 +433,28 @@ export function LoginPage() {
                   ))}
                   <Field>
                     <Button type="submit" size="lg" disabled={signingIn}>
-                      {signingIn ? "Signing in…" : "Sign in"}
+                      {signingIn ? t("login.submitting") : t("login.submit")}
                     </Button>
-                    <FieldDescription className="text-xs">{audience.hint}</FieldDescription>
+                    <FieldDescription className="text-xs">{t(audience.hintKey)}</FieldDescription>
                   </Field>
                 </FieldGroup>
               </form>
             )}
           </CardContent>
           <CardFooter className="flex-col items-start gap-1.5 border-t border-border/60 pt-4 text-xs leading-relaxed text-muted-foreground">
-            <Eyebrow className="text-[10px]">Other ways in</Eyebrow>
+            <Eyebrow className="text-[10px]">{t("login.otherWaysTitle")}</Eyebrow>
             <p>
-              <strong className="font-medium text-foreground">Citizens</strong> sign in using NIC
-              and SMS code. <strong className="font-medium text-foreground">Businesses</strong> sign
-              in as partners, or{" "}
+              {t("login.otherWaysBodyBefore")}
               <button
                 type="button"
                 onClick={() => setShowApply(true)}
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >
-                apply for partner access
+                {t("login.applyPartnerLink")}
               </button>
-              .
+              {t("login.otherWaysBodyAfter")}
             </p>
-            <p className="text-[11px]">
-              Authenticated via the government identity server (seeded profiles enabled in demo).
-            </p>
+            <p className="text-[11px]">{t("login.authFootnote")}</p>
           </CardFooter>
         </Card>
       </main>
@@ -458,30 +465,30 @@ export function LoginPage() {
           className="flex w-full flex-col gap-0 p-0 data-[side=right]:sm:max-w-lg"
         >
           <SheetHeader className="border-b border-border/60 px-6 py-4">
-            <SheetTitle>Apply to become a CeylonGate partner</SheetTitle>
-            <SheetDescription>
-              A platform admin reviews your application and sets your scopes and rate limit.
-            </SheetDescription>
+            <SheetTitle>{t("login.apply.title")}</SheetTitle>
+            <SheetDescription>{t("login.apply.description")}</SheetDescription>
           </SheetHeader>
           <form onSubmit={submitApplication} className="flex min-h-0 flex-1 flex-col">
             <div className="flex-1 overflow-y-auto px-6 py-4">
               <FieldGroup>
                 {applyPartner.error && (
                   <Alert variant="destructive">
-                    <AlertDescription>{applyPartner.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(applyPartner.error)}</AlertDescription>
                   </Alert>
                 )}
                 {applyPartner.data && (
                   <Alert role="status">
-                    <AlertTitle>Application submitted</AlertTitle>
+                    <AlertTitle>{t("login.apply.submittedTitle")}</AlertTitle>
                     <AlertDescription>
-                      Reference <span className="font-mono">{applyPartner.data.id}</span> · status:{" "}
-                      {applyPartner.data.status}.
+                      {t("login.apply.submittedSummary", {
+                        id: applyPartner.data.id,
+                        status: applyPartner.data.status,
+                      })}
                     </AlertDescription>
                   </Alert>
                 )}
                 <Field>
-                  <FieldLabel htmlFor="apply-name">Business name</FieldLabel>
+                  <FieldLabel htmlFor="apply-name">{t("login.apply.businessName")}</FieldLabel>
                   <Input
                     id="apply-name"
                     name="partner_name"
@@ -493,7 +500,7 @@ export function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="apply-contact">Contact email</FieldLabel>
+                  <FieldLabel htmlFor="apply-contact">{t("login.apply.contactEmail")}</FieldLabel>
                   <Input
                     id="apply-contact"
                     name="contact"
@@ -508,7 +515,7 @@ export function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="apply-purpose">How you will use CeylonGate</FieldLabel>
+                  <FieldLabel htmlFor="apply-purpose">{t("login.apply.purpose")}</FieldLabel>
                   <Textarea
                     id="apply-purpose"
                     name="purpose"
@@ -520,7 +527,7 @@ export function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="apply-card">Agent card URL (optional)</FieldLabel>
+                  <FieldLabel htmlFor="apply-card">{t("login.apply.agentCard")}</FieldLabel>
                   <Input
                     id="apply-card"
                     name="agent_card_url"
@@ -534,7 +541,7 @@ export function LoginPage() {
                   />
                 </Field>
                 <FieldSet>
-                  <FieldLegend variant="label">Requested scopes</FieldLegend>
+                  <FieldLegend variant="label">{t("login.apply.scopes")}</FieldLegend>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     {APPLICATION_SCOPES.map((scope) => (
                       <Field key={scope} orientation="horizontal">
@@ -566,10 +573,10 @@ export function LoginPage() {
                 type="submit"
                 disabled={applyPartner.isPending || requestedScopes.length === 0}
               >
-                {applyPartner.isPending ? "Submitting…" : "Submit application"}
+                {applyPartner.isPending ? t("login.apply.submitting") : t("login.apply.submit")}
               </Button>
               <Button type="button" variant="outline" onClick={() => setShowApply(false)}>
-                Close
+                {t("common.close")}
               </Button>
             </SheetFooter>
           </form>

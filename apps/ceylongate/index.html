@@ -7,6 +7,10 @@
     <meta name="color-scheme" content="light" />
     <script>
       try {
+        var savedLocale = localStorage.getItem("cg-locale");
+        if (savedLocale === "si" || savedLocale === "ta" || savedLocale === "en") {
+          document.documentElement.lang = savedLocale;
+        }
         if (localStorage.getItem("cg-theme") === "dark") {
           document.documentElement.classList.add("dark");
           document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", "dark");

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from cg_common.auth import Principal
 from cg_common.web import ActingCitizen
@@ -46,6 +46,17 @@ async def citizen_alerts(
 @router.post("/alerts/{alert_id}/ack")
 async def citizen_alert_ack(alert_id: str, citizen: ActingCitizen) -> dict[str, Any]:
     return await citizens.acknowledge_alert(citizen.id, alert_id)
+
+
+class CitizenPreferencesIn(BaseModel):
+    preferred_language: Literal["si", "ta", "en"]
+
+
+@router.patch("/profile")
+async def citizen_update_profile(
+    body: CitizenPreferencesIn, citizen: ActingCitizen
+) -> dict[str, Any]:
+    return await citizens.update_preferences(citizen.id, body.preferred_language)
 
 
 @router.post("/companions")

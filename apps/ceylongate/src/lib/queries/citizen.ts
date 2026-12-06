@@ -1,0 +1,195 @@
+import type { Booking, ConsentLogRow } from "@/lib/api/admin";
+import type {
+  CitizenAlert,
+  CitizenGroupSafariRequest,
+  CitizenManualBookResult,
+  CitizenNotification,
+  CitizenPark,
+  CitizenProfile,
+  CitizenReply,
+  CitizenSafariSlot,
+  CitizenSessionSummary,
+  CitizenSessionView,
+  CitizenTrainRun,
+  CitizenVoiceTranscript,
+  ConfirmedBooking,
+  DataLogEntry,
+} from "@/lib/api/citizen";
+import type { ParkBlock } from "@/lib/api/staff";
+import { useAction, useApi } from "./core";
+
+export const useCitizenTurn = () =>
+  useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
+    (body) => ({ path: "/citizen/turn", body }),
+    ["citizen-bookings", "citizen-notifications", "citizen-sessions"],
+  );
+export const useTranscribeCitizenVoice = () =>
+  useAction<
+    { audio_base64: string; mime_type: string; language: "si" | "ta" | "en" },
+    CitizenVoiceTranscript
+  >((body) => ({ path: "/citizen/voice/transcribe", body }), []);
+export const useCitizenSessions = () =>
+  useApi<CitizenSessionSummary[]>(["citizen-sessions"], "/citizen/sessions");
+export const useCitizenSession = (sessionId?: string) =>
+  useApi<CitizenSessionView>(
+    ["citizen-session", sessionId ?? ""],
+    sessionId ? `/citizen/sessions/${sessionId}` : null,
+  );
+export const useDeleteCitizenSession = () =>
+  useAction<{ sessionId: string }>(
+    ({ sessionId }) => ({ path: `/citizen/sessions/${sessionId}`, method: "DELETE" }),
+    ["citizen-sessions"],
+  );
+export const useCitizenNotifications = () =>
+  useApi<CitizenNotification[]>(["citizen-notifications"], "/citizen/notifications");
+export const useConfirmPending = () =>
+  useAction<{ sessionId: string; bookingId: string }, ConfirmedBooking>(
+    ({ sessionId, bookingId }) => ({
+      path: `/citizen/sessions/${sessionId}/pending/${bookingId}/confirm`,
+    }),
+    ["citizen-bookings", "data-log", "citizen-notifications", "citizen-session"],
+  );
+export const useCancelPending = () =>
+  useAction<{ sessionId: string; bookingId: string }>(
+    ({ sessionId, bookingId }) => ({
+      path: `/citizen/sessions/${sessionId}/pending/${bookingId}/cancel`,
+    }),
+    [],
+  );
+export const useCitizenProfile = () => useApi<CitizenProfile>(["citizen-profile"], "/citizen/me");
+export const useUpdateCitizenPreferences = () =>
+  useAction<{ preferred_language: "si" | "ta" | "en" }, CitizenProfile>(
+    (body) => ({ path: "/citizen/me", method: "PATCH", body }),
+    ["citizen-profile"],
+  );
+export const useAddCitizenCompanion = () =>
+  useAction<{ name: string; nic_no: string; relation: string }, CitizenProfile>(
+    (body) => ({ path: "/citizen/companions", body }),
+    ["citizen-profile"],
+  );
+export const useSearchCitizenTrains = (params: {
+  origin?: string;
+  destination?: string;
+  date?: string;
+  pax?: number;
+  travelClass?: string;
+  enabled?: boolean;
+}) => {
+  const qs = new URLSearchParams();
+  if (params.origin?.trim()) qs.set("origin", params.origin.trim());
+  if (params.destination?.trim()) qs.set("destination", params.destination.trim());
+  if (params.date) qs.set("date", params.date);
+  if (params.pax) qs.set("pax", String(params.pax));
+  if (params.travelClass && params.travelClass !== "all") qs.set("class", params.travelClass);
+  const query = qs.toString();
+  return useApi<CitizenTrainRun[]>(
+    [
+      "citizen-trains",
+      params.origin ?? "",
+      params.destination ?? "",
+      params.date ?? "",
+      params.pax ?? 1,
+      params.travelClass ?? "",
+    ],
+    params.enabled === false ? null : `/citizen/trains/search?${query}`,
+  );
+};
+export const useBookCitizenTrain = () =>
+  useAction<{ run_id: string; people: number; companion_nics?: string[] }, CitizenManualBookResult>(
+    (body) => ({ path: "/citizen/trains/book", body }),
+    ["citizen-bookings", "citizen-trains", "data-log"],
+  );
+export const useCitizenParks = () => useApi<CitizenPark[]>(["citizen-parks"], "/citizen/parks");
+export const useSearchCitizenSlots = (params: {
+  park: string;
+  date: string;
+  block?: string;
+  enabled?: boolean;
+}) => {
+  const qs = new URLSearchParams({ park: params.park, date: params.date });
+  if (params.block?.trim()) qs.set("block", params.block.trim());
+  return useApi<CitizenSafariSlot[]>(
+    ["citizen-slots", params.park, params.date, params.block ?? ""],
+    params.enabled === false || !params.date ? null : `/citizen/wildlife/slots?${qs.toString()}`,
+  );
+};
+export const useBookCitizenSafari = () =>
+  useAction<
+    { slot_id: string; people: number; companion_nics?: string[] },
+    CitizenManualBookResult
+  >(
+    (body) => ({ path: "/citizen/wildlife/book", body }),
+    ["citizen-bookings", "citizen-slots", "data-log"],
+  );
+export const useCitizenParkBlocks = (park: string) =>
+  useApi<ParkBlock[]>(["citizen-park-blocks", park], `/citizen/parks/${park}/status`);
+export const useCitizenGroupRequests = () =>
+  useApi<CitizenGroupSafariRequest[]>(
+    ["citizen-group-requests"],
+    "/citizen/wildlife/group-requests",
+  );
+export const useSubmitGroupSafariRequest = () =>
+  useAction<
+    { block_id: string; date: string; jeeps: number; preferred_start: string },
+    ConfirmedBooking
+  >(
+    (body) => ({ path: "/citizen/wildlife/group-requests", body }),
+    ["citizen-group-requests", "citizen-notifications", "data-log"],
+  );
+export const useReplyGroupSafariRequest = () =>
+  useAction<{ taskId: string; accept: boolean }, ConfirmedBooking>(
+    ({ taskId, accept }) => ({
+      path: `/citizen/wildlife/group-requests/${taskId}/reply`,
+      body: { accept },
+    }),
+    ["citizen-group-requests", "citizen-bookings", "citizen-notifications", "data-log"],
+  );
+export const useCitizenAlerts = () => useApi<CitizenAlert[]>(["citizen-alerts"], "/citizen/alerts");
+export const useAcknowledgeCitizenAlert = () =>
+  useAction<{ alertId: string }, CitizenAlert>(
+    ({ alertId }) => ({ path: `/citizen/alerts/${alertId}/ack` }),
+    ["citizen-alerts"],
+  );
+export const useCitizenParkStatus = () =>
+  useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status");
+export const useCitizenBookings = () =>
+  useApi<Booking[]>(["citizen-bookings"], "/citizen/bookings");
+export const useRebookCitizenTrain = () =>
+  useAction<{ bookingId: string; new_run_id: string }, CitizenManualBookResult>(
+    ({ bookingId, new_run_id }) => ({
+      path: `/citizen/bookings/${bookingId}/rebook`,
+      body: { new_run_id },
+    }),
+    ["citizen-bookings", "citizen-trains", "data-log"],
+  );
+export const useRescheduleCitizenSafari = () =>
+  useAction<{ bookingId: string; new_slot_id: string }, CitizenManualBookResult>(
+    ({ bookingId, new_slot_id }) => ({
+      path: `/citizen/bookings/${bookingId}/reschedule`,
+      body: { new_slot_id },
+    }),
+    ["citizen-bookings", "citizen-slots", "data-log"],
+  );
+export const useCancelBooking = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/bookings/${id}/cancel` }),
+    ["citizen-bookings", "data-log"],
+  );
+export const useRequestClosureRefund = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/bookings/${id}/decline-alternative` }),
+    ["citizen-bookings", "data-log"],
+  );
+export const useDataLog = () => useApi<DataLogEntry[]>(["data-log"], "/citizen/data-log");
+export const useCitizenConsents = () =>
+  useApi<ConsentLogRow[]>(["citizen-consents"], "/citizen/consents");
+export const useWithdrawConsent = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/consents/${id}/withdraw` }),
+    ["citizen-consents", "data-log"],
+  );
+export const useWithdrawAllConsents = () =>
+  useAction<void, { revoked_count: number; consent_ids: string[] }>(
+    () => ({ path: "/citizen/consents/withdraw-all" }),
+    ["citizen-consents", "data-log"],
+  );

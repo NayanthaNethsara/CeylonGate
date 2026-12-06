@@ -9,7 +9,7 @@ export function IdentityStrip() {
   );
 }
 
-export function Brand({ name = "Ceylone Gate", to = "/" }: { name?: string; to?: string }) {
+export function Brand({ name = "CeylonGate", to = "/" }: { name?: string; to?: string }) {
   return (
     <Link to={to} className="inline-flex items-baseline text-foreground hover:text-foreground">
       <span className="font-display text-[22px] leading-none font-semibold tracking-[-0.02em]">

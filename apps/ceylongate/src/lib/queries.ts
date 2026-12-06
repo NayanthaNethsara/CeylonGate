@@ -23,6 +23,7 @@ import {
   type CitizenSessionSummary,
   type CitizenSessionView,
   type CitizenTrainRun,
+  type CitizenVoiceTranscript,
   type ConfirmedBooking,
   type ConsentLogRow,
   type ConsentView,
@@ -404,6 +405,11 @@ export const useCitizenTurn = () =>
     (body) => ({ path: "/citizen/turn", body }),
     ["citizen-bookings", "citizen-notifications", "citizen-sessions"],
   );
+export const useTranscribeCitizenVoice = () =>
+  useAction<
+    { audio_base64: string; mime_type: string; language: "si" | "ta" | "en" },
+    CitizenVoiceTranscript
+  >((body) => ({ path: "/citizen/voice/transcribe", body }), []);
 export const useCitizenSessions = () =>
   useApi<CitizenSessionSummary[]>(["citizen-sessions"], "/citizen/sessions");
 export const useCitizenSession = (sessionId?: string) =>

@@ -447,3 +447,81 @@ async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> N
     alerts_after = await gateway.portal.get("/citizen/alerts", headers=citizen)
     assert alerts_after.status_code == 200, alerts_after.text
     assert all(item["alert_id"] != first_alert_id for item in alerts_after.json())
+
+
+async def test_citizen_voice_transcription_validation_offline_and_mocked(
+    monkeypatch: Any, gateway: Gateway
+) -> None:
+    import base64
+
+    from cg_portal.citizen_ai import voice as voice_mod
+
+    citizen = await gateway.citizen("903450342V")
+    sample_audio = base64.b64encode(b"RIFF\x00\x00\x00\x00WAVE").decode("ascii")
+
+    bad_mime = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={"audio_base64": sample_audio, "mime_type": "text/plain", "language": "si"},
+        headers=citizen,
+    )
+    assert bad_mime.status_code == 422
+
+    bad_b64 = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={"audio_base64": "not-valid-base64!!!", "mime_type": "audio/webm", "language": "si"},
+        headers=citizen,
+    )
+    assert bad_b64.status_code == 422
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_api_key", "")
+    offline_res = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={
+            "audio_base64": sample_audio,
+            "mime_type": "audio/webm;codecs=opus",
+            "language": "si",
+        },
+        headers=citizen,
+    )
+    assert offline_res.status_code == 503
+
+    captured: dict[str, Any] = {}
+
+    async def fake_generate(
+        audio_bytes: bytes,
+        normalized_mime: str,
+        language_hint: str,
+        model_name: str,
+        api_key: str,
+    ) -> voice_mod.VoiceTranscriptResult:
+        captured["bytes"] = audio_bytes
+        captured["mime"] = normalized_mime
+        captured["hint"] = language_hint
+        captured["model"] = model_name
+        captured["key"] = api_key
+        return voice_mod.VoiceTranscriptResult(
+            transcript="හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන 2ක් බලන්න",
+            detected_language="si",
+        )
+
+    monkeypatch.setattr(settings, "google_api_key", "dummy-key")
+    monkeypatch.setattr(voice_mod, "_generate_transcript", fake_generate)
+
+    ok_res = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={
+            "audio_base64": f"data:audio/webm;base64,{sample_audio}",
+            "mime_type": "audio/webm;codecs=opus",
+            "language": "si",
+        },
+        headers=citizen,
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    assert ok_res.json() == {
+        "transcript": "හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන 2ක් බලන්න",
+        "detected_language": "si",
+    }
+    assert captured["mime"] == "audio/webm"
+    assert captured["bytes"] == b"RIFF\x00\x00\x00\x00WAVE"
+    assert captured["hint"] == "si"

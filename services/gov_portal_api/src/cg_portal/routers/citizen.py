@@ -13,6 +13,7 @@ from cg_portal.citizen_ai import (
     citizen_turn,
     confirm_booking,
     handle_a2a_async_update,
+    transcribe_citizen_audio,
 )
 from cg_portal.citizen_ai.notifications import list_mock_emails
 from cg_portal.citizen_ai.persistence import (
@@ -75,6 +76,26 @@ async def turn(body: TurnIn, nic: CurrentCitizen) -> TurnOut:
         session_id=session_id,
         tool_trace=trace,
         pending=[PendingOut(id=item.id, tool=item.tool, summary=item.summary) for item in pending],
+    )
+
+
+class VoiceTranscribeIn(BaseModel):
+    audio_base64: str = Field(min_length=1)
+    mime_type: str = Field(default="audio/webm", max_length=100)
+    language: Literal["si", "ta", "en"] = "en"
+
+
+class VoiceTranscribeOut(BaseModel):
+    transcript: str
+    detected_language: Literal["si", "ta", "en"]
+
+
+@router.post("/voice/transcribe", response_model=VoiceTranscribeOut)
+async def voice_transcribe(body: VoiceTranscribeIn, _nic: CurrentCitizen) -> VoiceTranscribeOut:
+    result = await transcribe_citizen_audio(body.audio_base64, body.mime_type, body.language)
+    return VoiceTranscribeOut(
+        transcript=result.transcript,
+        detected_language=result.detected_language,
     )
 
 

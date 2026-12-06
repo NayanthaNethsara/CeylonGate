@@ -240,7 +240,17 @@ export function ParkOperationsPage() {
                   <TableRow key={block.block_id}>
                     <TableCell className="font-medium text-foreground">{block.name}</TableCell>
                     <TableCell>
-                      <Badge variant={isClosed ? "destructive" : "secondary"}>{block.status}</Badge>
+                      <Badge variant={isClosed ? "destructive" : "secondary"}>
+                        <span
+                          aria-hidden="true"
+                          className={
+                            isClosed
+                              ? "size-1.5 rounded-full bg-destructive"
+                              : "size-1.5 rounded-full bg-success"
+                          }
+                        />
+                        {block.status}
+                      </Badge>
                     </TableCell>
                     <TableCell>{formatClosureWindow(block)}</TableCell>
                     <TableCell>{block.reason ?? "—"}</TableCell>
@@ -309,14 +319,22 @@ export function ParkOperationsPage() {
                   <TableCell className="capitalize">{slot.session}</TableCell>
                   <TableCell>
                     <Badge variant={slot.block_status === "closed" ? "destructive" : "secondary"}>
+                      <span
+                        aria-hidden="true"
+                        className={
+                          slot.block_status === "closed"
+                            ? "size-1.5 rounded-full bg-destructive"
+                            : "size-1.5 rounded-full bg-success"
+                        }
+                      />
                       {slot.block_status}
                     </Badge>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="tabular-nums">
                     {slot.available_citizen} / {slot.citizen_quota}
                   </TableCell>
-                  <TableCell>{slot.available_partner}</TableCell>
-                  <TableCell>
+                  <TableCell className="tabular-nums">{slot.available_partner}</TableCell>
+                  <TableCell className="tabular-nums">
                     {slot.booked_citizen + slot.booked_partner} / {slot.capacity}
                   </TableCell>
                 </TableRow>

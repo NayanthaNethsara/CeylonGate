@@ -41,7 +41,7 @@ export function CallbackPage() {
   const error = validationError ?? exchangeError;
 
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
+    <main className="flex min-h-dvh items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>Cinnamon Life Concierge</CardTitle>

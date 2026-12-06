@@ -158,7 +158,7 @@ export function NativeSignIn({
   const messages = step?.messages.filter((message) => message.message) ?? [];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {error && (
         <Alert variant="destructive">
           <AlertTitle>Sign-in problem</AlertTitle>
@@ -218,7 +218,7 @@ export function NativeSignIn({
 
       {step && selected && (
         <form onSubmit={submit}>
-          <FieldGroup>
+          <FieldGroup className="gap-3.5">
             {sortedParams(selected).map((param, index) => (
               <Field key={`${selected.authenticatorId}-${param.param}`}>
                 <FieldLabel htmlFor={`auth-${param.param}`}>{labelFor(param)}</FieldLabel>

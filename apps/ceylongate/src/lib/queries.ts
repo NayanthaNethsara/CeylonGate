@@ -427,6 +427,11 @@ export const useCancelBooking = () =>
     ({ id }) => ({ path: `/citizen/bookings/${id}/cancel` }),
     ["citizen-bookings", "data-log"],
   );
+export const useRequestClosureRefund = () =>
+  useAction<{ id: string }>(
+    ({ id }) => ({ path: `/citizen/bookings/${id}/decline-alternative` }),
+    ["citizen-bookings", "data-log"],
+  );
 export const useDataLog = () => useApi<DataLogEntry[]>(["data-log"], "/citizen/data-log");
 export const useCitizenConsents = () =>
   useApi<ConsentLogRow[]>(["citizen-consents"], "/citizen/consents");

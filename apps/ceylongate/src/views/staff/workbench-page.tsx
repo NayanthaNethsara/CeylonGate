@@ -167,13 +167,13 @@ export function WorkbenchPage() {
                       }
                       className={cn(
                         "text-left",
-                        active && "border-primary",
+                        active && "bg-primary/10 text-foreground",
                         item.state !== "awaiting_officer" && "opacity-70",
                       )}
                     >
                       <ItemContent>
                         <ItemTitle className="flex flex-wrap items-center gap-1.5">
-                          <span>
+                          <span className="font-mono text-xs">
                             {item.id} · {item.skill === "group_permit_request" ? "Group" : "ETA"}
                           </span>
                           {item.sla_status === "breached" && (
@@ -226,7 +226,8 @@ export function WorkbenchPage() {
                 </CardDescription>
                 <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
                   <span>
-                    {detail.summary.id} · {detail.summary.partner_name}
+                    <span className="font-mono">{detail.summary.id}</span> ·{" "}
+                    {detail.summary.partner_name}
                   </span>
                   {detail.summary.sla_status === "breached" && (
                     <Badge variant="destructive">SLA breached</Badge>
@@ -256,8 +257,8 @@ export function WorkbenchPage() {
             </Card>
 
             <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-              <Card>
-                <CardHeader>
+              <Card className="overflow-hidden pt-0">
+                <CardHeader className="bg-primary/[0.05] pt-4.5 pb-3.5">
                   <CardTitle>AI brief</CardTitle>
                   <CardDescription>
                     Government model · confidence {detail.brief.confidence ?? "medium"}

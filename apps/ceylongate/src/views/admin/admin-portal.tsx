@@ -8,7 +8,7 @@ export function AdminPortal({ live = false, children }: { live?: boolean; childr
       actions={
         live && (
           <Badge variant="outline" className="gap-1.5 text-primary">
-            <span aria-hidden="true" className="size-1.5 animate-pulse bg-primary" />
+            <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-primary" />
             Live
           </Badge>
         )

@@ -101,7 +101,7 @@ export function BookingsSection({
                   id="counter-run"
                   value={selectedRunId}
                   onChange={(event) => setCounterRunId(event.target.value)}
-                  className="h-9 w-full border border-input bg-background px-2.5 text-sm"
+                  className="h-10 w-full rounded-none border border-transparent border-b-input bg-transparent px-0 text-sm transition-[color,box-shadow] outline-none focus-visible:border-b-ring focus-visible:ring-0"
                 >
                   {bookableRuns.map((run) => (
                     <option key={run.run_id} value={run.run_id}>
@@ -208,7 +208,9 @@ export function BookingsSection({
                   <TableCell>
                     {booking.coach} · {booking.seat_numbers.join(", ")}
                   </TableCell>
-                  <TableCell className="text-right">{booking.fare_lkr.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {booking.fare_lkr.toLocaleString()}
+                  </TableCell>
                   <TableCell>
                     <Badge variant="outline">{booking.channel}</Badge>
                   </TableCell>

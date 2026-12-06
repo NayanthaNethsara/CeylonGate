@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 import { Brand, IdentityStrip } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -22,7 +24,7 @@ import {
 import { useStoredAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-export type NavItem = { label: string; to: string };
+export type NavItem = { label: string; to: string; icon?: LucideIcon };
 
 export type PortalNav = {
   label: string;
@@ -32,9 +34,20 @@ export type PortalNav = {
 
 export const SANDBOX_NOTICE = "Prototype. Ministry systems are sandboxed.";
 
+function SkipToContent() {
+  return (
+    <a
+      href="#main-content"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+    >
+      Skip to main content
+    </a>
+  );
+}
+
 function SiteFooter({ children }: { children: ReactNode }) {
   return (
-    <footer className="flex flex-wrap justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-6">
+    <footer className="flex flex-wrap justify-between gap-2 border-t border-border/35 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs text-muted-foreground sm:px-6">
       {children}
     </footer>
   );
@@ -43,14 +56,23 @@ function SiteFooter({ children }: { children: ReactNode }) {
 export function PortalShell({
   header,
   footer = SANDBOX_NOTICE,
+  viewportFit = false,
   children,
 }: {
   header: ReactNode;
   footer?: ReactNode;
+  viewportFit?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-svh flex-col">
+    <div
+      className={cn(
+        "flex min-h-dvh flex-col",
+        viewportFit &&
+          "[@media(min-width:1024px)_and_(min-height:600px)]:h-dvh [@media(min-width:1024px)_and_(min-height:600px)]:overflow-hidden",
+      )}
+    >
+      <SkipToContent />
       <IdentityStrip />
       {header}
       {children}
@@ -71,7 +93,7 @@ export function GovHeader({
   return (
     <header
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 sm:px-6",
+        "sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur-md sm:px-6",
         className,
       )}
     >
@@ -84,11 +106,10 @@ export function GovHeader({
           </>
         )}
       </div>
-      {children && (
-        <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {children}
-        </div>
-      )}
+      <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+        {children}
+        <ThemeToggle />
+      </div>
     </header>
   );
 }
@@ -96,14 +117,14 @@ export function GovHeader({
 export function Persona({ role, name }: { role?: string; name: string }) {
   const auth = useStoredAuth();
   return (
-    <>
+    <div className="flex items-center gap-2 border border-border/60 bg-muted/60 px-3 py-1">
       {role && (
-        <Badge variant="secondary" className="hidden sm:inline-flex">
+        <Badge variant="secondary" className="hidden h-5 px-2 text-[10px] sm:inline-flex">
           {role}
         </Badge>
       )}
-      <span className="text-xs text-foreground">{name || auth?.displayName}</span>
-    </>
+      <span className="text-xs font-medium text-foreground">{name || auth?.displayName}</span>
+    </div>
   );
 }
 
@@ -113,8 +134,7 @@ function PortalSidebar({ nav }: { nav: PortalNav }) {
 
   return (
     <Sidebar>
-      <IdentityStrip />
-      <SidebarHeader className="px-4 py-3">
+      <SidebarHeader className="px-4 py-3.5">
         <Brand />
       </SidebarHeader>
       <SidebarContent>
@@ -122,23 +142,27 @@ function PortalSidebar({ nav }: { nav: PortalNav }) {
           <SidebarGroupLabel>{nav.label}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {nav.items.map((item) => (
-                <SidebarMenuItem key={item.to}>
-                  <SidebarMenuButton
-                    isActive={pathname === item.to}
-                    render={<NavLink to={item.to} end onClick={() => setOpenMobile(false)} />}
-                  >
-                    <span>{item.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {nav.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton
+                      isActive={pathname === item.to}
+                      render={<NavLink to={item.to} end onClick={() => setOpenMobile(false)} />}
+                    >
+                      {Icon && <Icon aria-hidden="true" />}
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
       {nav.note && (
         <SidebarFooter>
-          <p className="px-2 text-xs leading-normal text-muted-foreground">{nav.note}</p>
+          <p className="px-2 pb-1 text-xs leading-normal text-muted-foreground">{nav.note}</p>
         </SidebarFooter>
       )}
     </Sidebar>
@@ -160,10 +184,11 @@ export function Portal({
 }) {
   return (
     <SidebarProvider>
+      <SkipToContent />
       <PortalSidebar nav={nav} />
-      <SidebarInset>
+      <SidebarInset id="main-content" tabIndex={-1}>
         <IdentityStrip />
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur-md sm:px-6">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
           <span className="md:hidden">
@@ -172,9 +197,10 @@ export function Portal({
           {subtitle && <span className="hidden min-w-0 md:inline">{subtitle}</span>}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             {actions}
+            <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+        <div className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">
           {children}
         </div>
         <SiteFooter>{footer}</SiteFooter>

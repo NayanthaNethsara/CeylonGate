@@ -3,7 +3,6 @@ import { NavLink } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { SignOutButton } from "@/components/sign-out-button";
-import { buttonVariants } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { maskNic } from "@/lib/format";
 import { useMe } from "@/lib/queries";
@@ -26,11 +25,13 @@ export function CitizenLayout({
   language,
   onLanguageChange,
   footer,
+  viewportFit = false,
   children,
 }: {
   language?: CitizenLanguage;
   onLanguageChange?: (language: CitizenLanguage) => void;
   footer?: ReactNode;
+  viewportFit?: boolean;
   children: ReactNode;
 }) {
   const [internalLanguage, setInternalLanguage] = useState<CitizenLanguage>("en");
@@ -46,6 +47,7 @@ export function CitizenLayout({
 
   return (
     <PortalShell
+      viewportFit={viewportFit && !largeText}
       footer={footer}
       header={
         <GovHeader
@@ -58,7 +60,7 @@ export function CitizenLayout({
           <nav
             aria-label="Citizen"
             lang={activeLanguage}
-            className="order-last flex w-full gap-1 overflow-x-auto lg:order-none lg:mr-auto lg:w-auto"
+            className="order-last flex w-full gap-1 overflow-x-auto bg-muted p-1 lg:order-none lg:mr-auto lg:w-auto"
           >
             {citizenNav.map((item) => (
               <NavLink
@@ -66,7 +68,12 @@ export function CitizenLayout({
                 to={item.to}
                 end
                 className={({ isActive }) =>
-                  cn(buttonVariants({ variant: isActive ? "secondary" : "ghost" }), "shrink-0")
+                  cn(
+                    "inline-flex h-7 shrink-0 items-center justify-center px-3 text-xs font-medium whitespace-nowrap transition-all",
+                    isActive
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )
                 }
               >
                 {item.label}
@@ -89,15 +96,19 @@ export function CitizenLayout({
             A+
           </Toggle>
           {me?.name && (
-            <span className="hidden text-xs text-foreground sm:inline">
-              {me.name} · NIC {maskNic(me.nic)}
+            <span className="hidden border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground sm:inline">
+              {me.name} ·{" "}
+              <span className="font-mono text-muted-foreground">NIC {maskNic(me.nic)}</span>
             </span>
           )}
           <SignOutButton />
         </GovHeader>
       }
     >
-      <div lang={activeLanguage} className={cn("flex flex-1 flex-col", largeText && "[zoom:1.2]")}>
+      <div
+        lang={activeLanguage}
+        className={cn("flex min-h-0 flex-1 flex-col", largeText && "[zoom:1.2]")}
+      >
         {children}
       </div>
     </PortalShell>

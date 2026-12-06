@@ -230,7 +230,7 @@ export function CommandBoxPage() {
                         key={preset.label}
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="xs"
                         onClick={() => {
                           setTextDraft(preset.command);
                           if (draft) setDraft(null);

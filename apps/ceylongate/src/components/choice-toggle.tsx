@@ -16,18 +16,19 @@ export function ChoiceToggle<T extends string>({
   return (
     <ToggleGroup
       aria-label={label}
-      variant="outline"
+      variant="default"
       size="sm"
       spacing={0}
       value={[value]}
       onValueChange={(next) => next[0] && onChange(next[0] as T)}
+      className="border-0 bg-muted p-1"
     >
       {choices.map((choice) => (
         <ToggleGroupItem
           key={choice.value}
           value={choice.value}
           lang={choice.lang}
-          className="aria-pressed:bg-foreground aria-pressed:text-background"
+          className="h-7 border-0 px-3 text-xs font-medium text-muted-foreground transition-all aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
         >
           {choice.label}
         </ToggleGroupItem>

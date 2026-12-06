@@ -51,15 +51,15 @@ const valueTones = {
 
 export function KeyValueList({ items, className }: { items: KeyValue[]; className?: string }) {
   return (
-    <dl className={cn("flex flex-col divide-y", className)}>
+    <dl className={cn("flex flex-col divide-y divide-border/60", className)}>
       {items.map((item, index) => (
         <div key={index} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2.5">
-          <dt>{item.label}</dt>
+          <dt className="text-[13px] text-muted-foreground">{item.label}</dt>
           <dd
             className={cn(
-              "text-right",
+              "text-right text-[13px] font-medium",
               valueTones[item.tone ?? "default"],
-              item.mono && "break-all",
+              item.mono && "font-mono break-all tabular-nums",
             )}
           >
             {item.value}

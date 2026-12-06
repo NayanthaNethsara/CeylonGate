@@ -319,8 +319,12 @@ export function OversightPage() {
               <TableBody>
                 {consents.data?.map((consent) => (
                   <TableRow key={consent.id}>
-                    <TableCell>{formatColomboTime(consent.created_at)}</TableCell>
-                    <TableCell>{consent.user_ref.slice(0, 12)}…</TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatColomboTime(consent.created_at)}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {consent.user_ref.slice(0, 12)}…
+                    </TableCell>
                     <TableCell className="text-foreground">{consent.partner_name}</TableCell>
                     <TableCell className="whitespace-normal">{consent.items.join(" · ")}</TableCell>
                     <TableCell>
@@ -356,8 +360,8 @@ export function OversightPage() {
             <TableBody>
               {audit.data?.map((entry) => (
                 <TableRow key={entry.seq}>
-                  <TableCell>{formatColomboTime(entry.ts)}</TableCell>
-                  <TableCell>
+                  <TableCell className="tabular-nums">{formatColomboTime(entry.ts)}</TableCell>
+                  <TableCell className="font-mono text-xs">
                     {entry.actor_type} · {entry.actor_id}
                   </TableCell>
                   <TableCell className="text-foreground">
@@ -479,7 +483,7 @@ export function OversightPage() {
                     {auditTrace.data.pipeline_steps.map((item) => (
                       <div
                         key={item.step}
-                        className="flex items-center justify-between rounded border px-2 py-1"
+                        className="flex items-center justify-between border border-border/60 bg-muted/40 px-3 py-2"
                       >
                         <span className="font-mono">{item.step}</span>
                         <Badge

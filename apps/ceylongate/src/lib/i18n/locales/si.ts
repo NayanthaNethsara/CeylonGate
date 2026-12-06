@@ -24,10 +24,33 @@ export const si = {
   "common.notice": "දැනුම්දීම",
 
   "nav.primaryLabel": "ප්‍රධාන",
-  "nav.book": "සේවා වෙන්කරන්න",
+  "nav.services": "සේවා",
   "nav.bookings": "වෙන්කිරීම් සහ අවසරපත්",
   "nav.privacy": "පෞද්ගලිකත්වය සහ දත්ත",
   "nav.assistant": "සහායක",
+
+  "services.eyebrow": "රාජ්‍ය සේවා",
+  "services.title": "අමාත්‍යාංශ හෝ දෙපාර්තමේන්තු සේවාවක් තෝරන්න",
+  "services.description":
+    "රු. 0 වේදිකා ගාස්තුවකින් එක් එක් දෙපාර්තමේන්තු සේවා සෘජුව භාවිතා කරන්න, නැතිනම් ඒකාබද්ධ ඉල්ලීම් සඳහා සහායක භාවිතා කරන්න.",
+  "services.openService": "සේවාව විවෘත කරන්න",
+  "services.backToServices": "සියලු සේවා",
+  "services.availableStatus": "ලබාගත හැක",
+  "services.railways.department": "ශ්‍රී ලංකා දුම්රිය දෙපාර්තමේන්තුව",
+  "services.railways.title": "දුම්රිය කාලසටහන් සහ ආසන වෙන්කිරීම්",
+  "services.railways.summary": "සජීවී දුම්රිය ගමන් සොයන්න, පන්ති අනුව ගාස්තු බලන්න, සහ පුරවැසි කෝටා ආසන වෙන්කරන්න.",
+  "services.railways.description":
+    "රු. 0 වේදිකා ගාස්තුවකින් ඔබගේ පුරවැසි කෝටාව යටතේ දුම්රිය ආසන සෘජුව වෙන්කරන්න.",
+  "services.wildlife.department": "වනජීවී සංරක්ෂණ දෙපාර්තමේන්තුව",
+  "services.wildlife.title": "ජාතික වනෝද්‍යාන සෆාරි අවසරපත්",
+  "services.wildlife.summary":
+    "විවෘත උද්‍යාන කලාප පරීක්ෂා කරන්න, ගාස්තු බලන්න, සහ උදෑසන හෝ සවස ජීප් අවසරපත් වෙන්කරන්න.",
+  "services.wildlife.description":
+    "උද්‍යාන කලාප තත්ත්වය පරීක්ෂා කර සංචාරකයින් 6 දෙනෙකු දක්වා සෆාරි අවසරපත් සෘජුව ලබාගන්න.",
+  "services.assistantCalloutTitle": "දෙපාර්තමේන්තු කිහිපයක ඒකාබද්ධ සේවාවක් අවශ්‍යද?",
+  "services.assistantCalloutBody":
+    "එක් සංවාදයකින් රාජ්‍ය සේවා කිහිපයක් සම්බන්ධීකරණය කිරීමට සිංහල, දෙමළ හෝ ඉංග්‍රීසි සහායක භාවිතා කරන්න.",
+  "services.openAssistant": "සහායක විවෘත කරන්න",
 
   "errors.auth.invalid_credentials":
     "පරිශීලක නාමය, මුරපදය හෝ තහවුරු කේතය වැරදියි. ඔබේ විස්තර පරීක්ෂා කර නැවත උත්සාහ කරන්න.",
@@ -242,7 +265,7 @@ export const si = {
   "bookings.title": "තහවුරු කළ ටිකට්පත් සහ සෆාරි අවසරපත්",
   "bookings.description":
     "දුම්රිය ස්ථානයේදී හෝ උද්‍යාන දොරටුවේදී ඔබේ QR කේතය පෙන්වන්න. සියලු පුරවැසි වෙන්කිරීම් වේදිකා ගාස්තුවෙන් තොරය.",
-  "bookings.bookCta": "දුම්රිය හෝ සෆාරි වෙන්කරන්න",
+  "bookings.bookCta": "සේවා බලන්න",
   "bookings.refundTitle": "වසා දැමීමේ ආපසු ගෙවීම ඉල්ලන ලදී",
   "bookings.refundNotice":
     "{ref} අවසරපත සඳහා ආපසු ගෙවීමේ ඉල්ලීම යොමු කළා. වනජීවී භාරකරු එය සමාලෝචනය කරනු ඇත.",
@@ -325,7 +348,7 @@ export const si = {
   "assistant.heroDescription":
     "රු. 0 වේදිකා ගාස්තුවකින් ඔබගේ ආරක්ෂිත පුරවැසි කෝටාව භාවිතා කරයි. වෙන්කිරීමට පෙර සැමවිටම ඔබේ තහවුරු කිරීම විමසයි.",
   "assistant.manualLinkPrefix": "AI නොමැතිව සාමාන්‍ය පෝරම භාවිතා කිරීමට කැමතිද?",
-  "assistant.manualLinkLabel": "සෘජුවම දුම්රිය ආසන හෝ සෆාරි අවසරපත් සොයා වෙන්කරන්න",
+  "assistant.manualLinkLabel": "වෙන් වෙන් වශයෙන් රාජ්‍ය සේවා බලන්න",
   "assistant.govUpdate": "රජයේ යාවත්කාලීන කිරීම",
   "assistant.you": "ඔබ",
   "assistant.assistant": "සහායක",

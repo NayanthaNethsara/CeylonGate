@@ -70,7 +70,7 @@ export function BookingsPage() {
           title={t("bookings.title")}
           description={t("bookings.description")}
           action={
-            <Link to="/citizen/book" className={buttonVariants({ size: "sm" })}>
+            <Link to="/citizen/services" className={buttonVariants({ size: "sm" })}>
               {t("bookings.bookCta")}
             </Link>
           }

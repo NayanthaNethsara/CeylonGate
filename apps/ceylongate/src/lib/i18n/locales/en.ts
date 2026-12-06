@@ -22,10 +22,34 @@ export const en = {
   "common.notice": "notice",
 
   "nav.primaryLabel": "Primary",
-  "nav.book": "Book Travel",
+  "nav.services": "Services",
   "nav.bookings": "Bookings & Permits",
   "nav.privacy": "Privacy & Data",
   "nav.assistant": "Assistant",
+
+  "services.eyebrow": "Government Services",
+  "services.title": "Select a department service",
+  "services.description":
+    "Use individual ministry and department services directly at LKR 0 platform fee, or use the Assistant for combined requests.",
+  "services.openService": "Open service",
+  "services.backToServices": "All services",
+  "services.availableStatus": "Available",
+  "services.railways.department": "Sri Lanka Railways",
+  "services.railways.title": "Train Schedules & Seat Reservations",
+  "services.railways.summary":
+    "Search live train runs, view fares by class, and reserve citizen-quota seats.",
+  "services.railways.description":
+    "Search routes and reserve train seats directly using your citizen quota at LKR 0 platform fee.",
+  "services.wildlife.department": "Department of Wildlife Conservation",
+  "services.wildlife.title": "National Park Safari Permits",
+  "services.wildlife.summary":
+    "Check open park blocks, view entry fees, and book morning or afternoon jeep permits.",
+  "services.wildlife.description":
+    "Check park block status and issue safari entry permits directly for up to 6 visitors.",
+  "services.assistantCalloutTitle": "Need a combined request across departments?",
+  "services.assistantCalloutBody":
+    "Use the multilingual Assistant in Sinhala, Tamil, or English to coordinate multiple government services in one conversation.",
+  "services.openAssistant": "Open Assistant",
 
   "errors.auth.invalid_credentials":
     "Incorrect username, password, or verification code. Check your details and try again.",
@@ -252,7 +276,7 @@ export const en = {
   "bookings.title": "Confirmed tickets and safari permits",
   "bookings.description":
     "Present your QR code at the station or park gate. All citizen bookings carry zero platform fee.",
-  "bookings.bookCta": "Book trains or safari",
+  "bookings.bookCta": "Browse services",
   "bookings.refundTitle": "Closure refund requested",
   "bookings.refundNotice": "Refund request submitted for permit {ref}. A warden will review it.",
   "bookings.seatsUnit": "seats",
@@ -339,7 +363,7 @@ export const en = {
   "assistant.heroDescription":
     "Uses your protected citizen quota at LKR 0 platform fee. Always confirms with you before booking.",
   "assistant.manualLinkPrefix": "Prefer standard forms without AI?",
-  "assistant.manualLinkLabel": "Search & book train seats or safari permits directly",
+  "assistant.manualLinkLabel": "Browse individual government services",
   "assistant.govUpdate": "Government update",
   "assistant.you": "You",
   "assistant.assistant": "Assistant",

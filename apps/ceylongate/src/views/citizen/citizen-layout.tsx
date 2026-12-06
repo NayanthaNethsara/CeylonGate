@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { CitizenAlertsBanner } from "@/views/citizen/citizen-alerts-banner";
 
 const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
-  { labelKey: "nav.book", to: "/citizen/book", end: true },
+  { labelKey: "nav.services", to: "/citizen/services", end: false },
   { labelKey: "nav.bookings", to: "/citizen/bookings", end: true },
   { labelKey: "nav.privacy", to: "/citizen/privacy", end: true },
   { labelKey: "nav.assistant", to: "/citizen", end: true },

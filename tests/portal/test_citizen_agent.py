@@ -424,7 +424,7 @@ async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> N
 
     log_res = await gateway.portal.get("/citizen/data-log", headers=citizen)
     assert log_res.status_code == 200, log_res.text
-    log_entries = log_res.json()
+    log_entries = log_res.json()["entries"]
     assert len(log_entries) >= 1
     assert all(isinstance(entry.get("action"), str) and entry["action"] for entry in log_entries)
 

@@ -13,10 +13,11 @@ import type {
   CitizenTrainRun,
   CitizenVoiceTranscript,
   ConfirmedBooking,
-  DataLogEntry,
+  DataLogActorFilter,
+  DataLogPage,
 } from "@/lib/api/citizen";
 import type { ParkBlock } from "@/lib/api/staff";
-import { useAction, useApi } from "./core";
+import { useAction, useApi, useApiPages } from "./core";
 
 export const useCitizenTurn = () =>
   useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
@@ -195,7 +196,12 @@ export const useRequestClosureRefund = () =>
     ({ id }) => ({ path: `/citizen/bookings/${id}/decline-alternative` }),
     ["citizen-bookings", "data-log"],
   );
-export const useDataLog = () => useApi<DataLogEntry[]>(["data-log"], "/citizen/data-log");
+export const useDataLog = (actor: DataLogActorFilter = "all") =>
+  useApiPages<DataLogPage>(
+    ["data-log", actor],
+    (before) => `/citizen/data-log?actor=${actor}${before !== null ? `&before=${before}` : ""}`,
+    (page) => page.next_before,
+  );
 export const useCitizenConsents = () =>
   useApi<ConsentLogRow[]>(["citizen-consents"], "/citizen/consents");
 export const useWithdrawConsent = () =>

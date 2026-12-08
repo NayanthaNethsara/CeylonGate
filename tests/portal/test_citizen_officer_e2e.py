@@ -198,7 +198,7 @@ async def test_citizen_and_officer_end_to_end_workflow(gateway: Gateway) -> None
     # 7. Audit transparency data log records every citizen booking, change, and A2A action.
     log_res = await gateway.portal.get("/citizen/data-log", headers=citizen_headers)
     assert log_res.status_code == 200, log_res.text
-    logged_actions = {entry["action"] for entry in log_res.json()}
+    logged_actions = {entry["action"] for entry in log_res.json()["entries"]}
     assert {
         "railways.book_seats",
         "railways.rebook_booking",

@@ -46,6 +46,9 @@ async def audit_list(
     actor_id: str | None = None,
     actor_ids: str | None = None,
     refused_only: bool = False,
+    before_seq: int | None = None,
+    actor_types: str | None = None,
+    exclude_actions: str | None = None,
 ) -> list[AuditOut]:
     rows = await AuditRepository(session).list_entries(
         limit=limit,
@@ -53,6 +56,9 @@ async def audit_list(
         actor_id=actor_id,
         actor_ids=actor_ids,
         refused_only=refused_only,
+        before_seq=before_seq,
+        actor_types=actor_types.split(",") if actor_types else None,
+        exclude_actions=exclude_actions.split(",") if exclude_actions else None,
     )
     return [AuditOut.model_validate(row, from_attributes=True) for row in rows]
 

@@ -303,7 +303,7 @@ async def step_5_bookings(s: Scenario) -> None:
     assert executed.status_code == 200, executed.text
     done = executed.json()
     bookings = {booking["source"]: booking for booking in done["bookings"]}
-    assert set(bookings) == {"hotel", "railways", "wildlife"}, bookings
+    assert set(bookings) == {"hotel", "railways", "wildlife", "fleet"}, bookings
     assert bookings["wildlife"]["reference"].startswith("YL-B5-")
     run_after = await s.run(s.state["train_day"], s.state["run"])
     assert run_after["booked_partner"] == run_before["booked_partner"] + 3

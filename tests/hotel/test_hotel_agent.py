@@ -10,13 +10,14 @@ from tests.system import Gateway
 
 async def test_webhook_and_a2a_signature_verification(gateway: Gateway) -> None:
     from cg_gateway.main import app as gateway_app
-    from cg_hotel import rooms
+    from cg_hotel import fleet, rooms
     from cg_hotel.main import app as hotel_app
     from cg_hotel.planner import reset_sessions
     from cg_hotel.signing import use_jwks_transport
 
     reset_sessions()
     rooms.reset_rooms()
+    fleet.reset_rides()
     use_jwks_transport(httpx.ASGITransport(app=gateway_app))
     try:
         async with httpx.AsyncClient(
@@ -80,13 +81,14 @@ async def test_webhook_and_a2a_signature_verification(gateway: Gateway) -> None:
 async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
     from cg_gateway.main import app as gateway_app
     from cg_gateway.main import mcp_app
-    from cg_hotel import gateway_client, rooms
+    from cg_hotel import fleet, gateway_client, rooms
     from cg_hotel.main import app as hotel_app
     from cg_hotel.planner import reset_sessions
     from cg_hotel.signing import use_jwks_transport
 
     reset_sessions()
     rooms.reset_rooms()
+    fleet.reset_rides()
 
     def mcp_factory(headers=None, timeout=None, auth=None, **kwargs) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
@@ -172,7 +174,16 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             )
             assert executed.status_code == 200, executed.text
             done = executed.json()
-            assert {b["source"] for b in done["bookings"]} == {"hotel", "railways", "wildlife"}
+            assert {b["source"] for b in done["bookings"]} == {
+                "hotel",
+                "railways",
+                "wildlife",
+                "fleet",
+            }
+            fleet_rides = (await hotel.get("/api/fleet/rides", headers=guest_headers)).json()
+            assert len(fleet_rides) == 1
+            assert fleet_rides[0]["booked_by"] == "concierge"
+            assert fleet_rides[0]["status"] == "scheduled"
             assert len(done["tasks"]) == 1
             task_id = done["tasks"][0]["task_id"]
             assert done["tasks"][0]["state"] == "working"

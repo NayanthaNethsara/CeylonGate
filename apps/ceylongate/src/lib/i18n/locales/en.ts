@@ -22,6 +22,7 @@ export const en = {
   "common.notice": "notice",
 
   "nav.primaryLabel": "Primary",
+  "nav.allServices": "All services",
   "nav.services": "Services",
   "nav.bookings": "Bookings & Permits",
   "nav.privacy": "Privacy & Data",

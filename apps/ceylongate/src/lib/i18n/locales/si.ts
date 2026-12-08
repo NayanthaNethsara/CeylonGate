@@ -24,6 +24,7 @@ export const si = {
   "common.notice": "දැනුම්දීම",
 
   "nav.primaryLabel": "ප්‍රධාන",
+  "nav.allServices": "සියලු සේවා",
   "nav.services": "සේවා",
   "nav.bookings": "වෙන්කිරීම් සහ අවසරපත්",
   "nav.privacy": "පෞද්ගලිකත්වය සහ දත්ත",

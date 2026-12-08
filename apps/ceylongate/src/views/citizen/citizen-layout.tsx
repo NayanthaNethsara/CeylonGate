@@ -43,7 +43,7 @@ export function CitizenLayout({
   const resolvedFooter = footer ?? t("common.sandboxNotice");
 
   const header = (
-    <GovHeader showThemeToggle={false}>
+    <GovHeader>
       <nav
         aria-label={t("nav.primaryLabel")}
         className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"

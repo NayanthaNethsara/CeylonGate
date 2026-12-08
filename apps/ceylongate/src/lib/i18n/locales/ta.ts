@@ -3,10 +3,6 @@ import type { TranslationKey } from "@/lib/i18n/types";
 export const ta = {
   "common.skipToContent": "முதன்மை உள்ளடக்கத்திற்குச் செல்லவும்",
   "common.signOut": "வெளியேறு",
-  "common.light": "ஒளி",
-  "common.dark": "இருள்",
-  "common.switchToLight": "ஒளி பயன்முறைக்கு மாற்றவும்",
-  "common.switchToDark": "இருள் பயன்முறைக்கு மாற்றவும்",
   "common.language": "மொழி",
   "common.largerText": "பெரிய எழுத்து",
   "common.nicLabel": "தே.அ.அ",
@@ -418,8 +414,6 @@ export const ta = {
   "settings.languageTitle": "மொழி",
   "settings.languageBody":
     "பக்கங்கள், செய்திகள் மற்றும் அறிவிப்புகளுக்குப் பயன்படும். உங்கள் கணக்கில் சேமிக்கப்படும்.",
-  "settings.appearanceTitle": "தோற்றம்",
-  "settings.appearanceBody": "இந்தச் சாதனத்தில் வெளிர் அல்லது இருண்ட நிறங்கள்.",
   "settings.textSizeTitle": "எழுத்து அளவு",
   "settings.textSizeBody": "இந்தச் சாதனத்தில் எழுத்துகளையும் கட்டுப்பாடுகளையும் பெரிதாக்கவும்.",
   "settings.textStandard": "வழக்கமான",

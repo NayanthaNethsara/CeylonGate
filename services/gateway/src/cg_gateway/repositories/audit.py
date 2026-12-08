@@ -21,9 +21,18 @@ class AuditRepository:
         actor_id: str | None = None,
         actor_ids: str | None = None,
         refused_only: bool = False,
+        before_seq: int | None = None,
+        actor_types: list[str] | None = None,
+        exclude_actions: list[str] | None = None,
     ) -> list[AuditEntry]:
         order = AuditEntry.seq.asc() if ascending else AuditEntry.seq.desc()
         query = select(AuditEntry).order_by(order).limit(min(limit, 500))
+        if before_seq is not None:
+            query = query.where(AuditEntry.seq < before_seq)
+        if actor_types:
+            query = query.where(AuditEntry.actor_type.in_(actor_types))
+        if exclude_actions:
+            query = query.where(AuditEntry.action.not_in(exclude_actions))
         if on_behalf_of:
             query = query.where(AuditEntry.on_behalf_of == on_behalf_of)
         if actor_id:

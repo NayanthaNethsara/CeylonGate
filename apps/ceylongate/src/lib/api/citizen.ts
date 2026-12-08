@@ -154,4 +154,17 @@ export type CitizenNotification = {
   created_at: string;
 };
 
-export type DataLogEntry = { ts: string; action?: string; what: string; outcome: string };
+export type DataLogEntry = {
+  seq: number;
+  ts: string;
+  action: string;
+  what: string;
+  outcome: "done" | "refused";
+  refusal_code: string | null;
+  actor_kind: "you" | "business" | "officer" | "system";
+  actor_name: string | null;
+  department: "railways" | "wildlife" | "immigration" | "ceylongate";
+  reference: string | null;
+};
+export type DataLogPage = { entries: DataLogEntry[]; next_before: number | null };
+export type DataLogActorFilter = "all" | "you" | "business" | "government";

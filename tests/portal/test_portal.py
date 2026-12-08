@@ -255,8 +255,23 @@ async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
     )
     bookings = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()
     assert bookings[0]["service"] == "wildlife" and bookings[0]["channel"] == "citizen"
-    log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()
-    assert log[0]["what"] == "Wildlife issued your safari permit"
+    log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()["entries"]
+    assert log[0]["what"] == "Issued a safari permit"
+    assert log[0]["department"] == "wildlife"
+    assert all(entry["action"] != "wildlife.search_slots" for entry in log)
+    first = (await gateway.portal.get("/citizen/data-log?limit=1", headers=citizen)).json()
+    assert len(first["entries"]) == 1
+    if len(log) > 1:
+        older = (
+            await gateway.portal.get(
+                f"/citizen/data-log?limit=1&before={first['next_before']}", headers=citizen
+            )
+        ).json()
+        assert older["entries"][0]["seq"] < first["entries"][0]["seq"]
+    by_business = (
+        await gateway.portal.get("/citizen/data-log?actor=business", headers=citizen)
+    ).json()
+    assert all(entry["actor_kind"] == "business" for entry in by_business["entries"])
     assert (await gateway.portal.get("/citizen/consents", headers=citizen)).json() == []
     reply = (
         await gateway.portal.post("/citizen/turn", headers=citizen, json={"message": "hi"})

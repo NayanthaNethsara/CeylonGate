@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gatewayApi, portal } from "@/lib/api/client";
 import { useStoredAuth } from "@/lib/auth";
 import { resolveSessionIdentity } from "@/lib/session";
@@ -68,6 +68,28 @@ export function useApi<T>(
     queryFn: () => call<T>(target, path ?? "", token, idToken),
     enabled: Boolean(token && path),
     ...FRESHNESS[freshness],
+  });
+}
+
+/**
+ * Cursor-paged list ("load older"). `path(cursor)` builds the URL for a page;
+ * `nextCursor(page)` returns the cursor for the next page, or null at the end.
+ */
+export function useApiPages<TPage>(
+  key: unknown[],
+  path: (cursor: number | null) => string,
+  nextCursor: (page: TPage) => number | null,
+  freshness: Freshness = "normal",
+) {
+  const token = useAccessToken();
+  const idToken = useIdToken();
+  return useInfiniteQuery({
+    queryKey: ["portal", ...key, token, idToken],
+    queryFn: ({ pageParam }) => call<TPage>("portal", path(pageParam), token, idToken),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => nextCursor(page) ?? undefined,
+    enabled: Boolean(token),
+    staleTime: FRESHNESS[freshness].staleTime,
   });
 }
 

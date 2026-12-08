@@ -112,5 +112,5 @@ async def test_citizen_withdraw_all_consents(gateway: Gateway) -> None:
 
     consents = (await gateway.portal.get("/citizen/consents", headers=citizen)).json()
     assert all(row["status"] == "withdrawn" for row in consents)
-    data_log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()
+    data_log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()["entries"]
     assert any(entry["what"] == "You withdrew all business permissions" for entry in data_log)

@@ -23,6 +23,10 @@ class HotelSettings(BaseSettings):
     agent_redirect_uri: str = "http://localhost:8100/callback"
     web_client_id: str = "cinnamon-web"
 
+    uber_url: str = "http://localhost:8200"
+    uber_partner_key: str = "cinnamon-uber-dev-key"
+    uber_pickup: str = "Cinnamon Citadel"
+
     wso2_base_url: str = ""
     local_jwt_secret: str = "local-development-secret-change-me-0123456789"
     local_jwt_issuer: str = "ceylongate-local"

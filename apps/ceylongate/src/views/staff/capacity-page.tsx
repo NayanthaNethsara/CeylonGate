@@ -3,6 +3,7 @@ import { StatRow } from "@/components/stat-row";
 import { PageHeader } from "@/components/typography";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useLoad,
   useRailwaysSummary,
@@ -16,6 +17,7 @@ import { FleetSection } from "@/views/staff/railways/fleet-section";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 export function CapacityPage() {
+  const { t, formatCurrency } = useI18n();
   const [tab, setTab] = useState("demand");
   const [trainNo, setTrainNo] = useState("1005");
   const [travelClass, setTravelClass] = useState("second");
@@ -44,13 +46,18 @@ export function CapacityPage() {
   return (
     <StaffPortal>
       <PageHeader
-        eyebrow={`Sri Lanka Railways · ${routeLabel} · next 14 days`}
+        eyebrow={t("staff.railways.eyebrow", { route: routeLabel })}
         title={
           openSuggestions.length > 0
-            ? `${openSuggestions.length} capacity ${openSuggestions.length === 1 ? "suggestion" : "suggestions"} ready for review`
-            : "Sri Lanka Railways operations"
+            ? t(
+                openSuggestions.length === 1
+                  ? "staff.railways.suggestionsSingular"
+                  : "staff.railways.suggestionsPlural",
+                { count: openSuggestions.length },
+              )
+            : t("staff.railways.opsTitle")
         }
-        description="Manage routes, fares, carriage capacity, disruptions, counter bookings, and PNR check-in."
+        description={t("staff.railways.opsDescription")}
         action={
           <Button
             type="button"
@@ -58,7 +65,7 @@ export function CapacityPage() {
             disabled={scan.isPending}
             onClick={() => scan.mutate()}
           >
-            {scan.isPending ? "Scanning…" : "Scan demand"}
+            {scan.isPending ? t("staff.railways.scanning") : t("staff.railways.scanDemand")}
           </Button>
         }
       />
@@ -67,12 +74,12 @@ export function CapacityPage() {
         stats={[
           {
             value: `${peakLoad}%`,
-            label: "Peak load in next 14 days",
+            label: t("staff.railways.peakLoad"),
             tone: peakLoad >= thresholdPct ? "problem" : "default",
           },
           {
             value: `${summary.data?.delayed_runs ?? 0} / ${summary.data?.cancelled_runs ?? 0}`,
-            label: "Delayed / Cancelled today",
+            label: t("staff.railways.delayedCancelled"),
             tone:
               (summary.data?.delayed_runs ?? 0) + (summary.data?.cancelled_runs ?? 0) > 0
                 ? "problem"
@@ -80,20 +87,20 @@ export function CapacityPage() {
           },
           {
             value: String(load.data?.spare_carriages ?? 0),
-            label: "Spare carriages at Kandy depot",
+            label: t("staff.railways.spareCarriages"),
           },
           {
-            value: `LKR ${(summary.data?.fare_revenue_lkr ?? 0).toLocaleString()}`,
-            label: `Ticket revenue (${summary.data?.bookings_total ?? 0} PNRs)`,
+            value: formatCurrency(summary.data?.fare_revenue_lkr ?? 0),
+            label: t("staff.railways.ticketRevenue", { count: summary.data?.bookings_total ?? 0 }),
           },
         ]}
       />
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList>
-          <TabsTrigger value="demand">Demand & runs</TabsTrigger>
-          <TabsTrigger value="fleet">Fleet & schedules</TabsTrigger>
-          <TabsTrigger value="bookings">Bookings & counter</TabsTrigger>
+          <TabsTrigger value="demand">{t("staff.railways.tabDemand")}</TabsTrigger>
+          <TabsTrigger value="fleet">{t("staff.railways.tabFleet")}</TabsTrigger>
+          <TabsTrigger value="bookings">{t("staff.railways.tabBookings")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="demand" className="flex flex-col gap-4">

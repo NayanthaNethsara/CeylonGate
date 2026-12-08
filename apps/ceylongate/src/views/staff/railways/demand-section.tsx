@@ -36,15 +36,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { LoadPoint, Suggestion, TrainOption } from "@/lib/api";
-import { formatColomboDate } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import { useAddCarriage, useDecideSuggestion, useSetTrainStatus } from "@/lib/queries";
-import { CLASS_CHOICES } from "@/views/staff/railways/shared";
 
-const chartConfig = {
-  load: { label: "Seats taken (%)", color: "var(--chart-1)" },
-} satisfies ChartConfig;
-
-/** Seats taken per day for one train and class, against the suggestion threshold. */
 function LoadChart({
   trainNo,
   trainName,
@@ -60,16 +54,26 @@ function LoadChart({
   thresholdPct: number;
   loading: boolean;
 }) {
-  const classLabel = CLASS_CHOICES.find((item) => item.value === travelClass)?.label ?? travelClass;
+  const { t, formatDate, formatStatus } = useI18n();
+  const classLabel = formatStatus(travelClass);
+  const chartConfig = {
+    load: { label: t("staff.railways.seatsTakenLabel"), color: "var(--chart-1)" },
+  } satisfies ChartConfig;
   const chartData = points.map((point) => ({
-    day: formatColomboDate(point.date),
+    day: formatDate(point.date),
     load: Math.round(point.load_factor * 100),
     run_id: point.run_id,
   }));
+
   return (
     <SectionCard
-      title="Seats taken per day"
-      description={`${trainNo}${trainName ? ` ${trainName}` : ""} · ${classLabel} · dashed line = ${thresholdPct}% suggestion threshold`}
+      title={t("staff.railways.seatsTakenTitle")}
+      description={t("staff.railways.seatsTakenDesc", {
+        trainNo,
+        trainName: trainName ? ` ${trainName}` : "",
+        classLabel,
+        threshold: thresholdPct,
+      })}
     >
       {chartData.length > 0 ? (
         <ChartContainer config={chartConfig} className="aspect-auto h-60 w-full">
@@ -90,15 +94,12 @@ function LoadChart({
           </BarChart>
         </ChartContainer>
       ) : (
-        <Note>
-          {loading ? "Loading 14-day demand…" : "No scheduled runs for this train and class."}
-        </Note>
+        <Note>{loading ? t("staff.railways.loadingDemand") : t("staff.railways.noRuns")}</Note>
       )}
     </SectionCard>
   );
 }
 
-/** Each run's seats, with a carriage to add and the date to cancel or restore. */
 function RunControls({
   trainNo,
   points,
@@ -110,17 +111,19 @@ function RunControls({
   thresholdPct: number;
   loading: boolean;
 }) {
+  const { t, formatDate, localizeApiError } = useI18n();
   const addCarriage = useAddCarriage();
   const setTrainStatus = useSetTrainStatus();
+
   return (
     <SectionCard
-      title="Live seat availability & run controls"
-      description="Add a 60-seat carriage directly or cancel/restore individual departure dates"
+      title={t("staff.railways.runControlsTitle")}
+      description={t("staff.railways.runControlsDesc")}
     >
       {(addCarriage.error || setTrainStatus.error) && (
         <Alert variant="destructive" className="mb-3">
           <AlertDescription>
-            {addCarriage.error?.message ?? setTrainStatus.error?.message}
+            {localizeApiError(addCarriage.error ?? setTrainStatus.error)}
           </AlertDescription>
         </Alert>
       )}
@@ -128,14 +131,14 @@ function RunControls({
         <Table className="min-w-190">
           <TableHeader>
             <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Run</TableHead>
-              <TableHead className="text-right">Fare (LKR)</TableHead>
-              <TableHead className="text-right">Carriages</TableHead>
-              <TableHead className="text-right">Capacity</TableHead>
-              <TableHead className="text-right">Load</TableHead>
-              <TableHead className="text-right">Partner / Citizen</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t("staff.railways.colDate")}</TableHead>
+              <TableHead>{t("staff.railways.colRun")}</TableHead>
+              <TableHead className="text-right">{t("staff.railways.colFare")}</TableHead>
+              <TableHead className="text-right">{t("staff.railways.colCarriages")}</TableHead>
+              <TableHead className="text-right">{t("staff.railways.colCapacity")}</TableHead>
+              <TableHead className="text-right">{t("staff.railways.colLoad")}</TableHead>
+              <TableHead className="text-right">{t("staff.railways.colPartnerCitizen")}</TableHead>
+              <TableHead className="text-right">{t("staff.park.colActions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -145,11 +148,19 @@ function RunControls({
               const delayed = point.status === "delayed";
               return (
                 <TableRow key={point.run_id}>
-                  <TableCell className="text-foreground">{formatColomboDate(point.date)}</TableCell>
+                  <TableCell className="text-foreground">{formatDate(point.date)}</TableCell>
                   <TableCell className="flex items-center gap-2">
                     <span className="font-mono text-xs">{point.run_id}</span>
-                    {cancelled && <Badge variant="destructive">Cancelled</Badge>}
-                    {delayed && <Badge variant="outline">+{point.delay_minutes ?? 0}m delay</Badge>}
+                    {cancelled && (
+                      <Badge variant="destructive">{t("staff.status.cancelled")}</Badge>
+                    )}
+                    {delayed && (
+                      <Badge variant="outline">
+                        {t("staff.status.delayedMinutes", {
+                          minutes: point.delay_minutes ?? 0,
+                        })}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {point.fare_lkr.toLocaleString()}
@@ -177,7 +188,7 @@ function RunControls({
                         disabled={cancelled || addCarriage.isPending}
                         onClick={() => addCarriage.mutate({ runId: point.run_id, seats: 60 })}
                       >
-                        +60 seats
+                        {t("staff.railways.add60Seats")}
                       </Button>
                       <Button
                         type="button"
@@ -194,7 +205,9 @@ function RunControls({
                           })
                         }
                       >
-                        {cancelled || delayed ? "Restore" : "Cancel"}
+                        {cancelled || delayed
+                          ? t("staff.railways.restore")
+                          : t("staff.park.cancel")}
                       </Button>
                     </div>
                   </TableCell>
@@ -204,36 +217,43 @@ function RunControls({
           </TableBody>
         </Table>
       ) : (
-        <Note>{loading ? "Loading live seats…" : "No runs returned."}</Note>
+        <Note>
+          {loading ? t("staff.railways.loadingSeats") : t("staff.railways.noRunsReturned")}
+        </Note>
       )}
     </SectionCard>
   );
 }
 
-/** The first open carriage suggestion to decide, and the others below it. */
 function Suggestions({ open }: { open: Suggestion[] }) {
+  const { t, formatDate, formatStatus, localizeApiError } = useI18n();
   const decideSuggestion = useDecideSuggestion();
   const primary = open[0] ?? null;
   const others = open.slice(1);
+
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
             {primary
-              ? `Add one ${primary.evidence.class} class carriage to ${primary.evidence.train} (${primary.evidence.date})`
-              : "No open carriage suggestions"}
+              ? t("staff.railways.suggestAddCarriage", {
+                  travelClass: formatStatus(primary.evidence.class),
+                  train: primary.evidence.train,
+                  date: formatDate(primary.evidence.date),
+                })
+              : t("staff.railways.noOpenSuggestions")}
           </CardTitle>
           {primary && (
             <CardAction>
-              <Badge>Needs your approval</Badge>
+              <Badge>{t("staff.railways.needsApproval")}</Badge>
             </CardAction>
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {decideSuggestion.error && (
             <Alert variant="destructive">
-              <AlertDescription>{decideSuggestion.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(decideSuggestion.error)}</AlertDescription>
             </Alert>
           )}
           {primary ? (
@@ -241,22 +261,19 @@ function Suggestions({ open }: { open: Suggestion[] }) {
               {primary.ai_text ? (
                 <p className="text-sm leading-relaxed">{primary.ai_text}</p>
               ) : (
-                <Note>
-                  AI explanation unavailable. The figures below decide the suggestion; the
-                  explanation is added when the model is back.
-                </Note>
+                <Note>{t("staff.railways.noAiExplanation")}</Note>
               )}
               <Note>
-                {primary.evidence.depart_time.slice(0, 5)} · {primary.evidence.carriage_seats} seats
-                added ({primary.evidence.seats_for_citizens} for citizens,{" "}
-                {primary.evidence.seats_for_partners} for partners)
+                {t("staff.railways.suggestionSeatsDetail", {
+                  time: primary.evidence.depart_time.slice(0, 5),
+                  total: primary.evidence.carriage_seats,
+                  citizen: primary.evidence.seats_for_citizens,
+                  partner: primary.evidence.seats_for_partners,
+                })}
               </Note>
             </>
           ) : (
-            <Note>
-              All runs are within capacity or suggestions have been decided. Use Scan demand to
-              check again.
-            </Note>
+            <Note>{t("staff.railways.allWithinCapacity")}</Note>
           )}
         </CardContent>
         {primary && (
@@ -267,7 +284,7 @@ function Suggestions({ open }: { open: Suggestion[] }) {
               disabled={decideSuggestion.isPending}
               onClick={() => decideSuggestion.mutate({ id: primary.id, decision: "approve" })}
             >
-              Approve carriage
+              {t("staff.railways.approveCarriage")}
             </Button>
             <Button
               type="button"
@@ -276,20 +293,23 @@ function Suggestions({ open }: { open: Suggestion[] }) {
               disabled={decideSuggestion.isPending}
               onClick={() => decideSuggestion.mutate({ id: primary.id, decision: "decline" })}
             >
-              Decline
+              {t("staff.railways.decline")}
             </Button>
           </CardFooter>
         )}
       </Card>
 
-      <SectionCard title="Other suggestions">
+      <SectionCard title={t("staff.railways.otherSuggestions")}>
         {others.length > 0 ? (
           <ItemGroup className="gap-2">
             {others.map((item) => (
               <Item key={item.id} variant="muted" size="sm">
                 <ItemContent>
                   <ItemTitle>
-                    {item.evidence.date} · {Math.round(item.evidence.load_factor * 100)}% taken
+                    {t("staff.railways.percentTaken", {
+                      date: formatDate(item.evidence.date),
+                      percent: Math.round(item.evidence.load_factor * 100),
+                    })}
                   </ItemTitle>
                   <ItemDescription>{item.target}</ItemDescription>
                 </ItemContent>
@@ -301,16 +321,14 @@ function Suggestions({ open }: { open: Suggestion[] }) {
                     disabled={decideSuggestion.isPending}
                     onClick={() => decideSuggestion.mutate({ id: item.id, decision: "approve" })}
                   >
-                    Approve
+                    {t("staff.railways.approve")}
                   </Button>
                 </ItemActions>
               </Item>
             ))}
           </ItemGroup>
         ) : (
-          <Note>
-            Suggestions are made from booking numbers. The decision and your name are recorded.
-          </Note>
+          <Note>{t("staff.railways.suggestionsRecordedNote")}</Note>
         )}
       </SectionCard>
     </div>
@@ -338,23 +356,30 @@ export function DemandSection({
   loading: boolean;
   openSuggestions: Suggestion[];
 }) {
+  const { t, formatStatus } = useI18n();
   const thresholdPct = Math.round(threshold * 100);
+  const classChoices = [
+    { value: "first", label: formatStatus("first") },
+    { value: "second", label: formatStatus("second") },
+    { value: "observation", label: formatStatus("observation") },
+  ];
   const trainChoices =
     trains.length > 0
       ? trains.map((item) => ({ value: item.train_no, label: `${item.train_no} ${item.name}` }))
       : [{ value: trainNo, label: `${trainNo} Podi Menike` }];
+
   return (
     <>
       <div className="flex flex-wrap gap-6">
         <ChoiceToggle
-          label="Train"
+          label={t("staff.railways.train")}
           choices={trainChoices}
           value={trainNo}
           onChange={onTrainChange}
         />
         <ChoiceToggle
-          label="Class"
-          choices={CLASS_CHOICES}
+          label={t("staff.railways.class")}
+          choices={classChoices}
           value={travelClass}
           onChange={onClassChange}
         />

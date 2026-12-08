@@ -27,24 +27,26 @@ import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { formatColomboDate, formatColomboTime, formatRelativeDue, padIndex } from "@/lib/format";
+import { formatColomboTime, formatRelativeDue, padIndex } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import { useCase, useCases, useDecideCase, useRequestInfo, useWorkbenchStats } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 type DecisionChoice = "approve" | "reject" | "request_info" | "counter_offer";
 
-const queueFilters = [
-  { value: "awaiting_officer", label: "Waiting" },
-  { value: "breached", label: "Breached" },
-  { value: "all", label: "All" },
-];
-
 export function WorkbenchPage() {
+  const { t, formatDate, formatStatus, localizeApiError } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("awaiting_officer");
   const cases = useCases(filter === "all" ? null : "awaiting_officer");
   const stats = useWorkbenchStats();
+
+  const queueFilters = [
+    { value: "awaiting_officer", label: t("staff.workbench.filterWaiting") },
+    { value: "breached", label: t("staff.workbench.filterBreached") },
+    { value: "all", label: t("staff.workbench.filterAll") },
+  ];
 
   const visibleCases =
     filter === "breached"
@@ -68,14 +70,14 @@ export function WorkbenchPage() {
   const isWaiting = detail?.summary.state === "awaiting_officer";
   const decisionOptions: { value: DecisionChoice; label: string }[] = isGroupPermit
     ? [
-        { value: "approve", label: "Approve requested start time" },
-        { value: "counter_offer", label: "Counter-offer start time" },
-        { value: "reject", label: "Reject" },
+        { value: "approve", label: t("staff.workbench.optApproveStart") },
+        { value: "counter_offer", label: t("staff.workbench.optCounterOffer") },
+        { value: "reject", label: t("staff.workbench.optReject") },
       ]
     : [
-        { value: "approve", label: "Approve" },
-        { value: "reject", label: "Reject" },
-        { value: "request_info", label: "Ask for more information" },
+        { value: "approve", label: t("staff.workbench.optApprove") },
+        { value: "reject", label: t("staff.workbench.optReject") },
+        { value: "request_info", label: t("staff.workbench.optRequestInfo") },
       ];
 
   function selectCase(caseId: string) {
@@ -121,13 +123,13 @@ export function WorkbenchPage() {
     <StaffPortal>
       {(slaBreached > 0 || slaDueSoon > 0) && (
         <Alert variant="destructive">
-          <AlertTitle>SLA attention required</AlertTitle>
+          <AlertTitle>{t("staff.workbench.slaTitle")}</AlertTitle>
           <AlertDescription>
             {slaBreached > 0
-              ? `${slaBreached} case(s) have breached the 4-hour SLA.`
-              : `${slaDueSoon} case(s) are due within 1 hour.`}
+              ? t("staff.workbench.slaBreachedCount", { count: slaBreached })
+              : t("staff.workbench.slaDueSoonCount", { count: slaDueSoon })}
             {slaBreached > 0 && slaDueSoon > 0
-              ? ` ${slaDueSoon} additional case(s) are due within 1 hour.`
+              ? t("staff.workbench.slaAdditionalDueSoon", { count: slaDueSoon })
               : ""}
           </AlertDescription>
         </Alert>
@@ -135,13 +137,13 @@ export function WorkbenchPage() {
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Card size="sm" className="self-start">
           <CardHeader>
-            <CardTitle>Case queue</CardTitle>
+            <CardTitle>{t("staff.workbench.caseQueue")}</CardTitle>
             <CardAction>
               <Badge>{visibleCases.length}</Badge>
             </CardAction>
             <CardDescription>
               <ChoiceToggle
-                label="Queue filter"
+                label={t("staff.workbench.queueFilter")}
                 choices={queueFilters}
                 value={filter}
                 onChange={setFilter}
@@ -150,7 +152,7 @@ export function WorkbenchPage() {
           </CardHeader>
           <CardContent>
             {visibleCases.length > 0 ? (
-              <ItemGroup className="gap-2" aria-label="Case queue">
+              <ItemGroup className="gap-2" aria-label={t("staff.workbench.caseQueue")}>
                 {visibleCases.map((item) => {
                   const active = item.id === selectedId;
                   return (
@@ -174,20 +176,28 @@ export function WorkbenchPage() {
                       <ItemContent>
                         <ItemTitle className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-xs">
-                            {item.id} · {item.skill === "group_permit_request" ? "Group" : "ETA"}
+                            {item.id} ·{" "}
+                            {item.skill === "group_permit_request"
+                              ? t("staff.workbench.groupBadge")
+                              : t("staff.workbench.etaBadge")}
                           </span>
                           {item.sla_status === "breached" && (
-                            <Badge variant="destructive">SLA breached</Badge>
+                            <Badge variant="destructive">
+                              {t("staff.workbench.slaBreachedBadge")}
+                            </Badge>
                           )}
                           {item.sla_status === "due_soon" && (
-                            <Badge variant="outline">SLA due soon</Badge>
+                            <Badge variant="outline">{t("staff.workbench.slaDueSoonBadge")}</Badge>
                           )}
                         </ItemTitle>
                         <ItemDescription>
                           {item.partner_name} ·{" "}
                           {item.skill === "group_permit_request"
-                            ? item.state
-                            : `${item.flagged} of ${item.travellers} flagged`}
+                            ? formatStatus(item.state)
+                            : t("staff.workbench.flaggedOf", {
+                                flagged: item.flagged,
+                                total: item.travellers,
+                              })}
                         </ItemDescription>
                         <ItemDescription>
                           {item.first_flag
@@ -201,16 +211,15 @@ export function WorkbenchPage() {
               </ItemGroup>
             ) : (
               <Note>
-                {cases.isPending
-                  ? "Loading cases…"
-                  : "No cases in this queue. Policy handles routine requests automatically."}
+                {cases.isPending ? t("staff.workbench.loadingCases") : t("staff.workbench.noCases")}
               </Note>
             )}
           </CardContent>
           <CardFooter>
             <Note>
-              Today {stats.data?.auto_approved_today ?? 0} travellers were approved automatically by
-              policy.
+              {t("staff.workbench.autoApprovedToday", {
+                count: stats.data?.auto_approved_today ?? 0,
+              })}
             </Note>
           </CardFooter>
         </Card>
@@ -221,8 +230,8 @@ export function WorkbenchPage() {
               <CardHeader>
                 <CardDescription>
                   {isGroupPermit
-                    ? "Group safari permit · received through A2A"
-                    : "Electronic Travel Authorisation · received through A2A"}
+                    ? t("staff.workbench.groupHeaderDesc")
+                    : t("staff.workbench.etaHeaderDesc")}
                 </CardDescription>
                 <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
                   <span>
@@ -230,16 +239,25 @@ export function WorkbenchPage() {
                     {detail.summary.partner_name}
                   </span>
                   {detail.summary.sla_status === "breached" && (
-                    <Badge variant="destructive">SLA breached</Badge>
+                    <Badge variant="destructive">{t("staff.workbench.slaBreachedBadge")}</Badge>
                   )}
                   {detail.summary.sla_status === "due_soon" && (
-                    <Badge variant="outline">SLA due soon</Badge>
+                    <Badge variant="outline">{t("staff.workbench.slaDueSoonBadge")}</Badge>
                   )}
                 </CardTitle>
                 <CardDescription>
                   {isGroupPermit
-                    ? `Block ${String(detail.request.block ?? "")} · ${String(detail.request.date ?? "")} · ${String(detail.request.jeeps ?? "")} jeeps`
-                    : `${detail.summary.travellers} travellers · arriving ${String(detail.request.arrival_date ?? "")}, leaving ${String(detail.request.departure_date ?? "")} · ${String(detail.request.purpose ?? "tourism")}`}
+                    ? t("staff.workbench.groupSummaryLine", {
+                        block: String(detail.request.block ?? ""),
+                        date: String(detail.request.date ?? ""),
+                        jeeps: String(detail.request.jeeps ?? ""),
+                      })
+                    : t("staff.workbench.etaSummaryLine", {
+                        travellers: detail.summary.travellers,
+                        arrival: String(detail.request.arrival_date ?? ""),
+                        departure: String(detail.request.departure_date ?? ""),
+                        purpose: String(detail.request.purpose ?? "tourism"),
+                      })}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -259,18 +277,19 @@ export function WorkbenchPage() {
             <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
               <Card className="overflow-hidden pt-0">
                 <CardHeader className="bg-primary/[0.05] pt-4.5 pb-3.5">
-                  <CardTitle>AI brief</CardTitle>
+                  <CardTitle>{t("staff.workbench.aiBrief")}</CardTitle>
                   <CardDescription>
-                    Government model · confidence {detail.brief.confidence ?? "medium"}
+                    {t("staff.workbench.govModelConfidence", {
+                      confidence: detail.brief.confidence ?? "medium",
+                    })}
                   </CardDescription>
                   <CardAction>
-                    <Badge variant="secondary">Advice only</Badge>
+                    <Badge variant="secondary">{t("staff.workbench.adviceOnly")}</Badge>
                   </CardAction>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <p className="text-sm leading-relaxed text-foreground">
-                    {detail.brief.summary ??
-                      "No AI brief yet. The model was unavailable; the brief is added when it is back."}
+                    {detail.brief.summary ?? t("staff.workbench.noAiBrief")}
                   </p>
                   {(detail.brief.flags?.length ?? 0) > 0 && (
                     <ItemGroup className="gap-2">
@@ -289,7 +308,9 @@ export function WorkbenchPage() {
                   {(detail.brief.evidence_checked?.length ?? 0) > 0 && (
                     <Item variant="outline" size="sm">
                       <ItemContent>
-                        <ItemTitle className="text-primary">Checked</ItemTitle>
+                        <ItemTitle className="text-primary">
+                          {t("staff.workbench.checked")}
+                        </ItemTitle>
                         <ItemDescription>
                           {detail.brief.evidence_checked?.join(" · ")}
                         </ItemDescription>
@@ -298,7 +319,7 @@ export function WorkbenchPage() {
                   )}
                 </CardContent>
                 <CardFooter className="flex-col items-start gap-1 border-t">
-                  <CardDescription>Recommendation</CardDescription>
+                  <CardDescription>{t("staff.workbench.recommendation")}</CardDescription>
                   <span className="text-lg font-semibold text-primary capitalize">
                     {(detail.brief.recommendation ?? "review").replace("_", " ")}
                   </span>
@@ -307,27 +328,37 @@ export function WorkbenchPage() {
               </Card>
 
               <SectionCard
-                title={isGroupPermit ? "Group permit request" : "Traveller records"}
-                description="Inside government only"
+                title={
+                  isGroupPermit
+                    ? t("staff.workbench.groupRequestTitle")
+                    : t("staff.workbench.travellerRecordsTitle")
+                }
+                description={t("staff.workbench.insideGovOnly")}
                 className="self-start"
               >
                 {isGroupPermit ? (
                   <KeyValueList
                     items={[
-                      { label: "Block", value: String(detail.request.block ?? "—") },
                       {
-                        label: "Date",
-                        value: formatColomboDate(String(detail.request.date ?? "")),
+                        label: t("staff.park.colBlock"),
+                        value: String(detail.request.block ?? "—"),
                       },
-                      { label: "Jeeps", value: String(detail.request.jeeps ?? "—") },
                       {
-                        label: "Preferred start",
+                        label: t("staff.railways.colDate"),
+                        value: formatDate(String(detail.request.date ?? "")),
+                      },
+                      {
+                        label: t("staff.workbench.jeeps"),
+                        value: String(detail.request.jeeps ?? "—"),
+                      },
+                      {
+                        label: t("staff.workbench.preferredStart"),
                         value: String(detail.request.preferred_start ?? "—"),
                       },
                       ...(detail.request.offered_start
                         ? [
                             {
-                              label: "Offered start",
+                              label: t("staff.workbench.offeredStart"),
                               value: String(detail.request.offered_start),
                             },
                           ]
@@ -344,22 +375,36 @@ export function WorkbenchPage() {
                         <div className="mb-1 flex items-center justify-between gap-2">
                           <span className="font-semibold text-foreground">{traveller.label}</span>
                           <Badge variant={traveller.flags.length > 0 ? "destructive" : "secondary"}>
-                            {traveller.decision ??
-                              (traveller.flags.length > 0 ? "Flagged" : "Pending")}
+                            {traveller.decision
+                              ? formatStatus(traveller.decision)
+                              : traveller.flags.length > 0
+                                ? t("staff.workbench.flagged")
+                                : t("staff.workbench.pending")}
                           </Badge>
                         </div>
                         <KeyValueList
                           items={[
-                            { label: "Name", value: traveller.record.name },
-                            { label: "Nationality", value: traveller.record.nationality },
-                            { label: "Passport", value: traveller.record.passport, mono: true },
+                            { label: t("staff.workbench.name"), value: traveller.record.name },
                             {
-                              label: "Passport valid until",
+                              label: t("staff.workbench.nationality"),
+                              value: traveller.record.nationality,
+                            },
+                            {
+                              label: t("staff.workbench.passport"),
+                              value: traveller.record.passport,
+                              mono: true,
+                            },
+                            {
+                              label: t("staff.workbench.passportValidUntil"),
                               value: traveller.record.passport_valid_until,
                             },
                             ...traveller.record.previous_records.map((visit) => ({
-                              label: `Visit ${visit.entry_date}`,
-                              value: `${visit.name} (${visit.compliant ? "compliant" : "overstay"})`,
+                              label: t("staff.workbench.visitDate", { date: visit.entry_date }),
+                              value: `${visit.name} (${
+                                visit.compliant
+                                  ? t("staff.workbench.compliant")
+                                  : t("staff.workbench.overstay")
+                              })`,
                               tone: visit.compliant ? ("default" as const) : ("problem" as const),
                             })),
                           ]}
@@ -373,7 +418,7 @@ export function WorkbenchPage() {
                               disabled={decideCase.isPending}
                               onClick={() => decideTraveller(traveller.token, "approve")}
                             >
-                              Approve {traveller.label}
+                              {t("staff.workbench.approveName", { label: traveller.label })}
                             </Button>
                             <Button
                               type="button"
@@ -382,32 +427,23 @@ export function WorkbenchPage() {
                               disabled={decideCase.isPending}
                               onClick={() => decideTraveller(traveller.token, "reject")}
                             >
-                              Reject {traveller.label}
+                              {t("staff.workbench.rejectName", { label: traveller.label })}
                             </Button>
                           </div>
                         )}
                       </div>
                     ))}
-                    {canDecideTravellers && (
-                      <Note>
-                        Deciding one traveller uses the note under Your decision. The whole-case
-                        decision applies to everyone still undecided.
-                      </Note>
-                    )}
+                    {canDecideTravellers && <Note>{t("staff.workbench.travellerNote")}</Note>}
                   </div>
                 )}
-                <Note className="pt-2">
-                  The partner receives only the outcome and reference number.
-                </Note>
+                <Note className="pt-2">{t("staff.workbench.partnerOutcomeNote")}</Note>
               </SectionCard>
             </div>
 
             <Card>
               <CardHeader>
-                <CardTitle>Your decision</CardTitle>
-                <CardDescription>
-                  Signed with your officer ID. The partner is notified at once.
-                </CardDescription>
+                <CardTitle>{t("staff.workbench.yourDecision")}</CardTitle>
+                <CardDescription>{t("staff.workbench.decisionSignedDesc")}</CardDescription>
               </CardHeader>
               {isWaiting ? (
                 <form onSubmit={submitDecision} className="contents">
@@ -415,12 +451,12 @@ export function WorkbenchPage() {
                     <FieldGroup>
                       {mutationError && (
                         <Alert variant="destructive">
-                          <AlertDescription>{mutationError.message}</AlertDescription>
+                          <AlertDescription>{localizeApiError(mutationError)}</AlertDescription>
                         </Alert>
                       )}
                       <FieldSet>
                         <FieldLegend variant="label" className="sr-only">
-                          Decision
+                          {t("staff.workbench.decisionLegend")}
                         </FieldLegend>
                         <RadioGroup
                           value={decision}
@@ -446,7 +482,9 @@ export function WorkbenchPage() {
 
                       {decision === "counter_offer" && (
                         <Field className="max-w-xs">
-                          <FieldLabel htmlFor="start-time">Counter-offer start time</FieldLabel>
+                          <FieldLabel htmlFor="start-time">
+                            {t("staff.workbench.counterOfferLabel")}
+                          </FieldLabel>
                           <Input
                             id="start-time"
                             name="start_time"
@@ -461,7 +499,9 @@ export function WorkbenchPage() {
 
                       {decision === "request_info" ? (
                         <Field>
-                          <FieldLabel htmlFor="question">Question for the partner agent</FieldLabel>
+                          <FieldLabel htmlFor="question">
+                            {t("staff.workbench.questionLabel")}
+                          </FieldLabel>
                           <Textarea
                             id="question"
                             name="question"
@@ -472,13 +512,13 @@ export function WorkbenchPage() {
                             onChange={(event) => setQuestion(event.target.value)}
                             placeholder={
                               detail.brief.suggested_question ??
-                              "Ask whether the traveller will apply for an extension before day 30."
+                              t("staff.workbench.questionPlaceholder")
                             }
                           />
                         </Field>
                       ) : (
                         <Field>
-                          <FieldLabel htmlFor="note">Note for the record</FieldLabel>
+                          <FieldLabel htmlFor="note">{t("staff.workbench.noteLabel")}</FieldLabel>
                           <Textarea
                             id="note"
                             name="note"
@@ -486,9 +526,7 @@ export function WorkbenchPage() {
                             value={note}
                             onChange={(event) => setNote(event.target.value)}
                           />
-                          <FieldDescription>
-                            Required if your decision differs from the AI recommendation.
-                          </FieldDescription>
+                          <FieldDescription>{t("staff.workbench.noteHelper")}</FieldDescription>
                         </Field>
                       )}
                     </FieldGroup>
@@ -500,8 +538,8 @@ export function WorkbenchPage() {
                       disabled={decideCase.isPending || requestInfo.isPending}
                     >
                       {decideCase.isPending || requestInfo.isPending
-                        ? "Recording…"
-                        : "Record decision"}
+                        ? t("staff.workbench.recording")
+                        : t("staff.workbench.recordDecision")}
                     </Button>
                   </CardFooter>
                 </form>
@@ -509,12 +547,21 @@ export function WorkbenchPage() {
                 <CardContent>
                   <Alert role="status">
                     <AlertTitle className="text-primary">
-                      State: {detail.summary.state.replace("_", " ")}
+                      {t("staff.workbench.statePrefix", {
+                        state: formatStatus(detail.summary.state),
+                      })}
                     </AlertTitle>
                     <AlertDescription>
                       {detail.decision
-                        ? `Decision: ${detail.decision === "mixed" ? "mixed, decided per traveller" : detail.decision}${detail.decision_note ? ` · ${detail.decision_note}` : ""}${detail.override ? " · Override recorded" : ""}`
-                        : "Waiting on partner or already resolved."}
+                        ? t("staff.workbench.decisionPrefix", {
+                            decision:
+                              detail.decision === "mixed"
+                                ? t("staff.workbench.mixedDecision")
+                                : formatStatus(detail.decision),
+                            note: detail.decision_note ? ` · ${detail.decision_note}` : "",
+                            override: detail.override ? t("staff.workbench.overrideRecorded") : "",
+                          })
+                        : t("staff.workbench.waitingOrResolved")}
                     </AlertDescription>
                   </Alert>
                 </CardContent>
@@ -526,8 +573,8 @@ export function WorkbenchPage() {
             <CardContent className="py-10">
               <Note>
                 {detailQuery.isPending
-                  ? "Loading case details…"
-                  : "Select a case from the queue to inspect its brief and record."}
+                  ? t("staff.workbench.loadingCase")
+                  : t("staff.workbench.selectCasePrompt")}
               </Note>
             </CardContent>
           </Card>

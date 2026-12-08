@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { SupervisorTrain } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
 import { useGenerateRuns, useRetireTrain } from "@/lib/queries";
 import { ServiceWindowForm } from "@/views/staff/railways/service-window-form";
 import { addDaysIso, formatFares, todayIso } from "@/views/staff/railways/shared";
@@ -20,7 +21,6 @@ import { TrainForm } from "@/views/staff/railways/train-form";
 
 type Panel = { kind: "add" } | { kind: "edit" | "status"; train: SupervisorTrain } | null;
 
-/** The fleet: routes, timetables and fares, with forms to add, edit and disrupt trains. */
 export function FleetSection({
   trains,
   onSelectTrain,
@@ -28,6 +28,7 @@ export function FleetSection({
   trains: SupervisorTrain[];
   onSelectTrain: (trainNo: string) => void;
 }) {
+  const { t, localizeApiError } = useI18n();
   const retireTrain = useRetireTrain();
   const generateRuns = useGenerateRuns();
   const [panel, setPanel] = useState<Panel>(null);
@@ -36,10 +37,7 @@ export function FleetSection({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Note>
-          Manage Sri Lanka Railways routes, intermediate stops, fares (LKR), run schedules, and
-          service advisories.
-        </Note>
+        <Note>{t("staff.railways.fleetNote")}</Note>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -47,13 +45,17 @@ export function FleetSection({
             disabled={generateRuns.isPending}
             onClick={() => generateRuns.mutate({ date_from: todayIso(), date_to: addDaysIso(30) })}
           >
-            {generateRuns.isPending ? "Generating…" : "Extend schedule (+30d)"}
+            {generateRuns.isPending
+              ? t("staff.railways.generating")
+              : t("staff.railways.extendSchedule")}
           </Button>
           <Button
             type="button"
             onClick={() => setPanel(panel?.kind === "add" ? null : { kind: "add" })}
           >
-            {panel?.kind === "add" ? "Close form" : "Add new train"}
+            {panel?.kind === "add"
+              ? t("staff.railways.closeForm")
+              : t("staff.railways.addNewTrain")}
           </Button>
         </div>
       </div>
@@ -61,14 +63,14 @@ export function FleetSection({
       {(retireTrain.error || generateRuns.error) && (
         <Alert variant="destructive">
           <AlertDescription>
-            {retireTrain.error?.message ?? generateRuns.error?.message}
+            {localizeApiError(retireTrain.error ?? generateRuns.error)}
           </AlertDescription>
         </Alert>
       )}
       {generateRuns.data && (
         <Alert>
           <AlertDescription>
-            Schedule checked: {generateRuns.data.created} new daily class runs generated.
+            {t("staff.railways.runsGenerated", { count: generateRuns.data.created })}
           </AlertDescription>
         </Alert>
       )}
@@ -81,16 +83,19 @@ export function FleetSection({
         <ServiceWindowForm key={panel.train.train_no} train={panel.train} onDone={close} />
       )}
 
-      <SectionCard title="Active fleet" description={`${trains.length} trains configured`}>
+      <SectionCard
+        title={t("staff.railways.activeFleet")}
+        description={t("staff.railways.trainsConfigured", { count: trains.length })}
+      >
         <Table className="min-w-190">
           <TableHeader>
             <TableRow>
-              <TableHead>Train</TableHead>
-              <TableHead>Route & stops</TableHead>
-              <TableHead>Timetable</TableHead>
-              <TableHead>Fares (LKR)</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t("staff.railways.train")}</TableHead>
+              <TableHead>{t("staff.railways.colRouteStops")}</TableHead>
+              <TableHead>{t("staff.railways.colTimetable")}</TableHead>
+              <TableHead>{t("staff.railways.colFares")}</TableHead>
+              <TableHead>{t("staff.park.colStatus")}</TableHead>
+              <TableHead className="text-right">{t("staff.park.colActions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -112,10 +117,10 @@ export function FleetSection({
                 <TableCell>
                   <Badge variant={train.status === "cancelled" ? "destructive" : "outline"}>
                     {train.status === "cancelled"
-                      ? `Cancelled (${train.cancelled_dates.length}d)`
+                      ? t("staff.status.cancelledDays", { days: train.cancelled_dates.length })
                       : train.status === "delayed"
-                        ? "Delayed"
-                        : "Running"}
+                        ? t("staff.status.delayed")
+                        : t("staff.status.running")}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
@@ -126,7 +131,7 @@ export function FleetSection({
                       variant="ghost"
                       onClick={() => onSelectTrain(train.train_no)}
                     >
-                      Load
+                      {t("staff.railways.loadAction")}
                     </Button>
                     <Button
                       type="button"
@@ -134,7 +139,7 @@ export function FleetSection({
                       variant="outline"
                       onClick={() => setPanel({ kind: "edit", train })}
                     >
-                      Edit
+                      {t("staff.railways.editAction")}
                     </Button>
                     <Button
                       type="button"
@@ -142,7 +147,7 @@ export function FleetSection({
                       variant="outline"
                       onClick={() => setPanel({ kind: "status", train })}
                     >
-                      Status
+                      {t("staff.railways.statusAction")}
                     </Button>
                     <Button
                       type="button"
@@ -151,7 +156,7 @@ export function FleetSection({
                       disabled={retireTrain.isPending}
                       onClick={() => retireTrain.mutate({ trainNo: train.train_no })}
                     >
-                      Retire
+                      {t("staff.railways.retireAction")}
                     </Button>
                   </div>
                 </TableCell>

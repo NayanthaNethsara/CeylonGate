@@ -9,22 +9,91 @@ import {
   TrainFrontIcon,
   TreesIcon,
   UsersIcon,
+  type LucideIcon,
 } from "lucide-react";
 import type { NavItem } from "@/components/portal-layout";
+import type { TranslationKey } from "@/lib/i18n/types";
 
-const TOOL_LINKS: Record<string, NavItem> = {
-  my_work: { label: "My work", to: "/staff", icon: LayoutGridIcon },
-  park_ops: { label: "Park & blocks", to: "/staff/park", icon: TreesIcon },
-  command_box: { label: "Command Box", to: "/staff/command", icon: TerminalSquareIcon },
-  permit_requests: { label: "Permit requests", to: "/staff/workbench", icon: InboxIcon },
-  workbench: { label: "Workbench", to: "/staff/workbench", icon: ClipboardCheckIcon },
-  capacity: { label: "Trains & capacity", to: "/staff/capacity", icon: TrainFrontIcon },
-  partners: { label: "Partners", to: "/admin/partners", icon: Building2Icon },
-  staff: { label: "Staff and roles", to: "/admin/staff", icon: UsersIcon },
-  policies: { label: "Services and policies", to: "/admin/policies", icon: SlidersHorizontalIcon },
-  oversight: { label: "Oversight", to: "/admin/oversight", icon: ShieldCheckIcon },
+type ToolNavEntry = {
+  labelKey: TranslationKey;
+  fallbackLabel: string;
+  to: string;
+  icon: LucideIcon;
 };
 
-export function navFor(tools: string[]): NavItem[] {
-  return tools.flatMap((tool) => (TOOL_LINKS[tool] ? [TOOL_LINKS[tool]] : []));
+const TOOL_LINKS: Record<string, ToolNavEntry> = {
+  my_work: {
+    labelKey: "staff.nav.my_work",
+    fallbackLabel: "My work",
+    to: "/staff",
+    icon: LayoutGridIcon,
+  },
+  park_ops: {
+    labelKey: "staff.nav.park_ops",
+    fallbackLabel: "Park & blocks",
+    to: "/staff/park",
+    icon: TreesIcon,
+  },
+  command_box: {
+    labelKey: "staff.nav.command_box",
+    fallbackLabel: "Command Box",
+    to: "/staff/command",
+    icon: TerminalSquareIcon,
+  },
+  permit_requests: {
+    labelKey: "staff.nav.permit_requests",
+    fallbackLabel: "Permit requests",
+    to: "/staff/workbench",
+    icon: InboxIcon,
+  },
+  workbench: {
+    labelKey: "staff.nav.workbench",
+    fallbackLabel: "Workbench",
+    to: "/staff/workbench",
+    icon: ClipboardCheckIcon,
+  },
+  capacity: {
+    labelKey: "staff.nav.capacity",
+    fallbackLabel: "Trains & capacity",
+    to: "/staff/capacity",
+    icon: TrainFrontIcon,
+  },
+  partners: {
+    labelKey: "staff.nav.partners",
+    fallbackLabel: "Partners",
+    to: "/admin/partners",
+    icon: Building2Icon,
+  },
+  staff: {
+    labelKey: "staff.nav.staff",
+    fallbackLabel: "Staff and roles",
+    to: "/admin/staff",
+    icon: UsersIcon,
+  },
+  policies: {
+    labelKey: "staff.nav.policies",
+    fallbackLabel: "Services and policies",
+    to: "/admin/policies",
+    icon: SlidersHorizontalIcon,
+  },
+  oversight: {
+    labelKey: "staff.nav.oversight",
+    fallbackLabel: "Oversight",
+    to: "/admin/oversight",
+    icon: ShieldCheckIcon,
+  },
+};
+
+export function navFor(tools: string[], t?: (key: TranslationKey) => string): NavItem[] {
+  return tools.flatMap((tool) => {
+    const entry = TOOL_LINKS[tool];
+    if (!entry) return [];
+    return [
+      {
+        label: t ? t(entry.labelKey) : entry.fallbackLabel,
+        to: entry.to,
+        icon: entry.icon,
+      },
+    ];
+  });
 }

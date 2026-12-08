@@ -57,7 +57,7 @@ function SiteFooter({ children }: { children: ReactNode }) {
 
 export function PortalShell({
   header,
-  footer = SANDBOX_NOTICE,
+  footer,
   viewportFit = false,
   children,
 }: {
@@ -66,6 +66,7 @@ export function PortalShell({
   viewportFit?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -78,7 +79,7 @@ export function PortalShell({
       <IdentityStrip />
       {header}
       {children}
-      <SiteFooter>{footer}</SiteFooter>
+      <SiteFooter>{footer ?? t("common.sandboxNotice")}</SiteFooter>
     </div>
   );
 }
@@ -175,7 +176,7 @@ export function Portal({
   nav,
   subtitle,
   actions,
-  footer = SANDBOX_NOTICE,
+  footer,
   children,
 }: {
   nav: PortalNav;
@@ -184,6 +185,7 @@ export function Portal({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <SidebarProvider>
       <SkipToContent />
@@ -205,7 +207,7 @@ export function Portal({
         <div className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">
           {children}
         </div>
-        <SiteFooter>{footer}</SiteFooter>
+        <SiteFooter>{footer ?? t("common.sandboxNotice")}</SiteFooter>
       </SidebarInset>
     </SidebarProvider>
   );

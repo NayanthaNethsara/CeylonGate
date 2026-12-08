@@ -1,20 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useVoiceRecorder, type RecordedAudio } from "@/hooks/use-voice-recorder";
-import {
-  ApiError,
-  type CitizenSessionMessage,
-  type CitizenSessionView,
-  type PendingBooking,
-} from "@/lib/api";
+import { ApiError, type CitizenSessionMessage, type PendingBooking } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_META, type Locale } from "@/lib/i18n/types";
 import {
   useAccessToken,
   useCancelPending,
   useCitizenSession,
+  useCitizenSessionCache,
   useCitizenSessions,
   useCitizenTurn,
   useConfirmPending,
@@ -33,7 +28,6 @@ const SESSION_STORAGE_KEY = "cg_citizen_session_id";
 const SIDEBAR_STORAGE_KEY = "cg_assistant_sidebar";
 
 export function AssistantPage() {
-  const queryClient = useQueryClient();
   const { locale, setLocale, t, localizeApiError } = useI18n();
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
@@ -59,6 +53,7 @@ export function AssistantPage() {
   const confirmPending = useConfirmPending();
   const cancelPending = useCancelPending();
   const deleteSession = useDeleteCitizenSession();
+  const sessionCache = useCitizenSessionCache();
 
   function transcribeAudio(audio: RecordedAudio | null) {
     if (!audio) {
@@ -177,21 +172,16 @@ export function AssistantPage() {
             tool_trace: reply.tool_trace ?? [],
             created_at: now,
           };
-          queryClient.setQueryData<CitizenSessionView>(
-            ["citizen-session", reply.session_id],
-            (previous) => ({
-              session_id: reply.session_id,
-              language: targetLanguage,
-              summary: previous?.summary ?? "",
-              messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
-              pending: reply.pending ?? [],
-            }),
-          );
+          sessionCache.update(reply.session_id, (previous) => ({
+            session_id: reply.session_id,
+            language: targetLanguage,
+            summary: previous?.summary ?? "",
+            messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
+            pending: reply.pending ?? [],
+          }));
           setSessionId(reply.session_id);
           setPendingQuestion(null);
-          void queryClient.invalidateQueries({
-            queryKey: ["citizen-session", reply.session_id],
-          });
+          void sessionCache.refresh(reply.session_id);
         },
         onError: () => {
           setPendingQuestion(null);
@@ -203,15 +193,10 @@ export function AssistantPage() {
 
   function settlePending(booking: PendingBooking, outcome?: PlanOutcome) {
     if (activeSessionId) {
-      queryClient.setQueryData<CitizenSessionView>(
-        ["citizen-session", activeSessionId],
-        (previous) =>
-          previous
-            ? {
-                ...previous,
-                pending: previous.pending.filter((item) => item.id !== booking.id),
-              }
-            : previous,
+      sessionCache.update(activeSessionId, (previous) =>
+        previous
+          ? { ...previous, pending: previous.pending.filter((item) => item.id !== booking.id) }
+          : previous,
       );
     }
     if (outcome) setOutcomes((current) => [...current, outcome]);

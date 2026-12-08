@@ -6,8 +6,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { SupervisorTrain } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { useCreateTrain, useUpdateTrain } from "@/lib/queries";
-import { CLASS_CHOICES, parseStops } from "@/views/staff/railways/shared";
+import { parseStops } from "@/views/staff/railways/shared";
 
 type Values = {
   trainNo: string;
@@ -33,10 +35,10 @@ const NEW_TRAIN: Values = {
   fares: { first: "3000", second: "1500", observation: "4000" },
 };
 
-const FARE_FIELDS = [
-  { key: "first", label: "1st class fare (LKR)" },
-  { key: "second", label: "2nd class fare (LKR)" },
-  { key: "observation", label: "Observation fare (LKR)" },
+const FARE_FIELDS: { key: string; labelKey: TranslationKey }[] = [
+  { key: "first", labelKey: "staff.railways.fareFirst" },
+  { key: "second", labelKey: "staff.railways.fareSecond" },
+  { key: "observation", labelKey: "staff.railways.fareObservation" },
 ];
 
 function valuesOf(train: SupervisorTrain): Values {
@@ -55,14 +57,20 @@ function valuesOf(train: SupervisorTrain): Values {
   };
 }
 
-/** Adds a train service, or edits the schedule and fares of `train` when it is given. */
 export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: () => void }) {
+  const { t, formatStatus, localizeApiError } = useI18n();
   const createTrain = useCreateTrain();
   const updateTrain = useUpdateTrain();
   const editing = train !== undefined;
   const action = editing ? updateTrain : createTrain;
   const prefix = editing ? "edit" : "new";
   const [values, setValues] = useState<Values>(() => (train ? valuesOf(train) : NEW_TRAIN));
+
+  const classChoices = [
+    { value: "first", label: formatStatus("first") },
+    { value: "second", label: formatStatus("second") },
+    { value: "observation", label: formatStatus("observation") },
+  ];
 
   const set = (changes: Partial<Values>) => setValues((current) => ({ ...current, ...changes }));
   const setFare = (key: string, value: string) =>
@@ -104,21 +112,21 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
       <CardHeader>
         <CardTitle className="text-base">
           {editing
-            ? `Edit schedule & fares · ${train.train_no} ${train.name}`
-            : "Add train service"}
+            ? t("staff.railways.editTrainTitle", { trainNo: train.train_no, name: train.name })
+            : t("staff.railways.addTrainTitle")}
         </CardTitle>
       </CardHeader>
       <form onSubmit={submit} className="contents">
         <CardContent>
           {action.error && (
             <Alert variant="destructive" className="mb-4">
-              <AlertDescription>{action.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(action.error)}</AlertDescription>
             </Alert>
           )}
           <FieldGroup className="grid gap-4 sm:grid-cols-3">
             {!editing && (
               <Field>
-                <FieldLabel htmlFor="train-no">Train number (4 digits)</FieldLabel>
+                <FieldLabel htmlFor="train-no">{t("staff.railways.trainNoLabel")}</FieldLabel>
                 <Input
                   id="train-no"
                   required
@@ -130,7 +138,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
               </Field>
             )}
             <Field className={editing ? "sm:col-span-3" : "sm:col-span-2"}>
-              <FieldLabel htmlFor={`${prefix}-name`}>Service name</FieldLabel>
+              <FieldLabel htmlFor={`${prefix}-name`}>{t("staff.railways.serviceName")}</FieldLabel>
               <Input
                 id={`${prefix}-name`}
                 required
@@ -140,7 +148,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${prefix}-origin`}>Origin</FieldLabel>
+              <FieldLabel htmlFor={`${prefix}-origin`}>{t("staff.railways.origin")}</FieldLabel>
               <Input
                 id={`${prefix}-origin`}
                 required
@@ -149,7 +157,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${prefix}-dest`}>Destination</FieldLabel>
+              <FieldLabel htmlFor={`${prefix}-dest`}>{t("staff.railways.destination")}</FieldLabel>
               <Input
                 id={`${prefix}-dest`}
                 required
@@ -159,7 +167,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field>
-                <FieldLabel htmlFor={`${prefix}-depart`}>Departs</FieldLabel>
+                <FieldLabel htmlFor={`${prefix}-depart`}>{t("staff.railways.departs")}</FieldLabel>
                 <Input
                   id={`${prefix}-depart`}
                   type="time"
@@ -169,7 +177,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor={`${prefix}-arrive`}>Arrives</FieldLabel>
+                <FieldLabel htmlFor={`${prefix}-arrive`}>{t("staff.railways.arrives")}</FieldLabel>
                 <Input
                   id={`${prefix}-arrive`}
                   type="time"
@@ -180,7 +188,7 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
               </Field>
             </div>
             <Field className="sm:col-span-3">
-              <FieldLabel htmlFor={`${prefix}-stops`}>Stops (comma separated)</FieldLabel>
+              <FieldLabel htmlFor={`${prefix}-stops`}>{t("staff.railways.stopsLabel")}</FieldLabel>
               <Input
                 id={`${prefix}-stops`}
                 value={values.stops}
@@ -189,9 +197,9 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
             </Field>
             {!editing && (
               <div className="sm:col-span-3">
-                <FieldLabel className="mb-2 block">Classes offered</FieldLabel>
+                <FieldLabel className="mb-2 block">{t("staff.railways.classesOffered")}</FieldLabel>
                 <div className="flex flex-wrap gap-4">
-                  {CLASS_CHOICES.map((choice) => (
+                  {classChoices.map((choice) => (
                     <Field key={choice.value} orientation="horizontal">
                       <Checkbox
                         id={`new-class-${choice.value}`}
@@ -212,9 +220,9 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
                 </div>
               </div>
             )}
-            {FARE_FIELDS.map(({ key, label }) => (
+            {FARE_FIELDS.map(({ key, labelKey }) => (
               <Field key={key}>
-                <FieldLabel htmlFor={`${prefix}-fare-${key}`}>{label}</FieldLabel>
+                <FieldLabel htmlFor={`${prefix}-fare-${key}`}>{t(labelKey)}</FieldLabel>
                 <Input
                   id={`${prefix}-fare-${key}`}
                   type="number"
@@ -233,14 +241,14 @@ export function TrainForm({ train, onDone }: { train?: SupervisorTrain; onDone: 
           >
             {editing
               ? updateTrain.isPending
-                ? "Saving…"
-                : "Save schedule"
+                ? t("staff.railways.saving")
+                : t("staff.railways.saveSchedule")
               : createTrain.isPending
-                ? "Creating…"
-                : "Create train & seed 21 days"}
+                ? t("staff.railways.creating")
+                : t("staff.railways.createTrain")}
           </Button>
           <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
+            {t("staff.park.cancel")}
           </Button>
         </CardFooter>
       </form>

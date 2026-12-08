@@ -19,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { ParkBlock } from "@/lib/api";
-import { formatColomboDate } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import { useMe, useParkSlots, useParkStatus, useSetBlockStatus } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
@@ -29,23 +29,13 @@ function formatIsoOffset(daysOffset: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function formatClosureWindow(block: ParkBlock): string {
-  if (!block.closed_from && !block.closed_to) return "—";
-  if (block.closed_from && block.closed_to) {
-    const fromLabel = formatColomboDate(block.closed_from);
-    const toLabel = formatColomboDate(block.closed_to);
-    return fromLabel === toLabel ? fromLabel : `${fromLabel} to ${toLabel}`;
-  }
-  const singleDate = block.closed_to ?? block.closed_from;
-  return singleDate ? `Until ${formatColomboDate(singleDate)}` : "—";
-}
-
 export function ParkOperationsPage() {
+  const { t, formatDate, formatStatus, localizeApiError } = useI18n();
   const [slotDate, setSlotDate] = useState(() => formatIsoOffset(0));
   const [closingBlock, setClosingBlock] = useState<ParkBlock | null>(null);
   const [closureFromDate, setClosureFromDate] = useState(() => formatIsoOffset(0));
   const [closureToDate, setClosureToDate] = useState(() => formatIsoOffset(2));
-  const [closureReason, setClosureReason] = useState("Flooding");
+  const [closureReason, setClosureReason] = useState(() => t("staff.park.defaultReason"));
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const me = useMe().data;
@@ -67,12 +57,25 @@ export function ParkOperationsPage() {
   );
   const totalCitizenAvailable = slotList.reduce((sum, slot) => sum + slot.available_citizen, 0);
 
+  function formatClosureWindow(block: ParkBlock): string {
+    if (!block.closed_from && !block.closed_to) return "—";
+    if (block.closed_from && block.closed_to) {
+      const fromLabel = formatDate(block.closed_from);
+      const toLabel = formatDate(block.closed_to);
+      return fromLabel === toLabel
+        ? fromLabel
+        : t("staff.park.dateRange", { from: fromLabel, to: toLabel });
+    }
+    const singleDate = block.closed_to ?? block.closed_from;
+    return singleDate ? t("staff.park.untilDate", { date: formatDate(singleDate) }) : "—";
+  }
+
   function startCloseBlock(block: ParkBlock) {
     setStatusFeedback(null);
     setClosingBlock(block);
     setClosureFromDate(block.closed_from ?? formatIsoOffset(0));
     setClosureToDate(block.closed_to ?? formatIsoOffset(2));
-    setClosureReason(block.reason ?? "Flooding");
+    setClosureReason(block.reason ?? t("staff.park.defaultReason"));
   }
 
   function submitCloseBlock(event: FormEvent) {
@@ -90,10 +93,20 @@ export function ParkOperationsPage() {
       {
         onSuccess: (response) => {
           const affectedSummary = response.affected
-            ? ` (${response.affected.total} permits affected: ${response.affected.partner} partner, ${response.affected.citizen} citizen)`
+            ? t("staff.park.affectedSummary", {
+                total: response.affected.total,
+                partner: response.affected.partner,
+                citizen: response.affected.citizen,
+              })
             : "";
           setStatusFeedback(
-            `${response.block.name} is now ${response.block.status}${affectedSummary}.`,
+            t("staff.park.blockUpdated", {
+              name: response.block.name,
+              status: t(
+                response.block.status === "closed" ? "staff.status.closed" : "staff.status.open",
+              ),
+              affected: affectedSummary,
+            }),
           );
           setClosingBlock(null);
         },
@@ -110,7 +123,15 @@ export function ParkOperationsPage() {
       { blockId: block.block_id, status: "open" },
       {
         onSuccess: (response) => {
-          setStatusFeedback(`${response.block.name} is now ${response.block.status}.`);
+          setStatusFeedback(
+            t("staff.park.blockUpdated", {
+              name: response.block.name,
+              status: t(
+                response.block.status === "closed" ? "staff.status.closed" : "staff.status.open",
+              ),
+              affected: "",
+            }),
+          );
         },
       },
     );
@@ -119,12 +140,12 @@ export function ParkOperationsPage() {
   return (
     <StaffPortal>
       <PageHeader
-        eyebrow={staff ? `${staff.department} · ${staff.office}` : "Loading workspace…"}
-        title="Yala park operations"
-        description="Manage block closures directly and monitor daily safari jeep capacity."
+        eyebrow={staff ? `${staff.department} · ${staff.office}` : t("staff.work.loadingWorkspace")}
+        title={t("staff.park.title")}
+        description={t("staff.park.description")}
         action={
           <Link to="/staff/command" className={buttonVariants({ variant: "outline" })}>
-            AI Command Box
+            {t("staff.park.aiCommandBox")}
           </Link>
         }
       />
@@ -133,21 +154,21 @@ export function ParkOperationsPage() {
         stats={[
           {
             value: blocks.data ? `${openBlockCount} / ${blockList.length}` : "—",
-            label: "Open blocks",
+            label: t("staff.park.openBlocks"),
           },
           {
             value: String(closedBlockCount),
-            label: "Closed blocks",
+            label: t("staff.park.closedBlocks"),
             tone: closedBlockCount > 0 ? "problem" : "default",
           },
-          { value: String(totalJeepsBooked), label: "Jeeps booked" },
-          { value: String(totalCitizenAvailable), label: "Citizen quota free" },
+          { value: String(totalJeepsBooked), label: t("staff.park.jeepsBooked") },
+          { value: String(totalCitizenAvailable), label: t("staff.park.citizenQuotaFree") },
         ]}
       />
 
       {setBlockStatus.error && (
         <Alert variant="destructive">
-          <AlertDescription>{setBlockStatus.error.message}</AlertDescription>
+          <AlertDescription>{localizeApiError(setBlockStatus.error)}</AlertDescription>
         </Alert>
       )}
 
@@ -160,13 +181,15 @@ export function ParkOperationsPage() {
       {closingBlock && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Close {closingBlock.name}</CardTitle>
+            <CardTitle className="text-base">
+              {t("staff.park.closeBlockTitle", { name: closingBlock.name })}
+            </CardTitle>
           </CardHeader>
           <form onSubmit={submitCloseBlock} className="contents">
             <CardContent>
               <FieldGroup className="grid gap-4 sm:grid-cols-3">
                 <Field>
-                  <FieldLabel htmlFor="closure-from">From</FieldLabel>
+                  <FieldLabel htmlFor="closure-from">{t("staff.park.from")}</FieldLabel>
                   <Input
                     id="closure-from"
                     type="date"
@@ -182,7 +205,7 @@ export function ParkOperationsPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="closure-to">To</FieldLabel>
+                  <FieldLabel htmlFor="closure-to">{t("staff.park.to")}</FieldLabel>
                   <Input
                     id="closure-to"
                     type="date"
@@ -193,12 +216,12 @@ export function ParkOperationsPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="closure-reason">Public reason</FieldLabel>
+                  <FieldLabel htmlFor="closure-reason">{t("staff.park.publicReason")}</FieldLabel>
                   <Input
                     id="closure-reason"
                     value={closureReason}
                     onChange={(event) => setClosureReason(event.target.value)}
-                    placeholder="Flooding"
+                    placeholder={t("staff.park.defaultReason")}
                   />
                 </Field>
               </FieldGroup>
@@ -208,10 +231,10 @@ export function ParkOperationsPage() {
                 {setBlockStatus.isPending && (
                   <Loader2Icon className="animate-spin" aria-hidden="true" />
                 )}
-                Confirm closure
+                {t("staff.park.confirmClosure")}
               </Button>
               <Button type="button" variant="outline" onClick={() => setClosingBlock(null)}>
-                Cancel
+                {t("staff.park.cancel")}
               </Button>
             </CardFooter>
           </form>
@@ -219,18 +242,18 @@ export function ParkOperationsPage() {
       )}
 
       <SectionCard
-        title="Yala blocks"
-        description="Live block access status. Changes publish immediately to citizens and partners."
+        title={t("staff.park.yalaBlocksTitle")}
+        description={t("staff.park.yalaBlocksDesc")}
       >
         {blocks.data ? (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Block</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Closure window</TableHead>
-                <TableHead>Public reason</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("staff.park.colBlock")}</TableHead>
+                <TableHead>{t("staff.park.colStatus")}</TableHead>
+                <TableHead>{t("staff.park.colWindow")}</TableHead>
+                <TableHead>{t("staff.park.colReason")}</TableHead>
+                <TableHead className="text-right">{t("staff.park.colActions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -249,7 +272,7 @@ export function ParkOperationsPage() {
                               : "size-1.5 rounded-full bg-success"
                           }
                         />
-                        {block.status}
+                        {t(isClosed ? "staff.status.closed" : "staff.status.open")}
                       </Badge>
                     </TableCell>
                     <TableCell>{formatClosureWindow(block)}</TableCell>
@@ -263,7 +286,7 @@ export function ParkOperationsPage() {
                           disabled={setBlockStatus.isPending}
                           onClick={() => handleReopenBlock(block)}
                         >
-                          Reopen
+                          {t("staff.park.reopen")}
                         </Button>
                       ) : (
                         <Button
@@ -273,7 +296,7 @@ export function ParkOperationsPage() {
                           disabled={setBlockStatus.isPending}
                           onClick={() => startCloseBlock(block)}
                         >
-                          Close block
+                          {t("staff.park.closeBlock")}
                         </Button>
                       )}
                     </TableCell>
@@ -283,17 +306,21 @@ export function ParkOperationsPage() {
             </TableBody>
           </Table>
         ) : (
-          <Note>{blocks.isPending ? "Loading park status…" : "Park status unavailable."}</Note>
+          <Note>
+            {blocks.isPending
+              ? t("staff.work.loadingParkStatus")
+              : t("staff.work.parkStatusUnavailable")}
+          </Note>
         )}
       </SectionCard>
 
       <SectionCard
-        title="Safari slots & jeep capacity · Yala"
-        description="Citizen 30% quota and partner availability"
+        title={t("staff.park.slotsTitle")}
+        description={t("staff.park.slotsDesc")}
         action={
           <Input
             type="date"
-            aria-label="Slot date"
+            aria-label={t("staff.park.slotDateAria")}
             value={slotDate}
             onChange={(event) => event.target.value && setSlotDate(event.target.value)}
             className="w-auto"
@@ -304,19 +331,19 @@ export function ParkOperationsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Block</TableHead>
-                <TableHead>Session</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Citizen avail</TableHead>
-                <TableHead>Partner avail</TableHead>
-                <TableHead>Booked / cap</TableHead>
+                <TableHead>{t("staff.park.colBlock")}</TableHead>
+                <TableHead>{t("staff.park.colSession")}</TableHead>
+                <TableHead>{t("staff.park.colStatus")}</TableHead>
+                <TableHead>{t("staff.park.colCitizenAvail")}</TableHead>
+                <TableHead>{t("staff.park.colPartnerAvail")}</TableHead>
+                <TableHead>{t("staff.park.colBookedCap")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {slotList.map((slot) => (
                 <TableRow key={slot.slot_id}>
                   <TableCell className="text-foreground">{slot.block_name}</TableCell>
-                  <TableCell className="capitalize">{slot.session}</TableCell>
+                  <TableCell>{formatStatus(slot.session)}</TableCell>
                   <TableCell>
                     <Badge variant={slot.block_status === "closed" ? "destructive" : "secondary"}>
                       <span
@@ -327,7 +354,11 @@ export function ParkOperationsPage() {
                             : "size-1.5 rounded-full bg-success"
                         }
                       />
-                      {slot.block_status}
+                      {t(
+                        slot.block_status === "closed"
+                          ? "staff.status.closed"
+                          : "staff.status.open",
+                      )}
                     </Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">
@@ -342,11 +373,7 @@ export function ParkOperationsPage() {
             </TableBody>
           </Table>
         ) : (
-          <Note>
-            {slots.isPending
-              ? "Loading Yala safari slots…"
-              : "No safari slots found for this date."}
-          </Note>
+          <Note>{slots.isPending ? t("staff.park.loadingSlots") : t("staff.park.noSlots")}</Note>
         )}
       </SectionCard>
     </StaffPortal>

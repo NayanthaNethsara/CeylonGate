@@ -5,10 +5,10 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { SupervisorTrain } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
 import { useSetTrainStatus } from "@/lib/queries";
 import { todayIso } from "@/views/staff/railways/shared";
 
-/** Delays, cancels or restores a train over a date window. */
 export function ServiceWindowForm({
   train,
   onDone,
@@ -16,6 +16,7 @@ export function ServiceWindowForm({
   train: SupervisorTrain;
   onDone: () => void;
 }) {
+  const { t, localizeApiError } = useI18n();
   const setTrainStatus = useSetTrainStatus();
   const [dateFrom, setDateFrom] = useState(todayIso);
   const [dateTo, setDateTo] = useState(todayIso);
@@ -40,18 +41,21 @@ export function ServiceWindowForm({
     <Card>
       <CardHeader>
         <CardTitle className="text-base">
-          Service window · {train.train_no} {train.name}
+          {t("staff.railways.serviceWindowTitle", {
+            trainNo: train.train_no,
+            name: train.name,
+          })}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {setTrainStatus.error && (
           <Alert variant="destructive">
-            <AlertDescription>{setTrainStatus.error.message}</AlertDescription>
+            <AlertDescription>{localizeApiError(setTrainStatus.error)}</AlertDescription>
           </Alert>
         )}
         <div className="grid gap-3 sm:grid-cols-4">
           <Field>
-            <FieldLabel htmlFor="win-from">From</FieldLabel>
+            <FieldLabel htmlFor="win-from">{t("staff.park.from")}</FieldLabel>
             <Input
               id="win-from"
               type="date"
@@ -60,7 +64,7 @@ export function ServiceWindowForm({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="win-to">To</FieldLabel>
+            <FieldLabel htmlFor="win-to">{t("staff.park.to")}</FieldLabel>
             <Input
               id="win-to"
               type="date"
@@ -69,7 +73,7 @@ export function ServiceWindowForm({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="win-delay">Delay (minutes)</FieldLabel>
+            <FieldLabel htmlFor="win-delay">{t("staff.railways.delayMinutes")}</FieldLabel>
             <Input
               id="win-delay"
               type="number"
@@ -80,11 +84,12 @@ export function ServiceWindowForm({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="win-reason">Public reason</FieldLabel>
+            <FieldLabel htmlFor="win-reason">{t("staff.park.publicReason")}</FieldLabel>
             <Input
               id="win-reason"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              placeholder={t("staff.railways.defaultDelayReason")}
             />
           </Field>
         </div>
@@ -96,7 +101,7 @@ export function ServiceWindowForm({
           disabled={setTrainStatus.isPending}
           onClick={() => apply("delayed")}
         >
-          Mark delayed
+          {t("staff.railways.markDelayed")}
         </Button>
         <Button
           type="button"
@@ -104,7 +109,7 @@ export function ServiceWindowForm({
           disabled={setTrainStatus.isPending}
           onClick={() => apply("cancelled")}
         >
-          Cancel window
+          {t("staff.railways.cancelWindow")}
         </Button>
         <Button
           type="button"
@@ -112,10 +117,10 @@ export function ServiceWindowForm({
           disabled={setTrainStatus.isPending}
           onClick={() => apply("running")}
         >
-          Restore running
+          {t("staff.railways.restoreRunning")}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
-          Close
+          {t("staff.railways.close")}
         </Button>
       </CardFooter>
     </Card>

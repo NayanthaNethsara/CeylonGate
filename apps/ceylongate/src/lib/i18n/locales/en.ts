@@ -135,18 +135,18 @@ export const en = {
   "audit.consent.denied": "You declined a business's request",
 
   "login.eyebrow": "National service gateway",
-  "login.heroTitle": "Government services, used safely by people and their agents",
+  "login.heroTitle": "Sign in to government services",
   "login.heroDescription":
-    "Citizens use services free in Sinhala, Tamil or English. Officers decide what needs a person. Approved businesses build on the same services, with your consent.",
-  "login.promiseFree": "Free for citizens",
-  "login.promiseConsent": "Nothing shared without your consent",
-  "login.promiseRecorded": "Every action recorded",
+    "Book train seats and wildlife park visits, apply for an electronic travel authorisation, and follow every request in one place. In Sinhala, Tamil or English.",
+  "login.servicesTitle": "Services available now",
+  "login.servicesList":
+    "Sri Lanka Railways · Department of Wildlife Conservation · Department of Immigration and Emigration",
+  "login.privacyNote":
+    "Your records stay with the department that holds them. A business can act for you only after you approve it.",
   "login.cardTitle": "Sign in",
-  "login.cardDescription": "Choose who you are.",
   "login.audience.citizen": "Citizen",
-  "login.audience.staff": "Staff",
+  "login.audience.staff": "Officer",
   "login.audience.partner": "Partner",
-  "login.audience.partnerSublabel": "Approved companies",
   "login.field.nic": "NIC number",
   "login.field.sms": "6-digit code sent to your phone",
   "login.field.officer": "Official email or officer ID",
@@ -160,10 +160,9 @@ export const en = {
   "login.submit": "Sign in",
   "login.submitting": "Signing in…",
   "login.otherWaysTitle": "Other ways in",
-  "login.otherWaysBodyBefore":
-    "Citizens sign in using NIC and SMS code. Businesses sign in as partners, or ",
+  "login.cardDescription": "Choose how you use CeylonGate.",
+  "login.partnerPrompt": "Represent a business?",
   "login.applyPartnerLink": "apply for partner access",
-  "login.otherWaysBodyAfter": ".",
   "login.authFootnote":
     "Authenticated via the government identity server (seeded profiles enabled in demo).",
   "login.native.connecting": "Connecting to the government identity server…",

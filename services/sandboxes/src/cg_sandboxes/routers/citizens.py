@@ -20,9 +20,13 @@ class CompanionOut(BaseModel):
 
 
 class CompanionIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    nic_no: str = Field(min_length=5, max_length=16)
-    relation: str = Field(min_length=2, max_length=32)
+    """Only the NIC is required. Name and relation are the citizen's own label
+    for this person; the registry name is never looked up or returned, so the
+    endpoint cannot be used to find out who owns a NIC."""
+
+    nic_no: str = Field(pattern=r"^\s*(\d{9}[VvXx]|\d{12})\s*$")
+    name: str = Field(default="", max_length=120)
+    relation: str = Field(default="", max_length=32)
 
 
 class CitizenPreferencesIn(BaseModel):
@@ -90,8 +94,10 @@ async def add_companion(nic_no: str, body: CompanionIn, session: Session) -> Cit
     citizen = await repo.get_citizen(nic_no.upper())
     if citizen is None:
         raise CGError("NOT_FOUND", "No citizen record for this NIC")
-    companions = list(citizen.companions or [])
     normalized_nic = body.nic_no.strip().upper()
+    if normalized_nic == citizen.nic_no:
+        raise CGError("VALIDATION_ERROR", "You are always included; add someone else's NIC")
+    companions = list(citizen.companions or [])
     companions = [item for item in companions if item.get("nic_no") != normalized_nic]
     companions.append(
         {"name": body.name.strip(), "nic_no": normalized_nic, "relation": body.relation.strip()}

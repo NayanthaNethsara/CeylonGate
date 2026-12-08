@@ -41,7 +41,12 @@ export const useDeleteCitizenSession = () =>
     ["citizen-sessions"],
   );
 export const useCitizenNotifications = () =>
-  useApi<CitizenNotification[]>(["citizen-notifications"], "/citizen/notifications");
+  useApi<CitizenNotification[]>(
+    ["citizen-notifications"],
+    "/citizen/notifications",
+    "portal",
+    "live",
+  );
 export const useConfirmPending = () =>
   useAction<{ sessionId: string; bookingId: string }, ConfirmedBooking>(
     ({ sessionId, bookingId }) => ({
@@ -56,14 +61,15 @@ export const useCancelPending = () =>
     }),
     [],
   );
-export const useCitizenProfile = () => useApi<CitizenProfile>(["citizen-profile"], "/citizen/me");
+export const useCitizenProfile = () =>
+  useApi<CitizenProfile>(["citizen-profile"], "/citizen/me", "portal", "reference");
 export const useUpdateCitizenPreferences = () =>
   useAction<{ preferred_language: "si" | "ta" | "en" }, CitizenProfile>(
     (body) => ({ path: "/citizen/me", method: "PATCH", body }),
     ["citizen-profile"],
   );
 export const useAddCitizenCompanion = () =>
-  useAction<{ name: string; nic_no: string; relation: string }, CitizenProfile>(
+  useAction<{ nic_no: string; name?: string; relation?: string }, CitizenProfile>(
     (body) => ({ path: "/citizen/companions", body }),
     ["citizen-profile"],
   );
@@ -99,7 +105,8 @@ export const useBookCitizenTrain = () =>
     (body) => ({ path: "/citizen/trains/book", body }),
     ["citizen-bookings", "citizen-trains", "data-log"],
   );
-export const useCitizenParks = () => useApi<CitizenPark[]>(["citizen-parks"], "/citizen/parks");
+export const useCitizenParks = () =>
+  useApi<CitizenPark[]>(["citizen-parks"], "/citizen/parks", "portal", "reference");
 export const useSearchCitizenSlots = (params: {
   park: string;
   date: string;
@@ -122,11 +129,18 @@ export const useBookCitizenSafari = () =>
     ["citizen-bookings", "citizen-slots", "data-log"],
   );
 export const useCitizenParkBlocks = (park: string) =>
-  useApi<ParkBlock[]>(["citizen-park-blocks", park], `/citizen/parks/${park}/status`);
+  useApi<ParkBlock[]>(
+    ["citizen-park-blocks", park],
+    `/citizen/parks/${park}/status`,
+    "portal",
+    "live",
+  );
 export const useCitizenGroupRequests = () =>
   useApi<CitizenGroupSafariRequest[]>(
     ["citizen-group-requests"],
     "/citizen/wildlife/group-requests",
+    "portal",
+    "live",
   );
 export const useSubmitGroupSafariRequest = () =>
   useAction<
@@ -144,14 +158,15 @@ export const useReplyGroupSafariRequest = () =>
     }),
     ["citizen-group-requests", "citizen-bookings", "citizen-notifications", "data-log"],
   );
-export const useCitizenAlerts = () => useApi<CitizenAlert[]>(["citizen-alerts"], "/citizen/alerts");
+export const useCitizenAlerts = () =>
+  useApi<CitizenAlert[]>(["citizen-alerts"], "/citizen/alerts", "portal", "live");
 export const useAcknowledgeCitizenAlert = () =>
   useAction<{ alertId: string }, CitizenAlert>(
     ({ alertId }) => ({ path: `/citizen/alerts/${alertId}/ack` }),
     ["citizen-alerts"],
   );
 export const useCitizenParkStatus = () =>
-  useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status");
+  useApi<ParkBlock[]>(["citizen-park"], "/citizen/park-status", "portal", "live");
 export const useCitizenBookings = () =>
   useApi<Booking[]>(["citizen-bookings"], "/citizen/bookings");
 export const useRebookCitizenTrain = () =>

@@ -43,6 +43,23 @@ def test_hardened_settings_pass_production_checks() -> None:
     assert settings.production_problems() == []
 
 
+def test_production_allows_opting_out_of_staff_mfa() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        auth_provider="wso2",
+        internal_token_portal="s3cret-portal",
+        internal_token_gateway="s3cret-gateway",
+        internal_token_sovereign="s3cret-sovereign",
+        portal_identity_key="/run/secrets/portal-identity-key.pem",
+        portal_identity_public_key="/run/secrets/portal-identity-public-key.pem",
+        pii_hash_key="s3cret-pii",
+        gov_signing_key="/run/secrets/gov-signing-key.pem",
+        staff_mfa_required=False,
+    )
+    assert settings.production_problems() == []
+
+
 def test_service_refuses_to_start_in_production_with_unsafe_settings(monkeypatch) -> None:
     unsafe = Settings(_env_file=None, app_env="production", auth_provider="local")
     monkeypatch.setattr("cg_common.web.get_settings", lambda: unsafe)

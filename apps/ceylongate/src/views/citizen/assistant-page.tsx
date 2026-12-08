@@ -30,6 +30,7 @@ import { messagesToEntries, type PlanOutcome } from "@/views/citizen/assistant/t
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 const SESSION_STORAGE_KEY = "cg_citizen_session_id";
+const SIDEBAR_STORAGE_KEY = "cg_assistant_sidebar";
 
 export function AssistantPage() {
   const queryClient = useQueryClient();
@@ -38,14 +39,17 @@ export function AssistantPage() {
   const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
-  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(true);
+  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "closed";
+  });
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | undefined>(() => {
     if (typeof window === "undefined") return undefined;
     return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
@@ -112,9 +116,11 @@ export function AssistantPage() {
     }
   }, [activeSessionId]);
 
+  // Keep the newest message in view. Scrolls only the thread pane, never the page.
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [entries.length, pendingQuestion, outcomes.length]);
+    const pane = scrollRef.current;
+    if (pane) pane.scrollTo({ top: pane.scrollHeight });
+  }, [entries.length, pendingQuestion, outcomes.length, pending.length]);
 
   function resetChat() {
     setSessionId(undefined);
@@ -279,7 +285,10 @@ export function AssistantPage() {
       setMobileHistoryOpen((open) => !open);
       return;
     }
-    setDesktopHistoryOpen((open) => !open);
+    setDesktopHistoryOpen((open) => {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "closed" : "open");
+      return !open;
+    });
   }
 
   async function toggleListening() {
@@ -343,90 +352,91 @@ export function AssistantPage() {
         </>
       }
     >
-      <div className="mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 overflow-hidden">
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden">
         {desktopHistoryOpen && (
           <aside
             aria-label={t("assistant.historyTitle")}
-            className="hidden w-68 shrink-0 flex-col border-r border-border/50 bg-muted/20 lg:flex"
+            className="hidden w-72 shrink-0 flex-col border-r border-border/60 bg-muted/20 lg:flex"
           >
             {historyContent}
           </aside>
         )}
 
         <Sheet open={mobileHistoryOpen} onOpenChange={setMobileHistoryOpen}>
-          <SheetContent side="left" className="w-72 p-0">
+          <SheetContent side="left" className="w-[min(20rem,85vw)] p-0">
             <SheetHeader className="sr-only">
               <SheetTitle>{t("assistant.historyTitle")}</SheetTitle>
             </SheetHeader>
-            <div className="flex h-full flex-col pt-4">{historyContent}</div>
+            <div className="flex h-full min-h-0 flex-col pt-10">{historyContent}</div>
           </SheetContent>
         </Sheet>
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 px-4 py-4 sm:px-6"
-        >
+        <main id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <SessionToolbar
             activeTitle={activeTitle}
             hasConversation={entries.length > 0 || Boolean(activeSessionId)}
+            sidebarOpen={desktopHistoryOpen}
             onToggleHistory={handleToggleHistory}
             onResetChat={resetChat}
           />
 
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-            <MessageList
-              entries={entries}
-              pendingUserMessage={pendingQuestion}
-              isThinking={turnMutation.isPending}
-              readingAloud={readingAloud}
-              onSelectStarter={(language, prompt) => {
-                setLocale(language);
-                submitMessage(prompt, language);
-              }}
-              onToggleReadAloud={toggleReadAloud}
-            />
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
+              <MessageList
+                entries={entries}
+                pendingUserMessage={pendingQuestion}
+                isThinking={turnMutation.isPending}
+                readingAloud={readingAloud}
+                onSelectStarter={(language, prompt) => {
+                  setLocale(language);
+                  submitMessage(prompt, language);
+                }}
+                onToggleReadAloud={toggleReadAloud}
+              />
 
-            <PendingPlanCard
-              pending={pending}
-              outcomes={outcomes}
-              planError={planError}
-              planBusy={planBusy}
-              confirmingBookingId={
-                confirmPending.isPending ? confirmPending.variables?.bookingId : undefined
-              }
-              onConfirm={confirmBooking}
-              onCancel={cancelBooking}
-            />
+              <PendingPlanCard
+                pending={pending}
+                outcomes={outcomes}
+                planError={planError}
+                planBusy={planBusy}
+                confirmingBookingId={
+                  confirmPending.isPending ? confirmPending.variables?.bookingId : undefined
+                }
+                onConfirm={confirmBooking}
+                onCancel={cancelBooking}
+              />
 
-            {turnMutation.error && (
-              <Alert variant="destructive" role="alert">
-                <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
-                <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
-              </Alert>
-            )}
+              {turnMutation.error && (
+                <Alert variant="destructive" role="alert">
+                  <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
+                  <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
+                </Alert>
+              )}
 
-            {speechNote && (
-              <Alert>
-                <AlertDescription>{speechNote}</AlertDescription>
-              </Alert>
-            )}
-
-            <div ref={threadEndRef} />
+              {speechNote && (
+                <Alert>
+                  <AlertDescription>{speechNote}</AlertDescription>
+                </Alert>
+              )}
+            </div>
           </div>
 
-          <AssistantComposer
-            draft={draft}
-            hasToken={Boolean(token)}
-            isRecording={isRecording}
-            elapsedSeconds={elapsedSeconds}
-            isTranscribing={transcribeVoice.isPending}
-            isSending={turnMutation.isPending}
-            onDraftChange={setDraft}
-            onSubmit={handleSubmit}
-            onKeyDown={handleKeyDown}
-            onToggleListening={() => void toggleListening()}
-          />
+          <div className="shrink-0 border-t border-border/60 bg-background">
+            <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-6">
+              <AssistantComposer
+                draft={draft}
+                hasToken={Boolean(token)}
+                isRecording={isRecording}
+                elapsedSeconds={elapsedSeconds}
+                isTranscribing={transcribeVoice.isPending}
+                isSending={turnMutation.isPending}
+                onDraftChange={setDraft}
+                onSubmit={handleSubmit}
+                onKeyDown={handleKeyDown}
+                onToggleListening={() => void toggleListening()}
+              />
+            </div>
+          </div>
         </main>
       </div>
     </CitizenLayout>

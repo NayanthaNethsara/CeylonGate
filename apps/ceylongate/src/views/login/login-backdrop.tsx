@@ -12,9 +12,8 @@ export interface LoginBackdropProps {
 
 /**
  * Full-bleed decorative background for the sign-in screen.
- * Always fills the viewport (`object-cover`) and pivots toward the
- * Sigiriya rock and frescoes on the left so it behaves like a true
- * background across all screen sizes without hard edges.
+ * Uses muted saturation and softened highlights so the artwork sits
+ * calmly behind the UI, with radial/edge blending into `bg-background`.
  */
 export function LoginBackdrop({ pivotX = "left", pivotY = "62%", className }: LoginBackdropProps) {
   const backdropVars = {
@@ -40,9 +39,12 @@ export function LoginBackdrop({ pivotX = "left", pivotY = "62%", className }: Lo
         fetchPriority="high"
         className={cn(
           "h-full w-full object-cover [image-rendering:high-quality]",
+          "brightness-[0.94] contrast-[0.95] saturate-[0.82]",
           "object-[20%_bottom] sm:object-[var(--backdrop-pivot-x)_var(--backdrop-pivot-y)]",
+          "[mask-image:linear-gradient(to_bottom,transparent_0%,black_8%,black_100%)]",
         )}
       />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_65%_at_78%_42%,var(--background)_0%,transparent_100%)]" />
     </div>
   );
 }

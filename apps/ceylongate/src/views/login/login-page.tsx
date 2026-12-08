@@ -26,8 +26,8 @@ export function LoginPage() {
           title={t("login.heroTitle")}
           description={t("login.heroDescription")}
         >
-          <dl className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-4 text-sm">
-            <dt className="text-xs font-medium text-muted-foreground">
+          <dl className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-4 text-[15px]">
+            <dt className="text-[13px] font-medium text-muted-foreground">
               {t("login.servicesTitle")}
             </dt>
             <dd className="leading-relaxed text-foreground">{t("login.servicesList")}</dd>
@@ -38,13 +38,13 @@ export function LoginPage() {
       <Card className="gap-5 shadow-sm">
         {/* The page title already says "sign in" on phones. */}
         <CardHeader className="max-sm:hidden">
-          <CardTitle className="text-lg">{t("login.cardTitle")}</CardTitle>
-          <CardDescription>{t("login.cardDescription")}</CardDescription>
+          <CardTitle className="text-xl">{t("login.cardTitle")}</CardTitle>
+          <CardDescription className="text-[15px]">{t("login.cardDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <SignInForm audiences={["citizen", "staff", "partner"]} />
         </CardContent>
-        <CardFooter className="flex-col items-stretch gap-2.5 border-t border-border/60 pt-4 text-xs leading-relaxed text-muted-foreground">
+        <CardFooter className="flex-col items-stretch gap-2.5 border-t border-border/60 pt-4 text-[13px] leading-relaxed text-muted-foreground">
           <p>
             {t("login.registerPrompt")}{" "}
             <Link
@@ -55,7 +55,7 @@ export function LoginPage() {
             </Link>
           </p>
           <p>{t("login.privacyNote")}</p>
-          <p className="text-[11px]">{t("login.authFootnote")}</p>
+          <p className="text-xs">{t("login.authFootnote")}</p>
         </CardFooter>
       </Card>
     </AuthShell>

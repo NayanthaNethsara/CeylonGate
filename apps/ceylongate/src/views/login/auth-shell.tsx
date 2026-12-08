@@ -106,11 +106,11 @@ export function AuthIntro({
   return (
     <>
       <Eyebrow>{eyebrow}</Eyebrow>
-      <h1 className="text-[clamp(1.75rem,1.35rem+1.8vw,2.75rem)] leading-[1.2] font-semibold tracking-[-0.02em] text-balance">
+      <h1 className="text-[clamp(2rem,1.5rem+2.2vw,3.25rem)] leading-[1.15] font-semibold tracking-[-0.02em] text-balance">
         {title}
       </h1>
       {/* Phones keep only the title above the form; the rest appears from sm/lg up. */}
-      <p className="hidden text-[15px] leading-relaxed text-muted-foreground sm:block">
+      <p className="hidden text-base leading-relaxed text-muted-foreground sm:block sm:text-lg">
         {description}
       </p>
       {children && <div className="hidden flex-col gap-5 lg:flex">{children}</div>}

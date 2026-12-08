@@ -23,7 +23,8 @@ From the repository root:
 ```bash
 cp .env.example .env              # government services
 cp .env.hotel.example .env.hotel  # Cinnamon demo partner (kept separate on purpose)
-make sync                         # Python workspace and both web apps' dependencies
+cp .env.ride.example .env.ride    # Uber demo partner (read-only, also kept separate)
+make sync                         # Python workspace and every web app's dependencies
 make infra-up                     # PostgreSQL on 5432 and Redis on 6379
 make seed                         # apply every migration, then load the demo data
 ```
@@ -45,6 +46,8 @@ Open one terminal per service, in this order (each command from the repository r
 | 5 | `make dev-hotel-agent` | 8100 | Cinnamon Life concierge agent (demo partner) |
 | 6 | `make dev-ceylongate` | 3000 | Government web app |
 | 7 | `make dev-cinnamon` | 3001 | Cinnamon concierge web app |
+| 8 | `make dev-ride-agent` | 8200 | Uber ride agent (demo partner, read-only MCP) |
+| 9 | `make dev-uber` | 3002 | Uber rides web app |
 
 Each Python service prints `Application startup complete.` when it is ready.
 
@@ -62,6 +65,7 @@ Expected output:
 8020 {"status":"ready","service":"sovereign-agent","failed":[]}
 8030 {"status":"ready","service":"gov-portal-api","failed":[]}
 8100 {"status":"ok","service":"hotel-agent"}
+8200 {"status":"ok","service":"ride-agent","watching_events":true}
 ```
 
 `/readyz` checks PostgreSQL (and Redis, for the gateway and portal). If a dependency is down, the line shows `"status":"unavailable"` with its name in `failed`, for example `"failed":["cache"]`. `not reachable` means the service is not running.
@@ -72,6 +76,7 @@ Expected output:
 |---|---|
 | http://localhost:3000 | CeylonGate: citizens, government staff, partner companies and the consent page |
 | http://localhost:3001 | Cinnamon Life concierge (hotel guest) |
+| http://localhost:3002 | Uber rides (rider) |
 | http://localhost:8000/docs, :8030/docs, :8020/docs, :8010/docs, :8100/docs | Each service's API (Swagger UI) |
 
 ## Demo accounts
@@ -99,9 +104,11 @@ With local sign-in there are no passwords. On the CeylonGate sign-in page, pick 
 | `903450342V` | Nimal Perera | Sinhala |
 | `198845601234` | Kavitha Rajan | Tamil |
 
-**Partner companies** (sign-in page → Partner business → email): `s.demel@cinnamon.demo` (Cinnamon Life) and `ops@hillcountry.demo` (Hill Country Tours).
+**Partner companies** (sign-in page → Partner business → email): `s.demel@cinnamon.demo` (Cinnamon Life), `ops@hillcountry.demo` (Hill Country Tours) and `mobility@uber.demo` (Uber Sri Lanka).
 
 **Hotel guest** (Cinnamon app → Sign in → Continue as demo guest): Anna Müller, `anna@example.de`. The same email signs in on the CeylonGate consent page.
+
+**Uber rider** (Uber app → Sign in as Anna): the same demo person, signed in to Uber's own app.
 
 **Partner agents** (OAuth client credentials at `POST http://localhost:8000/local/oauth2/token`):
 
@@ -111,6 +118,7 @@ With local sign-in there are no passwords. On the CeylonGate sign-in page, pick 
 | `cl_hillcountry_agent` | `hillcountry-dev-secret` | Active |
 | `cl_coastal_agent` | `coastal-dev-secret` | Active |
 | `cl_test_agent` | `test-dev-secret` | Active, railways only |
+| `cl_uber_rides_01` | `uber-dev-secret` | Active, read only (`railways:read`, `wildlife:read`) |
 
 `make tokens` prints ready-made one-hour tokens for these accounts, for use with `curl`.
 

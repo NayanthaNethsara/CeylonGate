@@ -1,17 +1,8 @@
-import { useState } from "react";
 import { BellIcon, BellRingIcon } from "lucide-react";
-import { Note } from "@/components/typography";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/types";
 import {
@@ -34,141 +25,150 @@ function severityKey(severity: string): TranslationKey {
   return "alerts.severity.info";
 }
 
+const SEVERITY_DOT: Record<string, string> = {
+  urgent: "bg-destructive",
+  warning: "bg-amber-500",
+  info: "bg-muted-foreground/50",
+};
+
+/** Bell button with a compact notifications panel anchored under it. */
 export function CitizenNotificationsButton() {
   const { t, formatDateTime, localizeApiError } = useI18n();
-  const [open, setOpen] = useState(false);
   const alerts = useCitizenAlerts();
   const notifications = useCitizenNotifications();
   const acknowledge = useAcknowledgeCitizenAlert();
 
   const unread = (alerts.data ?? []).filter((item) => !item.acknowledged);
-  const updates = notifications.data ?? [];
+  const updates = (notifications.data ?? []).slice(0, 8);
   const totalCount = unread.length;
   const hasUrgent = unread.some((item) => item.severity === "urgent");
+  const isEmpty = unread.length === 0 && updates.length === 0;
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger
+    <Popover>
+      <PopoverTrigger
         render={
           <Button
             type="button"
             variant="ghost"
             size="sm"
             aria-label={t("alerts.openNotifications")}
-            className="relative gap-1.5 px-2.5"
+            className="relative px-2.5"
           />
         }
       >
-        <BellIcon className="size-4" aria-hidden="true" />
+        {totalCount > 0 ? (
+          <BellRingIcon className="size-4" aria-hidden="true" />
+        ) : (
+          <BellIcon className="size-4" aria-hidden="true" />
+        )}
         {totalCount > 0 && (
-          <Badge
-            variant={hasUrgent ? "destructive" : "default"}
-            className="h-4 min-w-4 px-1 text-[10px] leading-none tabular-nums"
+          <span
+            className={`absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center px-1 text-[10px] leading-none font-semibold text-white tabular-nums ${
+              hasUrgent ? "bg-destructive" : "bg-primary"
+            }`}
           >
             {totalCount}
-          </Badge>
+          </span>
         )}
-      </SheetTrigger>
-      <SheetContent side="right" className="overflow-y-auto sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
-            <span>{t("alerts.notificationsTitle")}</span>
-            {totalCount > 0 && (
-              <Badge variant="secondary" className="text-[11px]">
-                {t("alerts.unreadCount", { count: totalCount })}
-              </Badge>
-            )}
-          </SheetTitle>
-          <SheetDescription>{t("alerts.notificationsDescription")}</SheetDescription>
-        </SheetHeader>
+      </PopoverTrigger>
 
-        <div className="flex flex-col gap-5 px-4 pb-6">
-          <section className="flex flex-col gap-2.5">
-            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              {t("alerts.activeAlerts")}
-            </h3>
-            {acknowledge.error && (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>{localizeApiError(acknowledge.error)}</AlertDescription>
-              </Alert>
-            )}
-            {unread.length > 0 ? (
-              unread.map((alert) => {
-                const isUrgent = alert.severity === "urgent";
-                const isAckingThis =
-                  acknowledge.isPending && acknowledge.variables?.alertId === alert.alert_id;
-                return (
-                  <Alert
-                    key={alert.alert_id}
-                    variant={isUrgent ? "destructive" : "default"}
-                    className="bg-card"
-                  >
-                    <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant={isUrgent ? "destructive" : "secondary"}>
-                          {t(severityKey(alert.severity))}
-                        </Badge>
-                        <Badge variant="outline">{t(departmentKey(alert.department))}</Badge>
-                        {alert.ref && (
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {t("alerts.ref", { ref: alert.ref })}
+      <PopoverContent className="flex max-h-[min(75vh,560px)] w-[min(400px,calc(100vw-1rem))] flex-col">
+        <div className="flex items-baseline justify-between gap-3 border-b border-border/60 px-4 py-3">
+          <PopoverTitle>{t("alerts.notificationsTitle")}</PopoverTitle>
+          {totalCount > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {t("alerts.unreadCount", { count: totalCount })}
+            </span>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {acknowledge.error && (
+            <Alert variant="destructive" role="alert" className="m-3 w-auto">
+              <AlertDescription>{localizeApiError(acknowledge.error)}</AlertDescription>
+            </Alert>
+          )}
+
+          {isEmpty && (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              {t("alerts.noActiveAlerts")}
+            </p>
+          )}
+
+          {unread.length > 0 && (
+            <section aria-label={t("alerts.activeAlerts")}>
+              <ul className="divide-y divide-border/60">
+                {unread.map((alert) => {
+                  const isAckingThis =
+                    acknowledge.isPending && acknowledge.variables?.alertId === alert.alert_id;
+                  return (
+                    <li key={alert.alert_id} className="flex gap-3 px-4 py-3">
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 size-2 shrink-0 ${
+                          SEVERITY_DOT[alert.severity] ?? SEVERITY_DOT.info
+                        }`}
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <p className="text-sm font-medium text-foreground">
+                          <span className="sr-only">{t(severityKey(alert.severity))}: </span>
+                          {alert.title}
+                        </p>
+                        <p className="text-[13px] leading-relaxed text-muted-foreground">
+                          {alert.message}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-0.5">
+                          <span className="text-[11px] text-muted-foreground">
+                            {t(departmentKey(alert.department))}
+                            {alert.ref && ` · ${t("alerts.ref", { ref: alert.ref })}`}
+                            {` · ${formatDateTime(alert.created_at)}`}
                           </span>
-                        )}
+                          <button
+                            type="button"
+                            disabled={acknowledge.isPending}
+                            onClick={() => acknowledge.mutate({ alertId: alert.alert_id })}
+                            className="text-xs font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
+                          >
+                            {isAckingThis ? t("alerts.acknowledging") : t("alerts.acknowledge")}
+                          </button>
+                        </div>
                       </div>
-                      <AlertTitle className="text-foreground">{alert.title}</AlertTitle>
-                      <AlertDescription className="text-muted-foreground">
-                        {alert.message}
-                      </AlertDescription>
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] text-muted-foreground">
-                          {formatDateTime(alert.created_at)}
-                        </span>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={acknowledge.isPending}
-                          onClick={() => acknowledge.mutate({ alertId: alert.alert_id })}
-                        >
-                          {isAckingThis ? t("alerts.acknowledging") : t("alerts.acknowledge")}
-                        </Button>
-                      </div>
-                    </div>
-                  </Alert>
-                );
-              })
-            ) : (
-              <Note>{t("alerts.noActiveAlerts")}</Note>
-            )}
-          </section>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
-          <section className="flex flex-col gap-2.5 border-t border-border/50 pt-4">
-            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              {t("alerts.recentUpdates")}
-            </h3>
-            {updates.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                {updates.slice(0, 8).map((item) => (
-                  <div key={item.id} className="border border-border/60 bg-muted/25 p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-medium text-foreground">{item.subject}</p>
+          {updates.length > 0 && (
+            <section aria-labelledby="notif-updates-heading">
+              <h3
+                id="notif-updates-heading"
+                className="border-y border-border/60 bg-muted/40 px-4 py-1.5 text-[11px] font-medium text-muted-foreground"
+              >
+                {t("alerts.recentUpdates")}
+              </h3>
+              <ul className="divide-y divide-border/60">
+                {updates.map((item) => (
+                  <li key={item.id} className="flex flex-col gap-1 px-4 py-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="text-sm text-foreground">{item.subject}</p>
                       <span className="shrink-0 text-[11px] text-muted-foreground">
                         {formatDateTime(item.created_at)}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                       {item.body}
                     </p>
-                  </div>
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <Note>{t("alerts.noRecentUpdates")}</Note>
-            )}
-          </section>
+              </ul>
+            </section>
+          )}
         </div>
-      </SheetContent>
-    </Sheet>
+      </PopoverContent>
+    </Popover>
   );
 }
 

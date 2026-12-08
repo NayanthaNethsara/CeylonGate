@@ -6,10 +6,17 @@ const kindLabels: Record<ProtocolTraceItem["kind"], string> = {
   a2a: "A2A",
   mcp_resource: "MCP resource",
   mcp_tool: "MCP tool",
-  partner: "Partner API",
+  fleet: "Fleet",
+  event: "Gov event",
 };
 
-export function ProtocolTrace({ steps }: { steps?: ProtocolTraceItem[] }) {
+export function ProtocolTrace({
+  steps,
+  defaultOpen = false,
+}: {
+  steps?: ProtocolTraceItem[];
+  defaultOpen?: boolean;
+}) {
   if (!steps || steps.length === 0) {
     return null;
   }
@@ -21,7 +28,7 @@ export function ProtocolTrace({ steps }: { steps?: ProtocolTraceItem[] }) {
       : `Verified live · ${steps.length} ${steps.length === 1 ? "check" : "checks"}`;
 
   return (
-    <details className="group mt-3 border-t border-border/40 pt-2.5 text-xs">
+    <details open={defaultOpen} className="group mt-3 border-t border-border/40 pt-2.5 text-xs">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon
           aria-hidden="true"

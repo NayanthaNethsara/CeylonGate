@@ -2,7 +2,7 @@ import { formatHttpFallback, resolveApiErrorMessage } from "@/lib/errors";
 
 export interface ProtocolTraceItem {
   name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool" | "partner";
+  kind: "a2a" | "mcp_resource" | "mcp_tool" | "fleet" | "event";
   detail: string;
   status?: "ok" | "error";
 }
@@ -10,6 +10,7 @@ export interface ProtocolTraceItem {
 export interface ServiceHealth {
   status: string;
   service: string;
+  watching_events?: boolean;
 }
 
 export interface PlanItem {
@@ -42,7 +43,7 @@ export interface TaskStatus {
 }
 
 export interface BookingRecord {
-  source: "hotel" | "railways" | "wildlife" | "uber";
+  source: "hotel" | "railways" | "wildlife" | "fleet";
   reference: string;
   summary: string;
 }
@@ -149,4 +150,84 @@ export function fetchSessionStatus(
 
 export async function fetchConciergeHealth(): Promise<ServiceHealth> {
   return apiCall<ServiceHealth>("/healthz", null);
+}
+
+export type RideStatus = "scheduled" | "rescheduled" | "cancelled";
+
+export interface TrainView {
+  train_no: string;
+  name: string;
+  station: string;
+  depart_time: string;
+  status: string;
+  delay_minutes: number;
+  platform?: string | null;
+  run_id?: string | null;
+}
+
+export interface ParkView {
+  park: string;
+  block_id: string;
+  block_name: string;
+  session: string;
+  gate_time: string;
+}
+
+export interface RideChange {
+  at: string;
+  source: string;
+  message: string;
+}
+
+export interface Ride {
+  ride_id: string;
+  status: RideStatus;
+  kind: string;
+  ride_date: string;
+  pickup: string;
+  pickup_at: string | null;
+  drop_off: string;
+  fare_lkr: number;
+  riders: number;
+  reply: string;
+  note: string | null;
+  train: TrainView | null;
+  park: ParkView | null;
+  changes: RideChange[];
+  trace: ProtocolTraceItem[];
+  booked_by: string | null;
+  created_at: string;
+}
+
+export interface GovernmentEvent {
+  id: string | null;
+  received_at: string;
+  type: string;
+  service: string | null;
+  action: string | null;
+  target: string | null;
+  reason: string | null;
+  rides_updated: string[];
+}
+
+export function listFleetRides(token: string | null): Promise<Ride[]> {
+  return apiCall<Ride[]>("/api/fleet/rides", token);
+}
+
+export function requestFleetRide(token: string | null, message: string): Promise<Ride> {
+  return apiCall<Ride>("/api/fleet/rides", token, { body: { message } });
+}
+
+export function fetchFleetRide(token: string | null, rideId: string): Promise<Ride> {
+  return apiCall<Ride>(`/api/fleet/rides/${encodeURIComponent(rideId)}`, token);
+}
+
+export function refreshFleetRide(token: string | null, rideId: string): Promise<Ride> {
+  return apiCall<Ride>(`/api/fleet/rides/${encodeURIComponent(rideId)}/refresh`, token, {
+    body: {},
+  });
+}
+
+export function fetchFleetFeed(token: string | null): Promise<GovernmentEvent[]> {
+  return apiCall<GovernmentEvent[]>("/api/fleet/feed", token);
 }

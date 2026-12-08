@@ -13,6 +13,7 @@ COPY packages/cg_common/pyproject.toml packages/cg_common/pyproject.toml
 COPY services/gateway/pyproject.toml services/gateway/pyproject.toml
 COPY services/gov_portal_api/pyproject.toml services/gov_portal_api/pyproject.toml
 COPY services/hotel_agent/pyproject.toml services/hotel_agent/pyproject.toml
+COPY services/ride_agent/pyproject.toml services/ride_agent/pyproject.toml
 COPY services/sandboxes/pyproject.toml services/sandboxes/pyproject.toml
 COPY services/sovereign_agent/pyproject.toml services/sovereign_agent/pyproject.toml
 

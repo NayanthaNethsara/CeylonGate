@@ -1,10 +1,9 @@
-.PHONY: sync infra-up infra-down migrate migration seed scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ride-agent dev-ceylongate dev-cinnamon dev-uber health test format lint build-web clean clean-build up up-gov rebuild logs down
+.PHONY: sync infra-up infra-down migrate migration seed scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
 	pnpm --dir apps/ceylongate install
 	pnpm --dir apps/cinnamon-concierge install
-	pnpm --dir apps/uber-rides install
 
 infra-up:
 	docker compose up -d postgres-gov redis
@@ -49,22 +48,15 @@ dev-portal:
 dev-hotel-agent:
 	uv run uvicorn cg_hotel.main:app --reload --port 8100
 
-dev-ride-agent:
-	uv run uvicorn cg_ride.main:app --reload --port 8200
-
 dev-ceylongate:
 	pnpm --dir apps/ceylongate dev
 
 dev-cinnamon:
 	pnpm --dir apps/cinnamon-concierge dev
 
-dev-uber:
-	pnpm --dir apps/uber-rides dev
-
 health:
 	@for port in 8010 8000 8020 8030; do printf "%s " $$port; curl -s http://localhost:$$port/readyz || printf "not reachable"; echo ""; done
 	@printf "8100 "; curl -s http://localhost:8100/healthz || printf "not reachable"; echo ""
-	@printf "8200 "; curl -s http://localhost:8200/healthz || printf "not reachable"; echo ""
 
 test:
 	uv run pytest
@@ -74,7 +66,6 @@ format:
 	uv run ruff format packages services tests scripts
 	pnpm --dir apps/ceylongate format
 	pnpm --dir apps/cinnamon-concierge format
-	pnpm --dir apps/uber-rides format
 
 lint:
 	uv run ruff check packages services tests scripts
@@ -83,13 +74,10 @@ lint:
 	pnpm --dir apps/ceylongate format:check
 	pnpm --dir apps/cinnamon-concierge lint
 	pnpm --dir apps/cinnamon-concierge format:check
-	pnpm --dir apps/uber-rides lint
-	pnpm --dir apps/uber-rides format:check
 
 build-web:
 	pnpm --dir apps/ceylongate build
 	pnpm --dir apps/cinnamon-concierge build
-	pnpm --dir apps/uber-rides build
 
 up:
 	docker compose up --build --remove-orphans

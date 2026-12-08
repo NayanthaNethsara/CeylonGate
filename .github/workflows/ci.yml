@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [ceylongate, cinnamon-concierge, uber-rides]
+        app: [ceylongate, cinnamon-concierge]
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}

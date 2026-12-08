@@ -13,7 +13,6 @@ cg-gateway = { workspace = true }
 cg-sovereign = { workspace = true }
 cg-portal = { workspace = true }
 cg-hotel = { workspace = true }
-cg-ride = { workspace = true }
 
 [dependency-groups]
 dev = [

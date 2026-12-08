@@ -236,29 +236,6 @@ services:
       - partner-net
       - edge-net
 
-  ride-agent:
-    build:
-      context: .
-      dockerfile: services/ride_agent/Dockerfile
-    restart: unless-stopped
-    ports:
-      - "8200:8200"
-    depends_on:
-      gateway:
-        condition: service_healthy
-    env_file:
-      - path: .env.ride
-        required: false
-    environment:
-      RIDE_GATEWAY_URL: http://gateway:8000
-      RIDE_PUBLIC_URL: http://ride-agent:8200
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/healthz', timeout=2)"]
-      <<: *healthcheck
-    networks:
-      - partner-net
-      - edge-net
-
   ceylongate:
     build:
       context: ./apps/ceylongate
@@ -287,18 +264,6 @@ services:
     restart: unless-stopped
     ports:
       - "3001:3001"
-    networks:
-      - edge-net
-
-  uber-rides:
-    build:
-      context: ./apps/uber-rides
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_RIDE_AGENT_URL: ${NEXT_PUBLIC_RIDE_AGENT_URL:-http://localhost:8200}
-    restart: unless-stopped
-    ports:
-      - "3002:3002"
     networks:
       - edge-net
 

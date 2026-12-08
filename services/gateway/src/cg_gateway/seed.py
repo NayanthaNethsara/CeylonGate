@@ -29,7 +29,6 @@ DEV_SECRETS = {
     "cl_hillcountry_agent": "hillcountry-dev-secret",
     "cl_coastal_agent": "coastal-dev-secret",
     "cl_test_agent": "test-dev-secret",
-    "cl_uber_rides_01": "uber-dev-secret",
 }
 
 PARTNERS = [
@@ -43,13 +42,6 @@ PARTNERS = [
         "cl_coastal_agent",
     ),
     ("ptr_test", "Test Partner", "active", ["railways:read", "railways:book"], "cl_test_agent"),
-    (
-        "ptr_uber",
-        "Uber Sri Lanka (demo)",
-        "active",
-        ["railways:read", "wildlife:read"],
-        "cl_uber_rides_01",
-    ),
 ]
 
 SERVICES = [
@@ -185,13 +177,6 @@ async def reset_and_seed(session: AsyncSession) -> None:
                 partner_id="ptr_hillcountry",
                 email="ops@hillcountry.demo",
                 name="Hill Country Ops",
-                role="owner",
-            ),
-            PartnerUser(
-                id="pu_uber_owner",
-                partner_id="ptr_uber",
-                email="mobility@uber.demo",
-                name="Uber Mobility Ops",
                 role="owner",
             ),
         ]

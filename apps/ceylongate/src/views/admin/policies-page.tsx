@@ -38,7 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { ServiceEntry } from "@/lib/api";
-import { formatColomboDate } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useDecideChange,
   useMe,
@@ -56,6 +56,7 @@ function formatPolicyValue(value: number, unit: string): string {
 }
 
 export function PoliciesPage() {
+  const { t, formatDate, formatStatus, localizeApiError } = useI18n();
   const me = useMe().data;
   const policies = usePolicies();
   const services = useServices();
@@ -143,20 +144,20 @@ export function PoliciesPage() {
   return (
     <AdminPortal>
       <PageHeader
-        eyebrow="Rules the gateway enforces"
-        title="Services and policies"
-        description="Every change needs a second person to approve it, and takes effect on a set date. Nothing here is decided by AI."
+        eyebrow={t("admin.policies.eyebrow")}
+        title={t("admin.policies.title")}
+        description={t("admin.policies.description")}
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>Waiting for approval</CardTitle>
-          <CardDescription>You cannot approve a change you proposed.</CardDescription>
+          <CardTitle>{t("admin.policies.waitingTitle")}</CardTitle>
+          <CardDescription>{t("admin.policies.waitingDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {decideChange.error && (
             <Alert variant="destructive">
-              <AlertDescription>{decideChange.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(decideChange.error)}</AlertDescription>
             </Alert>
           )}
           {pendingChanges.length > 0 ? (
@@ -171,8 +172,10 @@ export function PoliciesPage() {
                         <span className="text-muted-foreground line-through">
                           {change.old_value}
                         </span>{" "}
-                        → <strong>{change.new_value}</strong> from{" "}
-                        {formatColomboDate(change.effective_from)}
+                        → <strong>{change.new_value}</strong>{" "}
+                        {t("admin.policies.fromDate", {
+                          date: formatDate(change.effective_from),
+                        })}
                       </ItemTitle>
                       <ItemDescription>{change.reason}</ItemDescription>
                     </ItemContent>
@@ -186,7 +189,7 @@ export function PoliciesPage() {
                               decideChange.mutate({ id: change.id, decision: "approve" })
                             }
                           >
-                            Approve
+                            {t("admin.policies.approve")}
                           </Button>
                           <Button
                             type="button"
@@ -196,14 +199,14 @@ export function PoliciesPage() {
                               decideChange.mutate({ id: change.id, decision: "send-back" })
                             }
                           >
-                            Send back
+                            {t("admin.policies.sendBack")}
                           </Button>
                         </>
                       ) : (
                         <Badge variant="outline">
                           {isOwnProposal
-                            ? "Proposed by you · needs second approver"
-                            : "Awaiting platform admin"}
+                            ? t("admin.policies.proposedByYou")
+                            : t("admin.policies.awaitingAdmin")}
                         </Badge>
                       )}
                     </ItemActions>
@@ -212,23 +215,24 @@ export function PoliciesPage() {
               })}
             </ItemGroup>
           ) : (
-            <Note>{policies.isPending ? "Loading proposals…" : "No pending policy changes."}</Note>
+            <Note>
+              {policies.isPending
+                ? t("admin.policies.loadingProposals")
+                : t("admin.policies.noPendingChanges")}
+            </Note>
           )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Service catalogue</CardTitle>
-          <CardDescription>
-            Switching a service off stops partner and citizen access at once. Use it for outages or
-            emergencies; it is logged.
-          </CardDescription>
+          <CardTitle>{t("admin.policies.catalogueTitle")}</CardTitle>
+          <CardDescription>{t("admin.policies.catalogueDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {switchService.error && (
             <Alert variant="destructive">
-              <AlertDescription>{switchService.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(switchService.error)}</AlertDescription>
             </Alert>
           )}
           {pendingSwitch && (
@@ -239,7 +243,13 @@ export function PoliciesPage() {
               <FieldGroup className="gap-3">
                 <Field>
                   <FieldLabel htmlFor="switch-reason">
-                    Reason to {pendingSwitch.nextState} {pendingSwitch.service.name}
+                    {t("admin.policies.switchReasonLabel", {
+                      action:
+                        pendingSwitch.nextState === "enable"
+                          ? t("admin.policies.switchEnableAction")
+                          : t("admin.policies.switchDisableAction"),
+                      service: pendingSwitch.service.name,
+                    })}
                   </FieldLabel>
                   <Input
                     id="switch-reason"
@@ -248,7 +258,7 @@ export function PoliciesPage() {
                     minLength={3}
                     value={switchReason}
                     onChange={(event) => setSwitchReason(event.target.value)}
-                    placeholder="e.g. Flood emergency"
+                    placeholder={t("admin.policies.switchReasonPlaceholder")}
                   />
                 </Field>
                 <div className="flex gap-2">
@@ -257,7 +267,11 @@ export function PoliciesPage() {
                     variant={pendingSwitch.nextState === "disable" ? "destructive" : "default"}
                     disabled={switchService.isPending}
                   >
-                    {switchService.isPending ? "Applying…" : `Confirm ${pendingSwitch.nextState}`}
+                    {switchService.isPending
+                      ? t("admin.policies.applying")
+                      : pendingSwitch.nextState === "enable"
+                        ? t("admin.policies.confirmEnable")
+                        : t("admin.policies.confirmDisable")}
                   </Button>
                   <Button
                     type="button"
@@ -267,7 +281,7 @@ export function PoliciesPage() {
                       setSwitchReason("");
                     }}
                   >
-                    Cancel
+                    {t("staff.park.cancel")}
                   </Button>
                 </div>
               </FieldGroup>
@@ -277,12 +291,12 @@ export function PoliciesPage() {
             <Table className="min-w-190">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Exposed as</TableHead>
-                  <TableHead>Person must decide when</TableHead>
-                  <TableHead>Partner fee</TableHead>
-                  <TableHead>Live</TableHead>
+                  <TableHead>{t("admin.policies.colService")}</TableHead>
+                  <TableHead>{t("admin.policies.colOwner")}</TableHead>
+                  <TableHead>{t("admin.policies.colExposedAs")}</TableHead>
+                  <TableHead>{t("admin.policies.colHumanRule")}</TableHead>
+                  <TableHead>{t("admin.policies.colPartnerFee")}</TableHead>
+                  <TableHead>{t("admin.policies.colLive")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -319,9 +333,9 @@ export function PoliciesPage() {
                             });
                             setSwitchReason("");
                           }}
-                          aria-label={`${service.name} live`}
+                          aria-label={t("admin.policies.liveAria", { name: service.name })}
                         />
-                        {service.enabled ? "On" : "Off"}
+                        {service.enabled ? t("admin.policies.on") : t("admin.policies.off")}
                       </label>
                     </TableCell>
                   </TableRow>
@@ -329,7 +343,11 @@ export function PoliciesPage() {
               </TableBody>
             </Table>
           ) : (
-            <Note>{services.isPending ? "Loading services…" : "No services registered."}</Note>
+            <Note>
+              {services.isPending
+                ? t("admin.policies.loadingServices")
+                : t("admin.policies.noServices")}
+            </Note>
           )}
         </CardContent>
       </Card>
@@ -337,7 +355,7 @@ export function PoliciesPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Platform rules</CardTitle>
+            <CardTitle>{t("admin.policies.platformRules")}</CardTitle>
           </CardHeader>
           <CardContent>
             <ItemGroup className="gap-2">
@@ -352,13 +370,16 @@ export function PoliciesPage() {
                       <ItemTitle>{formatPolicyValue(rule.value, rule.unit)}</ItemTitle>
                       {rule.scheduled.length > 0 && (
                         <ItemDescription className="text-primary">
-                          Scheduled:{" "}
-                          {rule.scheduled
-                            .map(
-                              (item) =>
-                                `${formatPolicyValue(item.value, rule.unit)} on ${formatColomboDate(item.effective_from)}`,
-                            )
-                            .join(", ")}
+                          {t("admin.policies.scheduled", {
+                            items: rule.scheduled
+                              .map((item) =>
+                                t("admin.policies.scheduledItem", {
+                                  value: formatPolicyValue(item.value, rule.unit),
+                                  date: formatDate(item.effective_from),
+                                }),
+                              )
+                              .join(", "),
+                          })}
                         </ItemDescription>
                       )}
                     </ItemContent>
@@ -370,7 +391,7 @@ export function PoliciesPage() {
                           size="sm"
                           onClick={() => startProposalFor(rule.key, rule.value)}
                         >
-                          Propose change
+                          {t("admin.policies.proposeChange")}
                         </Button>
                       </ItemActions>
                     )}
@@ -383,8 +404,8 @@ export function PoliciesPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>ETA rules</CardTitle>
-            <CardDescription>A flag sends the case to an officer</CardDescription>
+            <CardTitle>{t("admin.policies.etaRules")}</CardTitle>
+            <CardDescription>{t("admin.policies.etaRulesDesc")}</CardDescription>
           </CardHeader>
           <CardContent>
             <ItemGroup className="gap-2">
@@ -396,7 +417,7 @@ export function PoliciesPage() {
                   </ItemContent>
                   {pendingRuleIds.has(rule.rule_id) && (
                     <ItemActions>
-                      <Badge variant="destructive">Change pending</Badge>
+                      <Badge variant="destructive">{t("admin.policies.changePending")}</Badge>
                     </ItemActions>
                   )}
                 </Item>
@@ -409,28 +430,26 @@ export function PoliciesPage() {
       {canPropose && proposableKeys.length > 0 && (
         <Card id="propose">
           <CardHeader>
-            <CardTitle>Propose a policy change</CardTitle>
-            <CardDescription>
-              Another platform admin must approve before the effective date.
-            </CardDescription>
+            <CardTitle>{t("admin.policies.proposeTitle")}</CardTitle>
+            <CardDescription>{t("admin.policies.proposeDescription")}</CardDescription>
           </CardHeader>
           <form onSubmit={submitProposal} className="contents">
             <CardContent>
               <FieldGroup className="grid gap-4 sm:grid-cols-2">
                 {proposeChange.error && (
                   <Alert variant="destructive" className="sm:col-span-2">
-                    <AlertDescription>{proposeChange.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(proposeChange.error)}</AlertDescription>
                   </Alert>
                 )}
                 {proposeChange.data && (
                   <Alert role="status" className="sm:col-span-2">
                     <AlertDescription>
-                      Proposal {proposeChange.data.id} submitted for second approval.
+                      {t("admin.policies.proposalSubmitted", { id: proposeChange.data.id })}
                     </AlertDescription>
                   </Alert>
                 )}
                 <Field>
-                  <FieldLabel htmlFor="propose-key">Policy</FieldLabel>
+                  <FieldLabel htmlFor="propose-key">{t("admin.policies.policyLabel")}</FieldLabel>
                   <Select
                     items={proposableKeys.map((item) => ({ value: item.key, label: item.label }))}
                     value={activeKey}
@@ -449,7 +468,9 @@ export function PoliciesPage() {
                   </Select>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="propose-value">New value</FieldLabel>
+                  <FieldLabel htmlFor="propose-value">
+                    {t("admin.policies.newValueLabel")}
+                  </FieldLabel>
                   <Input
                     id="propose-value"
                     name="new_value"
@@ -462,7 +483,9 @@ export function PoliciesPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="propose-date">Effective from</FieldLabel>
+                  <FieldLabel htmlFor="propose-date">
+                    {t("admin.policies.effectiveFromLabel")}
+                  </FieldLabel>
                   <Input
                     id="propose-date"
                     name="effective_from"
@@ -473,7 +496,9 @@ export function PoliciesPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="propose-reason">Reason</FieldLabel>
+                  <FieldLabel htmlFor="propose-reason">
+                    {t("admin.policies.reasonLabel")}
+                  </FieldLabel>
                   <Input
                     id="propose-reason"
                     name="reason"
@@ -481,14 +506,16 @@ export function PoliciesPage() {
                     minLength={5}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
-                    placeholder="Explain why this change is needed"
+                    placeholder={t("admin.policies.reasonPlaceholder")}
                   />
                 </Field>
               </FieldGroup>
             </CardContent>
             <CardFooter>
               <Button type="submit" disabled={proposeChange.isPending}>
-                {proposeChange.isPending ? "Submitting…" : "Submit proposal"}
+                {proposeChange.isPending
+                  ? t("admin.policies.submitting")
+                  : t("admin.policies.submitProposal")}
               </Button>
             </CardFooter>
           </form>
@@ -497,7 +524,7 @@ export function PoliciesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Change history</CardTitle>
+          <CardTitle>{t("admin.policies.changeHistory")}</CardTitle>
         </CardHeader>
         <CardContent>
           {historyChanges.length > 0 ? (
@@ -509,19 +536,19 @@ export function PoliciesPage() {
                       {change.label}: {change.old_value} → {change.new_value}
                     </ItemTitle>
                     <ItemDescription>
-                      {formatColomboDate(change.effective_from)} · {change.reason}
+                      {formatDate(change.effective_from)} · {change.reason}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Badge variant={change.status === "approved" ? "secondary" : "outline"}>
-                      {change.applied ? "applied" : change.status.replace("_", " ")}
+                      {change.applied ? t("admin.policies.applied") : formatStatus(change.status)}
                     </Badge>
                   </ItemActions>
                 </Item>
               ))}
             </ItemGroup>
           ) : (
-            <Note>No completed policy changes yet.</Note>
+            <Note>{t("admin.policies.noHistory")}</Note>
           )}
         </CardContent>
       </Card>

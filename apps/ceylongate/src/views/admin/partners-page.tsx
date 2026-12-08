@@ -33,6 +33,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { Application } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import {
   useApplications,
   useApproveApplication,
@@ -43,16 +45,17 @@ import {
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
-const SCOPE_PURPOSES: Record<string, string> = {
-  "railways:read": "Search Sri Lanka Railways trains and seat availability",
-  "railways:book": "Book and cancel railway seats for guests with consent",
-  "wildlife:read": "Read live Yala park status and safari slot availability",
-  "wildlife:book": "Book and cancel safari permits for guests with consent",
-  "immigration:eta.submit": "Submit ETA applications via the Sovereign Agent (outcome only)",
-  "wildlife:group.request": "Submit group safari permit requests to park wardens",
+const SCOPE_PURPOSE_KEYS: Record<string, TranslationKey> = {
+  "railways:read": "admin.partners.scopeRailwaysRead",
+  "railways:book": "admin.partners.scopeRailwaysBook",
+  "wildlife:read": "admin.partners.scopeWildlifeRead",
+  "wildlife:book": "admin.partners.scopeWildlifeBook",
+  "immigration:eta.submit": "admin.partners.scopeEtaSubmit",
+  "wildlife:group.request": "admin.partners.scopeGroupSafari",
 };
 
 function ApplicationReview({ application }: { application: Application }) {
+  const { t, localizeApiError } = useI18n();
   const [granted, setGranted] = useState<string[]>(
     application.ai_summary.suggested_scopes ?? application.requested_scopes,
   );
@@ -95,9 +98,14 @@ function ApplicationReview({ application }: { application: Application }) {
     <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
       <Card>
         <CardHeader>
-          <CardTitle>Requested access · {application.partner_name}</CardTitle>
+          <CardTitle>
+            {t("admin.partners.requestedAccessTitle", { name: application.partner_name })}
+          </CardTitle>
           <CardDescription>
-            Contact: {application.contact} · {application.purpose}
+            {t("admin.partners.contactPurpose", {
+              contact: application.contact,
+              purpose: application.purpose,
+            })}
           </CardDescription>
         </CardHeader>
         <form onSubmit={handleApprove} className="contents">
@@ -105,12 +113,12 @@ function ApplicationReview({ application }: { application: Application }) {
             <FieldGroup>
               {error && (
                 <Alert variant="destructive">
-                  <AlertDescription>{error.message}</AlertDescription>
+                  <AlertDescription>{localizeApiError(error)}</AlertDescription>
                 </Alert>
               )}
               <FieldSet>
                 <FieldLegend variant="label" className="sr-only">
-                  Requested access
+                  {t("admin.partners.requestedAccessLegend")}
                 </FieldLegend>
                 {application.requested_scopes.map((scope) => (
                   <Field key={scope} orientation="horizontal">
@@ -122,7 +130,9 @@ function ApplicationReview({ application }: { application: Application }) {
                     <FieldContent>
                       <FieldLabel htmlFor={`scope-${scope}`}>{scope}</FieldLabel>
                       <FieldDescription>
-                        {SCOPE_PURPOSES[scope] ?? "Requested partner scope"}
+                        {SCOPE_PURPOSE_KEYS[scope]
+                          ? t(SCOPE_PURPOSE_KEYS[scope])
+                          : t("admin.partners.defaultScopePurpose")}
                       </FieldDescription>
                     </FieldContent>
                   </Field>
@@ -130,7 +140,7 @@ function ApplicationReview({ application }: { application: Application }) {
               </FieldSet>
               <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
                 <Field>
-                  <FieldLabel htmlFor="rate">Rate limit (per minute)</FieldLabel>
+                  <FieldLabel htmlFor="rate">{t("admin.partners.rateLimitLabel")}</FieldLabel>
                   <Input
                     id="rate"
                     name="rate_limit_per_min"
@@ -143,7 +153,7 @@ function ApplicationReview({ application }: { application: Application }) {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="agent-card">Agent card URL</FieldLabel>
+                  <FieldLabel htmlFor="agent-card">{t("admin.partners.agentCardLabel")}</FieldLabel>
                   <Input
                     id="agent-card"
                     name="agent_card_url"
@@ -164,7 +174,9 @@ function ApplicationReview({ application }: { application: Application }) {
               size="lg"
               disabled={granted.length === 0 || approveApp.isPending || rejectApp.isPending}
             >
-              {approveApp.isPending ? "Approving…" : "Approve with ticked access"}
+              {approveApp.isPending
+                ? t("admin.partners.approving")
+                : t("admin.partners.approveWithAccess")}
             </Button>
             <Button
               type="button"
@@ -173,7 +185,7 @@ function ApplicationReview({ application }: { application: Application }) {
               disabled={approveApp.isPending || rejectApp.isPending}
               onClick={() => setRejecting((open) => !open)}
             >
-              Reject
+              {t("staff.workbench.optReject")}
             </Button>
           </CardFooter>
         </form>
@@ -181,7 +193,9 @@ function ApplicationReview({ application }: { application: Application }) {
           <form onSubmit={handleReject} className="border-t px-6 py-4">
             <FieldGroup className="gap-3">
               <Field>
-                <FieldLabel htmlFor="reject-note">Reason for rejection</FieldLabel>
+                <FieldLabel htmlFor="reject-note">
+                  {t("admin.partners.rejectReasonLabel")}
+                </FieldLabel>
                 <Input
                   id="reject-note"
                   name="note"
@@ -189,15 +203,17 @@ function ApplicationReview({ application }: { application: Application }) {
                   minLength={3}
                   value={rejectNote}
                   onChange={(event) => setRejectNote(event.target.value)}
-                  placeholder="Explain why this application is declined"
+                  placeholder={t("admin.partners.rejectReasonPlaceholder")}
                 />
               </Field>
               <div className="flex gap-2">
                 <Button type="submit" variant="destructive" disabled={rejectApp.isPending}>
-                  {rejectApp.isPending ? "Rejecting…" : "Confirm rejection"}
+                  {rejectApp.isPending
+                    ? t("admin.partners.rejecting")
+                    : t("admin.partners.confirmRejection")}
                 </Button>
                 <Button type="button" variant="ghost" onClick={() => setRejecting(false)}>
-                  Cancel
+                  {t("staff.park.cancel")}
                 </Button>
               </div>
             </FieldGroup>
@@ -206,8 +222,8 @@ function ApplicationReview({ application }: { application: Application }) {
       </Card>
 
       <SectionCard
-        title="AI summary"
-        action={<Badge variant="secondary">Advice only</Badge>}
+        title={t("admin.partners.aiSummary")}
+        action={<Badge variant="secondary">{t("staff.workbench.adviceOnly")}</Badge>}
         className="self-start"
       >
         <p className="pb-2 leading-relaxed text-foreground">
@@ -216,20 +232,24 @@ function ApplicationReview({ application }: { application: Application }) {
         <KeyValueList
           items={[
             {
-              label: "Suggested rate limit",
-              value: `${application.ai_summary.suggested_rate_limit ?? 60} / min`,
+              label: t("admin.partners.suggestedRateLimit"),
+              value: t("admin.partners.perMin", {
+                limit: application.ai_summary.suggested_rate_limit ?? 60,
+              }),
             },
             {
-              label: "Source",
+              label: t("admin.partners.source"),
               value:
-                application.ai_summary.source === "model" ? "Government model" : "Rule summary",
+                application.ai_summary.source === "model"
+                  ? t("staff.command.govModel")
+                  : t("admin.partners.ruleSummary"),
             },
             {
-              label: "Risk notes",
+              label: t("admin.partners.riskNotes"),
               value:
                 application.ai_summary.risk_notes && application.ai_summary.risk_notes.length > 0
                   ? application.ai_summary.risk_notes.join(" · ")
-                  : "None found",
+                  : t("admin.partners.noneFound"),
             },
           ]}
         />
@@ -239,6 +259,7 @@ function ApplicationReview({ application }: { application: Application }) {
 }
 
 export function PartnersPage() {
+  const { t, formatCurrency, localizeApiError } = useI18n();
   const applications = useApplications();
   const partners = usePartners();
   const partnerAccess = usePartnerAccess();
@@ -251,13 +272,16 @@ export function PartnersPage() {
   return (
     <AdminPortal>
       <PageHeader
-        eyebrow="Partner onboarding"
+        eyebrow={t("admin.partners.eyebrow")}
         title={
           currentApp
-            ? `${currentApp.partner_name} wants to use ${currentApp.requested_scopes.length} scopes`
-            : "Partner organisations and access"
+            ? t("admin.partners.titleWithApp", {
+                name: currentApp.partner_name,
+                count: currentApp.requested_scopes.length,
+              })
+            : t("admin.partners.titleDefault")
         }
-        description="You decide which services a partner may use and how often. You can switch any partner off at once."
+        description={t("admin.partners.description")}
       />
 
       {pendingApps.length > 1 && (
@@ -281,13 +305,13 @@ export function PartnersPage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Pending applications</CardTitle>
+            <CardTitle>{t("admin.partners.pendingApps")}</CardTitle>
           </CardHeader>
           <CardContent>
             <Note>
               {applications.isPending
-                ? "Loading partner applications…"
-                : "No pending partner applications right now."}
+                ? t("admin.partners.loadingApps")
+                : t("admin.partners.noPendingApps")}
             </Note>
           </CardContent>
         </Card>
@@ -295,27 +319,25 @@ export function PartnersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Registered partners</CardTitle>
-          <CardDescription>
-            Switching access off blocks the partner's next call and ends its open consents.
-          </CardDescription>
+          <CardTitle>{t("admin.partners.registeredPartners")}</CardTitle>
+          <CardDescription>{t("admin.partners.registeredDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           {partnerAccess.error && (
             <Alert variant="destructive" className="mb-4">
-              <AlertTitle>Update failed</AlertTitle>
-              <AlertDescription>{partnerAccess.error.message}</AlertDescription>
+              <AlertTitle>{t("admin.partners.updateFailed")}</AlertTitle>
+              <AlertDescription>{localizeApiError(partnerAccess.error)}</AlertDescription>
             </Alert>
           )}
           {(partners.data?.length ?? 0) > 0 ? (
             <Table className="min-w-170">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Partner</TableHead>
-                  <TableHead>Access</TableHead>
-                  <TableHead className="text-right">Calls today</TableHead>
-                  <TableHead className="text-right">Fees this month</TableHead>
-                  <TableHead className="text-right">Access</TableHead>
+                  <TableHead>{t("admin.partners.colPartner")}</TableHead>
+                  <TableHead>{t("admin.partners.colAccess")}</TableHead>
+                  <TableHead className="text-right">{t("admin.partners.colCallsToday")}</TableHead>
+                  <TableHead className="text-right">{t("admin.partners.colFeesMonth")}</TableHead>
+                  <TableHead className="text-right">{t("admin.partners.colAccess")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -326,17 +348,19 @@ export function PartnersPage() {
                     <TableRow key={partner.id}>
                       <TableCell className="font-medium text-foreground">{partner.name}</TableCell>
                       <TableCell className="font-mono text-xs whitespace-normal">
-                        {partner.scopes.length > 0 ? partner.scopes.join(" · ") : "None yet"}
+                        {partner.scopes.length > 0
+                          ? partner.scopes.join(" · ")
+                          : t("admin.partners.noneYet")}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {partner.calls_today}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        LKR {partner.fees_month_lkr.toLocaleString()}
+                        {formatCurrency(partner.fees_month_lkr)}
                       </TableCell>
                       <TableCell className="text-right">
                         {pending ? (
-                          <Badge variant="outline">Pending approval</Badge>
+                          <Badge variant="outline">{t("admin.partners.pendingApproval")}</Badge>
                         ) : (
                           <label
                             className={cn(
@@ -353,9 +377,9 @@ export function PartnersPage() {
                                   action: checked ? "reinstate" : "revoke",
                                 })
                               }
-                              aria-label={`${partner.name} access`}
+                              aria-label={t("admin.partners.toggleAria", { name: partner.name })}
                             />
-                            {active ? "On" : "Revoked"}
+                            {active ? t("admin.partners.on") : t("admin.partners.revoked")}
                           </label>
                         )}
                       </TableCell>
@@ -365,7 +389,11 @@ export function PartnersPage() {
               </TableBody>
             </Table>
           ) : (
-            <Note>{partners.isPending ? "Loading partners…" : "No partners registered."}</Note>
+            <Note>
+              {partners.isPending
+                ? t("admin.partners.loadingPartners")
+                : t("admin.partners.noPartners")}
+            </Note>
           )}
         </CardContent>
       </Card>

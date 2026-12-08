@@ -24,6 +24,7 @@ export const ta = {
   "common.notice": "அறிவிப்பு",
 
   "nav.primaryLabel": "முதன்மை",
+  "nav.allServices": "அனைத்து சேவைகள்",
   "nav.services": "சேவைகள்",
   "nav.bookings": "முன்பதிவுகள் & அனுமதிகள்",
   "nav.privacy": "தனியுரிமை & தரவு",

@@ -7,13 +7,13 @@ import { useLargeText } from "@/lib/large-text";
 import { useCitizenProfile, useMe } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CitizenAccountMenu } from "@/views/citizen/citizen-account-menu";
+import { ServicesMenu } from "@/views/citizen/services-menu";
 import {
   CitizenAlertsBanner,
   CitizenNotificationsButton,
 } from "@/views/citizen/citizen-alerts-banner";
 
 const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
-  { labelKey: "nav.services", to: "/citizen/services", end: false },
   { labelKey: "nav.bookings", to: "/citizen/bookings", end: true },
   { labelKey: "nav.privacy", to: "/citizen/privacy", end: true },
   { labelKey: "nav.assistant", to: "/citizen/assistant", end: true },
@@ -49,6 +49,9 @@ export function CitizenLayout({
         className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"
       >
         <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <li>
+            <ServicesMenu />
+          </li>
           {primaryPages.map((item) => (
             <li key={item.to}>
               <NavLink

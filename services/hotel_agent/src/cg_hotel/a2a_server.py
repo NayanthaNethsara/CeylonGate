@@ -31,7 +31,21 @@ async def agent_card() -> dict[str, Any]:
                     "Answers structured proof of accommodation queries from hotel booking records."
                 ),
                 "tags": ["hospitality", "accommodation"],
-            }
+            },
+            {
+                "id": "station_dropoff",
+                "name": "Station drop-off",
+                "description": (
+                    "Schedules Cinnamon fleet pickups timed to live train departures and delays."
+                ),
+                "tags": ["mobility", "railways"],
+            },
+            {
+                "id": "safari_transfer",
+                "name": "Safari transfer",
+                "description": ("Schedules Cinnamon fleet transfers to open national park gates."),
+                "tags": ["mobility", "wildlife"],
+            },
         ],
     }
 

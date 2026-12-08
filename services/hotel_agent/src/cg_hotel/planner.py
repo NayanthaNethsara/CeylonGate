@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from cg_hotel import gateway_client, rooms, uber
+from cg_hotel import fleet, gateway_client, rooms
 from cg_hotel.ai import generate_structured
 from cg_hotel.errors import HotelError
 from cg_hotel.signing import verify_outcome_jws
@@ -34,7 +34,7 @@ class PlanItem(BaseModel):
 
 class ProtocolTraceItem(BaseModel):
     name: str
-    kind: Literal["a2a", "mcp_resource", "mcp_tool", "partner"]
+    kind: Literal["a2a", "mcp_resource", "mcp_tool", "fleet"]
     detail: str
     status: Literal["ok", "error"] = "ok"
 
@@ -55,7 +55,7 @@ class TaskStatusView(BaseModel):
 
 
 class BookingRecord(BaseModel):
-    source: Literal["hotel", "railways", "wildlife", "uber"]
+    source: Literal["hotel", "railways", "wildlife", "fleet"]
     reference: str
     summary: str
 
@@ -86,6 +86,8 @@ class TripSession:
     include_eta: bool = True
     hotel_ref: str | None = None
     run_id: str | None = None
+    chosen_run: dict[str, Any] | None = None
+    fleet_ride_id: str | None = None
     slot_id: str | None = None
     arrival_date: str | None = None
     departure_date: str | None = None
@@ -98,7 +100,6 @@ class TripSession:
     tasks: dict[str, TaskStatusView] = field(default_factory=dict)
     tool_trace: list[ProtocolTraceItem] = field(default_factory=list)
     executed: bool = False
-    uber_ride_id: str | None = None
 
 
 _sessions: dict[str, TripSession] = {}
@@ -409,6 +410,8 @@ async def plan_trip(
     session.plan = plan
     session.hotel_ref = held.booking_ref
     session.run_id = chosen_run["run_id"] if chosen_run else None
+    session.chosen_run = chosen_run
+    session.fleet_ride_id = None
     session.slot_id = chosen_slot["slot_id"] if chosen_slot else None
     session.arrival_date = request.arrival_date.isoformat()
     session.departure_date = request.departure_date.isoformat()
@@ -536,9 +539,9 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
             )
         )
         done.append(f"train ({seats['pnr']})")
-        transfer = await _book_uber_transfer(session)
+        transfer = await _book_fleet_transfer(session)
         if transfer:
-            done.append(f"Uber pickup at {transfer}")
+            done.append(f"fleet pickup at {transfer}")
 
     if session.slot_id:
         permit = await gateway_client.call_mcp(
@@ -575,41 +578,41 @@ async def execute_approved_trip(session: TripSession, guest_token: str) -> TripS
     return _to_out(session, f"Done: {', '.join(done)}.")
 
 
-async def _book_uber_transfer(session: TripSession) -> str | None:
-    """Partner to partner: ask Uber for a station transfer timed to the booked train."""
-    if not session.run_id or not uber.enabled():
+async def _book_fleet_transfer(session: TripSession) -> str | None:
+    if not session.run_id:
         return None
     try:
-        ride = await uber.book_transfer(
-            session.run_id, len(session.traveller_tokens), session.user_id
+        ride = await fleet.book_trip_transfer(
+            session.chosen_run, session.run_id, len(session.traveller_tokens), session.user_id
         )
     except HotelError as error:
         session.tool_trace.append(
             ProtocolTraceItem(
-                name="uber.book_transfer", kind="partner", detail=error.message, status="error"
+                name="fleet.book_transfer", kind="fleet", detail=error.message, status="error"
             )
         )
         return None
-    session.uber_ride_id = str(ride["ride_id"])
-    _trace(session, "uber.book_transfer", "partner", uber.summary(ride))
+    session.fleet_ride_id = ride.ride_id
+    summary_text = fleet.summary(ride)
+    _trace(session, "fleet.book_transfer", "fleet", summary_text)
     session.bookings.append(
-        BookingRecord(source="uber", reference=session.uber_ride_id, summary=uber.summary(ride))
+        BookingRecord(source="fleet", reference=ride.ride_id, summary=summary_text)
     )
-    return ride.get("pickup_at") or "a time to be confirmed"
+    return ride.pickup_at or "time to be confirmed"
 
 
-async def _refresh_uber_transfer(session: TripSession) -> None:
-    if not session.uber_ride_id:
+def _refresh_fleet_transfer(session: TripSession) -> None:
+    if not session.fleet_ride_id:
         return
     try:
-        ride = await uber.read_transfer(session.uber_ride_id)
-    except HotelError as error:
-        logger.warning("Uber transfer refresh failed: %s", error.message)
+        ride = fleet.to_out(fleet.get_ride(session.fleet_ride_id, session.user_id))
+    except HotelError:
         return
+    summary_text = fleet.summary(ride)
     for booking in session.bookings:
-        if booking.source == "uber" and booking.summary != uber.summary(ride):
-            booking.summary = uber.summary(ride)
-            _trace(session, "uber.read_transfer", "partner", booking.summary)
+        if booking.source == "fleet" and booking.summary != summary_text:
+            booking.summary = summary_text
+            _trace(session, "fleet.refresh_transfer", "fleet", summary_text)
 
 
 async def _submit_eta(session: TripSession, obo: str) -> dict[str, Any]:
@@ -686,5 +689,5 @@ async def refresh_session_status(session: TripSession, guest_token: str) -> Trip
                 status_message=_status_text(task),
                 travellers=await _parse_travellers(task),
             )
-    await _refresh_uber_transfer(session)
+    _refresh_fleet_transfer(session)
     return _to_out(session, "Updated live status.")

@@ -1,20 +1,12 @@
-import type { CitizenSessionMessage, ConfirmedBooking, ProtocolTraceItem } from "@/lib/api";
+import type { CitizenSessionMessage, ConfirmedBooking } from "@/lib/api";
 import type { Locale } from "@/lib/i18n/types";
 
 export type ChatEntry =
-  | { kind: "turn"; question: string; reply: string; trace: ProtocolTraceItem[] }
-  | { kind: "system"; content: string };
+  { kind: "turn"; question: string; reply: string } | { kind: "system"; content: string };
 
 export type PlanOutcome =
   | { id: string; summary: string; kind: "booked"; result: ConfirmedBooking }
   | { id: string; summary: string; kind: "gone"; message: string };
-
-export const TRACE_LABELS: Record<ProtocolTraceItem["kind"], string> = {
-  a2a: "A2A",
-  mcp_resource: "MCP",
-  mcp_tool: "MCP",
-  proposal: "Prepared",
-};
 
 export const STARTERS: { language: Locale; label: string; prompt: string }[] = [
   {
@@ -35,7 +27,7 @@ export const STARTERS: { language: Locale; label: string; prompt: string }[] = [
   },
   {
     language: "en",
-    label: "English · Group Safari (A2A)",
+    label: "English · Group Safari",
     prompt: "Request 3 safari jeeps at Yala Block 1 next Sunday for a family group.",
   },
 ];
@@ -46,7 +38,7 @@ export function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[
   for (const msg of messages) {
     if (msg.role === "user") {
       if (pendingQuestion !== null) {
-        result.push({ kind: "turn", question: pendingQuestion, reply: "", trace: [] });
+        result.push({ kind: "turn", question: pendingQuestion, reply: "" });
       }
       pendingQuestion = msg.content;
     } else if (msg.role === "assistant") {
@@ -54,7 +46,6 @@ export function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[
         kind: "turn",
         question: pendingQuestion ?? "",
         reply: msg.content,
-        trace: msg.tool_trace ?? [],
       });
       pendingQuestion = null;
     } else if (msg.role === "system") {

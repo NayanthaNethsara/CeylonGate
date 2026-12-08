@@ -1,16 +1,17 @@
 import { Link } from "react-router";
-import { SparklesIcon, Volume2Icon } from "lucide-react";
+import { Loader2Icon, SparklesIcon, Volume2Icon } from "lucide-react";
+import { FormattedText } from "@/components/formatted-text";
 import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/types";
-import { STARTERS, TRACE_LABELS, type ChatEntry } from "./types";
+import { STARTERS, type ChatEntry } from "./types";
 
 type MessageListProps = {
   entries: ChatEntry[];
+  pendingUserMessage: string | null;
+  isThinking: boolean;
   readingAloud: boolean;
   onSelectStarter: (language: Locale, prompt: string) => void;
   onToggleReadAloud: () => void;
@@ -18,52 +19,54 @@ type MessageListProps = {
 
 export function MessageList({
   entries,
+  pendingUserMessage,
+  isThinking,
   readingAloud,
   onSelectStarter,
   onToggleReadAloud,
 }: MessageListProps) {
   const { t } = useI18n();
 
-  if (entries.length === 0) {
+  if (entries.length === 0 && !pendingUserMessage) {
     return (
-      <Card className="my-auto w-full">
-        <CardHeader className="gap-2">
+      <div className="my-auto flex w-full flex-col gap-5 py-4">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <span className="flex size-8 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
               <SparklesIcon className="size-4" aria-hidden="true" />
             </span>
             <Eyebrow>{t("assistant.eyebrow")}</Eyebrow>
           </div>
-          <CardTitle className="text-xl leading-snug sm:text-2xl">
+          <h1 className="text-xl leading-snug font-semibold text-foreground sm:text-2xl">
             {t("assistant.heroTitle")}
-          </CardTitle>
-          <CardDescription>{t("assistant.heroDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-wrap gap-2">
-            {STARTERS.map((starter) => (
-              <Button
-                key={starter.label}
-                type="button"
-                variant="outline"
-                onClick={() => onSelectStarter(starter.language, starter.prompt)}
-              >
-                {starter.label}
-              </Button>
-            ))}
-          </div>
-          <Note className="border-t border-border/50 pt-3">
-            {t("assistant.manualLinkPrefix")}{" "}
-            <Link
-              to="/citizen/services"
-              className="font-medium text-foreground underline underline-offset-4"
+          </h1>
+          <p className="text-sm text-muted-foreground">{t("assistant.heroDescription")}</p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {STARTERS.map((starter) => (
+            <Button
+              key={starter.label}
+              type="button"
+              variant="outline"
+              onClick={() => onSelectStarter(starter.language, starter.prompt)}
             >
-              {t("assistant.manualLinkLabel")}
-            </Link>
-            .
-          </Note>
-        </CardContent>
-      </Card>
+              {starter.label}
+            </Button>
+          ))}
+        </div>
+
+        <Note className="border-t border-border/50 pt-3">
+          {t("assistant.manualLinkPrefix")}{" "}
+          <Link
+            to="/citizen/services"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            {t("assistant.manualLinkLabel")}
+          </Link>
+          .
+        </Note>
+      </div>
     );
   }
 
@@ -88,7 +91,7 @@ export function MessageList({
             <div className="mr-auto w-full max-w-2xl border bg-card p-4">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <Eyebrow className="text-primary">{t("assistant.assistant")}</Eyebrow>
-                {index === entries.length - 1 && (
+                {index === entries.length - 1 && !isThinking && (
                   <Button
                     type="button"
                     variant="ghost"
@@ -101,25 +104,30 @@ export function MessageList({
                   </Button>
                 )}
               </div>
-              <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                {entry.reply}
-              </p>
-              {entry.trace.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5">
-                  {entry.trace.map((item, traceIndex) => (
-                    <Badge
-                      key={`${item.name}-${traceIndex}`}
-                      variant={item.status === "error" ? "destructive" : "secondary"}
-                      className="font-mono text-[10px]"
-                    >
-                      {TRACE_LABELS[item.kind]} · {item.name}
-                    </Badge>
-                  ))}
-                </div>
-              )}
+              <FormattedText text={entry.reply} />
             </div>
           </div>
         ),
+      )}
+
+      {pendingUserMessage && (
+        <div className="flex flex-col gap-3">
+          <div className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground">
+            <p className="text-[10px] font-semibold tracking-wider uppercase opacity-75">
+              {t("assistant.you")}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed">{pendingUserMessage}</p>
+          </div>
+          {isThinking && (
+            <div className="mr-auto w-full max-w-2xl border bg-card p-4">
+              <Eyebrow className="text-primary">{t("assistant.assistant")}</Eyebrow>
+              <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2Icon className="size-4 animate-spin text-primary" aria-hidden="true" />
+                <span>{t("assistant.checkingServices")}</span>
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

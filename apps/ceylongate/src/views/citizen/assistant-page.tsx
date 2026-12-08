@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useVoiceRecorder, type RecordedAudio } from "@/hooks/use-voice-recorder";
 import {
   ApiError,
@@ -9,11 +10,10 @@ import {
   type PendingBooking,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
-import { LOCALE_META } from "@/lib/i18n/types";
+import { LOCALE_META, type Locale } from "@/lib/i18n/types";
 import {
   useAccessToken,
   useCancelPending,
-  useCitizenParkStatus,
   useCitizenSession,
   useCitizenSessions,
   useCitizenTurn,
@@ -22,6 +22,7 @@ import {
   useTranscribeCitizenVoice,
 } from "@/lib/queries";
 import { AssistantComposer } from "@/views/citizen/assistant/composer";
+import { ChatHistoryPanel } from "@/views/citizen/assistant/history-panel";
 import { MessageList } from "@/views/citizen/assistant/message-list";
 import { PendingPlanCard } from "@/views/citizen/assistant/pending-plan-card";
 import { SessionToolbar } from "@/views/citizen/assistant/session-toolbar";
@@ -36,16 +37,19 @@ export function AssistantPage() {
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | undefined>(() => {
     if (typeof window === "undefined") return undefined;
     return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const transcribeVoice = useTranscribeCitizenVoice();
-  const parkStatus = useCitizenParkStatus();
   const sessions = useCitizenSessions();
   const sessionQuery = useCitizenSession(sessionId);
   const confirmPending = useConfirmPending();
@@ -95,7 +99,8 @@ export function AssistantPage() {
   const entries = activeSession ? messagesToEntries(activeSession.messages) : [];
   const pending = activeSession?.pending ?? [];
 
-  const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
+  const sessionList = sessions.data ?? [];
+  const activeTitle = sessionList.find((item) => item.session_id === activeSessionId)?.title;
   const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
 
   useEffect(() => {
@@ -107,9 +112,15 @@ export function AssistantPage() {
     }
   }, [activeSessionId]);
 
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [entries.length, pendingQuestion, outcomes.length]);
+
   function resetChat() {
     setSessionId(undefined);
     setOutcomes([]);
+    setPendingQuestion(null);
+    setMobileHistoryOpen(false);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     }
@@ -118,6 +129,8 @@ export function AssistantPage() {
   function selectSession(id: string) {
     setSessionId(id);
     setOutcomes([]);
+    setPendingQuestion(null);
+    setMobileHistoryOpen(false);
   }
 
   function handleDeleteSession(id: string) {
@@ -133,11 +146,14 @@ export function AssistantPage() {
     );
   }
 
-  function submitMessage(raw: string) {
+  function submitMessage(raw: string, languageOverride?: Locale) {
     const message = raw.trim();
+    const targetLanguage = languageOverride ?? locale;
     if (!message || !token || turnMutation.isPending) return;
+    setPendingQuestion(message);
+    setDraft("");
     turnMutation.mutate(
-      { message, language: locale, session_id: activeSessionId },
+      { message, language: targetLanguage, session_id: activeSessionId },
       {
         onSuccess: (reply) => {
           const now = new Date().toISOString();
@@ -159,17 +175,21 @@ export function AssistantPage() {
             ["citizen-session", reply.session_id],
             (previous) => ({
               session_id: reply.session_id,
-              language: locale,
+              language: targetLanguage,
               summary: previous?.summary ?? "",
               messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
               pending: reply.pending ?? [],
             }),
           );
           setSessionId(reply.session_id);
-          setDraft("");
+          setPendingQuestion(null);
           void queryClient.invalidateQueries({
             queryKey: ["citizen-session", reply.session_id],
           });
+        },
+        onError: () => {
+          setPendingQuestion(null);
+          setDraft(message);
         },
       },
     );
@@ -254,6 +274,14 @@ export function AssistantPage() {
     }
   }
 
+  function handleToggleHistory() {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileHistoryOpen((open) => !open);
+      return;
+    }
+    setDesktopHistoryOpen((open) => !open);
+  }
+
   async function toggleListening() {
     if (isRecording) {
       const audio = await stopRecording();
@@ -293,10 +321,17 @@ export function AssistantPage() {
     window.speechSynthesis.speak(utterance);
   }
 
-  const sessionItems = (sessions.data ?? []).map((item) => ({
-    value: item.session_id,
-    label: item.title,
-  }));
+  const historyContent = (
+    <ChatHistoryPanel
+      sessions={sessionList}
+      isLoading={sessions.isPending}
+      activeSessionId={activeSessionId}
+      isDeleting={deleteSession.isPending}
+      onSelectSession={selectSession}
+      onDeleteSession={handleDeleteSession}
+      onNewChat={resetChat}
+    />
+  );
 
   return (
     <CitizenLayout
@@ -308,88 +343,92 @@ export function AssistantPage() {
         </>
       }
     >
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 px-4 py-4 sm:px-6 lg:overflow-hidden"
-      >
-        <SessionToolbar
-          sessionItems={sessionItems}
-          activeSessionId={activeSessionId}
-          hasEntries={entries.length > 0}
-          isDeleting={deleteSession.isPending}
-          onSelectSession={selectSession}
-          onDeleteSession={handleDeleteSession}
-          onResetChat={resetChat}
-        />
-
-        {closedBlocks.length > 0 && entries.length === 0 && (
-          <Alert variant="destructive" className="shrink-0">
-            <AlertTitle>{t("assistant.yalaNotice")}</AlertTitle>
-            <AlertDescription>
-              {closedBlocks
-                .map((block) =>
-                  t("bookings.closedUntil", {
-                    name: block.name,
-                    until: block.closed_to ?? t("common.notice"),
-                    reason: block.reason ? ` (${block.reason})` : "",
-                  }),
-                )
-                .join(" · ")}
-            </AlertDescription>
-          </Alert>
+      <div className="mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 overflow-hidden">
+        {desktopHistoryOpen && (
+          <aside
+            aria-label={t("assistant.historyTitle")}
+            className="hidden w-68 shrink-0 flex-col border-r border-border/50 bg-muted/20 lg:flex"
+          >
+            {historyContent}
+          </aside>
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-          <MessageList
-            entries={entries}
-            readingAloud={readingAloud}
-            onSelectStarter={(language, prompt) => {
-              setLocale(language);
-              setDraft(prompt);
-            }}
-            onToggleReadAloud={toggleReadAloud}
+        <Sheet open={mobileHistoryOpen} onOpenChange={setMobileHistoryOpen}>
+          <SheetContent side="left" className="w-72 p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("assistant.historyTitle")}</SheetTitle>
+            </SheetHeader>
+            <div className="flex h-full flex-col pt-4">{historyContent}</div>
+          </SheetContent>
+        </Sheet>
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 px-4 py-4 sm:px-6"
+        >
+          <SessionToolbar
+            activeTitle={activeTitle}
+            hasConversation={entries.length > 0 || Boolean(activeSessionId)}
+            onToggleHistory={handleToggleHistory}
+            onResetChat={resetChat}
           />
 
-          <PendingPlanCard
-            pending={pending}
-            outcomes={outcomes}
-            planError={planError}
-            planBusy={planBusy}
-            confirmingBookingId={
-              confirmPending.isPending ? confirmPending.variables?.bookingId : undefined
-            }
-            onConfirm={confirmBooking}
-            onCancel={cancelBooking}
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+            <MessageList
+              entries={entries}
+              pendingUserMessage={pendingQuestion}
+              isThinking={turnMutation.isPending}
+              readingAloud={readingAloud}
+              onSelectStarter={(language, prompt) => {
+                setLocale(language);
+                submitMessage(prompt, language);
+              }}
+              onToggleReadAloud={toggleReadAloud}
+            />
+
+            <PendingPlanCard
+              pending={pending}
+              outcomes={outcomes}
+              planError={planError}
+              planBusy={planBusy}
+              confirmingBookingId={
+                confirmPending.isPending ? confirmPending.variables?.bookingId : undefined
+              }
+              onConfirm={confirmBooking}
+              onCancel={cancelBooking}
+            />
+
+            {turnMutation.error && (
+              <Alert variant="destructive" role="alert">
+                <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
+                <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
+              </Alert>
+            )}
+
+            {speechNote && (
+              <Alert>
+                <AlertDescription>{speechNote}</AlertDescription>
+              </Alert>
+            )}
+
+            <div ref={threadEndRef} />
+          </div>
+
+          <AssistantComposer
+            draft={draft}
+            hasToken={Boolean(token)}
+            isRecording={isRecording}
+            elapsedSeconds={elapsedSeconds}
+            isTranscribing={transcribeVoice.isPending}
+            isSending={turnMutation.isPending}
+            onDraftChange={setDraft}
+            onSubmit={handleSubmit}
+            onKeyDown={handleKeyDown}
+            onToggleListening={() => void toggleListening()}
           />
-
-          {turnMutation.error && (
-            <Alert variant="destructive" role="alert">
-              <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
-              <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
-            </Alert>
-          )}
-
-          {speechNote && (
-            <Alert>
-              <AlertDescription>{speechNote}</AlertDescription>
-            </Alert>
-          )}
-        </div>
-
-        <AssistantComposer
-          draft={draft}
-          hasToken={Boolean(token)}
-          isRecording={isRecording}
-          elapsedSeconds={elapsedSeconds}
-          isTranscribing={transcribeVoice.isPending}
-          isSending={turnMutation.isPending}
-          onDraftChange={setDraft}
-          onSubmit={handleSubmit}
-          onKeyDown={handleKeyDown}
-          onToggleListening={() => void toggleListening()}
-        />
-      </main>
+        </main>
+      </div>
     </CitizenLayout>
   );
 }

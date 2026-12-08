@@ -9,7 +9,10 @@ import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useCitizenProfile, useMe, useUpdateCitizenPreferences } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CitizenAlertsBanner } from "@/views/citizen/citizen-alerts-banner";
+import {
+  CitizenAlertsBanner,
+  CitizenNotificationsButton,
+} from "@/views/citizen/citizen-alerts-banner";
 
 const primaryPages: { labelKey: TranslationKey; to: string; end: boolean }[] = [
   { labelKey: "nav.services", to: "/citizen/services", end: false },
@@ -72,6 +75,7 @@ export function CitizenLayout({
       <LanguageSwitcher
         onSelectLocale={(next) => updatePreferences.mutate({ preferred_language: next })}
       />
+      <CitizenNotificationsButton />
       <Toggle
         variant="outline"
         size="sm"

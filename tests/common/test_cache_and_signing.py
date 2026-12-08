@@ -48,3 +48,27 @@ def test_jwks_and_detached_signature_shape() -> None:
     key = public_jwks()["keys"][0]
     assert key["kty"] == "EC" and key["alg"] == "ES256"
     assert ".." in detached_signature(b'{"a":1}')
+
+
+def test_inline_gov_signing_key_with_escaped_newlines(monkeypatch) -> None:
+    from cg_common import signing
+    from cg_common.config import Settings
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    escaped = pem.strip().replace("\n", "\\n")
+    signing.signing_key.cache_clear()
+    monkeypatch.setattr(
+        signing, "get_settings", lambda: Settings(_env_file=None, gov_signing_key=escaped)
+    )
+    try:
+        loaded = signing.signing_key()
+        assert loaded.private_numbers().private_value == key.private_numbers().private_value
+    finally:
+        signing.signing_key.cache_clear()

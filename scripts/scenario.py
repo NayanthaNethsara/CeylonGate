@@ -630,10 +630,10 @@ async def step_16_service_switch(s: Scenario) -> None:
 
 async def step_17_data_log(s: Scenario) -> None:
     citizen = await s.citizen()
-    log = (await s.clients.portal.get("/citizen/data-log", headers=citizen)).json()
+    log = (await s.clients.portal.get("/citizen/data-log", headers=citizen)).json()["entries"]
     actions = {entry["what"] for entry in log}
-    assert "Railways booked train seats for you" in actions
-    assert "Wildlife issued your safari permit" in actions
+    assert "Booked train seats" in actions
+    assert "Issued a safari permit" in actions
     assert (await s.clients.portal.get("/citizen/consents", headers=citizen)).json() == []
     s.record(17, "Citizen data log", f"{len(log)} entries, no partner consents")
 

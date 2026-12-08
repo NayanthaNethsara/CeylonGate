@@ -1,7 +1,7 @@
 from typing import Any, Literal
 
 from cg_common.ids import user_ref
-from cg_common.web import internal_only
+from cg_common.web import enforce_rate_limit, internal_only
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -43,6 +43,7 @@ class TurnOut(BaseModel):
 
 @router.post("/turn", response_model=TurnOut)
 async def turn(body: TurnIn, nic: CurrentCitizen) -> TurnOut:
+    await enforce_rate_limit(f"citizen_ai:{user_ref(nic)}", 30, 60)
     reply, session_id, trace, pending = await citizen_turn(
         nic, body.message, body.language, body.session_id
     )
@@ -66,7 +67,8 @@ class VoiceTranscribeOut(BaseModel):
 
 
 @router.post("/voice/transcribe", response_model=VoiceTranscribeOut)
-async def voice_transcribe(body: VoiceTranscribeIn, _nic: CurrentCitizen) -> VoiceTranscribeOut:
+async def voice_transcribe(body: VoiceTranscribeIn, nic: CurrentCitizen) -> VoiceTranscribeOut:
+    await enforce_rate_limit(f"citizen_ai:{user_ref(nic)}", 30, 60)
     result = await transcribe_citizen_audio(body.audio_base64, body.mime_type, body.language)
     return VoiceTranscribeOut(
         transcript=result.transcript,

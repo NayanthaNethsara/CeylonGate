@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from cg_common.auth import Principal, verify_token
+from cg_common.cache import get_cache
 from cg_common.config import Settings, get_settings
 from cg_common.errors import CGError
 from cg_common.internal import Actor, Caller, caller_for, verify_actor
@@ -27,6 +28,10 @@ def create_service_app(
     problems = settings.production_problems(service_name)
     if settings.app_env == "production" and problems:
         raise RuntimeError(f"{service_name} refuses to start: {'; '.join(problems)}")
+    if settings.app_env == "production":
+        kwargs.setdefault("docs_url", None)
+        kwargs.setdefault("redoc_url", None)
+        kwargs.setdefault("openapi_url", None)
     app = FastAPI(title=service_name, **kwargs)
     app.state.accepted_apps = accepted_apps
     setup_telemetry(service_name, app)
@@ -67,6 +72,16 @@ def create_service_app(
         )
 
     return app
+
+
+def client_ip_for(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+async def enforce_rate_limit(key: str, capacity: int, per_seconds: float) -> None:
+    allowed = await get_cache().rate_limit_take(key, capacity, capacity / per_seconds)
+    if not allowed:
+        raise CGError("RATE_LIMITED", "Too many requests; slow down")
 
 
 def bearer_token(authorization: str | None) -> str:

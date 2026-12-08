@@ -36,7 +36,12 @@ def signing_key() -> ec.EllipticCurvePrivateKey:
     configured = get_settings().gov_signing_key
     if not configured:
         return _load_or_create_local_key()
-    pem = Path(configured).read_bytes() if Path(configured).exists() else configured.encode()
+    path = Path(configured)
+    pem = (
+        path.read_bytes()
+        if len(configured) < 1024 and path.exists()
+        else configured.replace("\\n", "\n").encode()
+    )
     key = serialization.load_pem_private_key(pem, password=None)
     if not isinstance(key, ec.EllipticCurvePrivateKey):
         raise ValueError("GOV_SIGNING_KEY must be an EC P-256 private key")

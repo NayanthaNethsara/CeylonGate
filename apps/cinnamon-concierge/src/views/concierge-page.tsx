@@ -96,6 +96,7 @@ const SOURCE_LABELS = {
   railways: "Railways",
   wildlife: "Wildlife",
   immigration: "Immigration",
+  uber: "Uber",
 } as const;
 
 export function ConciergePage() {
@@ -485,7 +486,7 @@ export function ConciergePage() {
           </Card>
         </div>
 
-        <aside className="flex min-h-0 flex-col gap-4 lg:overflow-y-auto">
+        <aside className="flex min-h-0 flex-col gap-4 lg:overflow-y-auto [&>*]:shrink-0">
           <Card size="sm">
             <CardHeader>
               <CardTitle className="text-base">Proposed itinerary</CardTitle>
@@ -541,7 +542,12 @@ export function ConciergePage() {
                   </a>
                 )}
                 {currentTrip.bookings.length === 0 && (
-                  <Button type="button" disabled={execute.isPending} onClick={completeBookings}>
+                  <Button
+                    type="button"
+                    className="h-auto min-h-9 py-2 text-center whitespace-normal"
+                    disabled={execute.isPending}
+                    onClick={completeBookings}
+                  >
                     {execute.isPending ? "Booking…" : "Consent approved — complete bookings"}
                   </Button>
                 )}

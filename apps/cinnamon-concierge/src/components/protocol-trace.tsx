@@ -6,6 +6,7 @@ const kindLabels: Record<ProtocolTraceItem["kind"], string> = {
   a2a: "A2A",
   mcp_resource: "MCP resource",
   mcp_tool: "MCP tool",
+  partner: "Partner API",
 };
 
 export function ProtocolTrace({ steps }: { steps?: ProtocolTraceItem[] }) {

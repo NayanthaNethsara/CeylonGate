@@ -2,7 +2,7 @@ import { formatHttpFallback, resolveApiErrorMessage } from "@/lib/errors";
 
 export interface ProtocolTraceItem {
   name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool";
+  kind: "a2a" | "mcp_resource" | "mcp_tool" | "partner";
   detail: string;
   status?: "ok" | "error";
 }
@@ -42,7 +42,7 @@ export interface TaskStatus {
 }
 
 export interface BookingRecord {
-  source: "hotel" | "railways" | "wildlife";
+  source: "hotel" | "railways" | "wildlife" | "uber";
   reference: string;
   summary: string;
 }

@@ -150,6 +150,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_portal.routers import admin_partners as portal_admin_partners
     from cg_portal.routers import command_box as portal_command_box
     from cg_portal.seed import reset_and_seed as seed_portal
+    from cg_ride import planner as ride_planner
     from cg_sandboxes import common as sandbox_common
     from cg_sandboxes import db as sandbox_db
     from cg_sandboxes.main import app as sandbox_app
@@ -168,6 +169,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     monkeypatch.setattr(sandbox_common, "now_colombo", lambda: fixed_now)
     monkeypatch.setattr(portal_clock, "today", lambda: TODAY)
     monkeypatch.setattr(hotel_planner, "_today", lambda: TODAY)
+    monkeypatch.setattr(ride_planner, "_today", lambda: TODAY)
     for ai_mod in (
         portal_command_box,
         portal_admin_partners,

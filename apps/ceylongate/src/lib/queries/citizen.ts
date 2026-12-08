@@ -17,7 +17,8 @@ import type {
   DataLogPage,
 } from "@/lib/api/citizen";
 import type { ParkBlock } from "@/lib/api/staff";
-import { useAction, useApi, useApiPages } from "./core";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAccessToken, useAction, useApi, useApiPages, useIdToken } from "./core";
 
 export const useCitizenTurn = () =>
   useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
@@ -36,6 +37,27 @@ export const useCitizenSession = (sessionId?: string) =>
     ["citizen-session", sessionId ?? ""],
     sessionId ? `/citizen/sessions/${sessionId}` : null,
   );
+/**
+ * Writes a chat session straight into the cache entry `useCitizenSession` reads,
+ * so a reply shows without waiting for a refetch. Keys must match `useApi`.
+ */
+export function useCitizenSessionCache() {
+  const client = useQueryClient();
+  const token = useAccessToken();
+  const idToken = useIdToken();
+  return {
+    update: (
+      sessionId: string,
+      updater: (previous: CitizenSessionView | undefined) => CitizenSessionView | undefined,
+    ) =>
+      client.setQueryData<CitizenSessionView>(
+        ["portal", "citizen-session", sessionId, token, idToken],
+        updater,
+      ),
+    refresh: (sessionId: string) =>
+      client.invalidateQueries({ queryKey: ["portal", "citizen-session", sessionId] }),
+  };
+}
 export const useDeleteCitizenSession = () =>
   useAction<{ sessionId: string }>(
     ({ sessionId }) => ({ path: `/citizen/sessions/${sessionId}`, method: "DELETE" }),

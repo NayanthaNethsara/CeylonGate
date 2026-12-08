@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .env
 .env.hotel
+.env.ride
 node_modules/
 tsconfig.tsbuildinfo
 .DS_Store

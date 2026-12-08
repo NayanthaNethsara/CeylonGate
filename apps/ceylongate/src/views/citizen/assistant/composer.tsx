@@ -38,7 +38,7 @@ export function AssistantComposer({
   const { t } = useI18n();
 
   return (
-    <form onSubmit={onSubmit} className="flex shrink-0 flex-col gap-1.5 pt-2">
+    <form onSubmit={onSubmit} className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2.5 border bg-card p-2 shadow-xs">
         <Button
           type="button"

@@ -71,8 +71,9 @@ export function PortalShell({
     <div
       className={cn(
         "flex min-h-dvh flex-col",
+        // App-like pages (chat) fill exactly one screen; their own panes scroll.
         viewportFit &&
-          "[@media(min-width:1024px)_and_(min-height:600px)]:h-dvh [@media(min-width:1024px)_and_(min-height:600px)]:overflow-hidden",
+          "[@media(min-height:480px)]:h-dvh [@media(min-height:480px)]:overflow-hidden",
       )}
     >
       <SkipToContent />

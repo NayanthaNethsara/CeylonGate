@@ -88,10 +88,13 @@ export function GovHeader({
   subtitle,
   children,
   className,
+  showThemeToggle = true,
 }: {
   subtitle?: ReactNode;
   children?: ReactNode;
   className?: string;
+  /** Portals with their own settings page can hide the header theme button. */
+  showThemeToggle?: boolean;
 }) {
   return (
     <header
@@ -111,7 +114,7 @@ export function GovHeader({
       </div>
       <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {children}
-        <ThemeToggle />
+        {showThemeToggle && <ThemeToggle />}
       </div>
     </header>
   );

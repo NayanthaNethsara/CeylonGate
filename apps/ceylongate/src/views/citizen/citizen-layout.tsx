@@ -1,14 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { NavLink } from "react-router";
-import { LanguageSwitcher } from "@/components/language-switcher";
 import { GovHeader, PortalShell } from "@/components/portal-layout";
-import { SignOutButton } from "@/components/sign-out-button";
-import { Toggle } from "@/components/ui/toggle";
-import { maskNic } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/types";
-import { useCitizenProfile, useMe, useUpdateCitizenPreferences } from "@/lib/queries";
+import { useLargeText } from "@/lib/large-text";
+import { useCitizenProfile, useMe } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { CitizenAccountMenu } from "@/views/citizen/citizen-account-menu";
 import {
   CitizenAlertsBanner,
   CitizenNotificationsButton,
@@ -31,10 +29,9 @@ export function CitizenLayout({
   children: ReactNode;
 }) {
   const { locale, syncFromProfile, t } = useI18n();
-  const [largeText, setLargeText] = useState(false);
+  const largeText = useLargeText();
   const me = useMe().data;
   const profile = useCitizenProfile();
-  const updatePreferences = useUpdateCitizenPreferences();
 
   useEffect(() => {
     if (profile.data?.preferred_language) {
@@ -46,7 +43,7 @@ export function CitizenLayout({
   const resolvedFooter = footer ?? t("common.sandboxNotice");
 
   const header = (
-    <GovHeader>
+    <GovHeader showThemeToggle={false}>
       <nav
         aria-label={t("nav.primaryLabel")}
         className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"
@@ -72,28 +69,11 @@ export function CitizenLayout({
           ))}
         </ul>
       </nav>
-      <LanguageSwitcher
-        onSelectLocale={(next) => updatePreferences.mutate({ preferred_language: next })}
-      />
       <CitizenNotificationsButton />
-      <Toggle
-        variant="outline"
-        size="sm"
-        aria-label={t("common.largerText")}
-        pressed={largeText}
-        onPressedChange={setLargeText}
-      >
-        A+
-      </Toggle>
-      {me?.name && (
-        <span className="hidden border border-border/60 bg-muted/60 px-3 py-1 text-xs font-medium text-foreground sm:inline">
-          {me.name} ·{" "}
-          <span className="font-mono text-muted-foreground">
-            {t("common.nicLabel")} {maskNic(me.nic)}
-          </span>
-        </span>
-      )}
-      <SignOutButton />
+      <CitizenAccountMenu
+        name={me?.name ?? profile.data?.name}
+        nic={me?.nic ?? profile.data?.nic ?? undefined}
+      />
     </GovHeader>
   );
 

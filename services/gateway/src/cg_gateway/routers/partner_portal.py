@@ -6,8 +6,8 @@ from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.events import publish_event
 from cg_common.ids import new_id
-from cg_common.web import CurrentPrincipal
-from fastapi import APIRouter
+from cg_common.web import CurrentPrincipal, client_ip_for, enforce_rate_limit
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from cg_gateway import periods
@@ -38,7 +38,8 @@ class ApplicationOut(BaseModel):
 
 
 @router.post("/partners/applications", response_model=ApplicationOut, status_code=201)
-async def apply(body: ApplicationIn, session: Session) -> ApplicationOut:
+async def apply(body: ApplicationIn, request: Request, session: Session) -> ApplicationOut:
+    await enforce_rate_limit(f"ip:partner_apply:{client_ip_for(request)}", 10, 60)
     repo = PartnerRepository(session)
     application = PartnerApplication(id=new_id("app"), **body.model_dump())
     repo.add_application(application)

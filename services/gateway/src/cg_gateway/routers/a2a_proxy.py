@@ -2,6 +2,7 @@ from typing import Any
 
 from cg_common.auth import Principal, verify_token
 from cg_common.errors import CGError
+from cg_common.web import client_ip_for, enforce_rate_limit
 from fastapi import APIRouter, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,7 @@ async def _new_task(
     body: dict[str, Any],
     consent: str | None,
     environment: str,
+    client_ip: str | None = None,
 ) -> dict[str, Any]:
     data = data_part(body["params"]["message"])
     skill = str(data.get("skill"))
@@ -59,6 +61,7 @@ async def _new_task(
             "date": data.get("date"),
         },
         consent_id=consent,
+        client_ip=client_ip,
         environment=environment,
     )
 
@@ -122,9 +125,11 @@ async def a2a_sovereign(request: Request) -> dict[str, Any]:
     body = await request.json()
     rpc_id = body.get("id")
     method = body.get("method")
-    principal = await _optional_principal(request)
+    client_ip = client_ip_for(request)
     async with get_database().session() as session:
         try:
+            await enforce_rate_limit(f"ip:a2a:{client_ip}", 120, 60)
+            principal = await _optional_principal(request)
             if method == "SendMessage":
                 task_id = body.get("params", {}).get("message", {}).get("taskId")
                 if not task_id:
@@ -134,6 +139,7 @@ async def a2a_sovereign(request: Request) -> dict[str, Any]:
                         body,
                         request.headers.get("x-cg-consent"),
                         request.headers.get("x-cg-environment", "production"),
+                        client_ip=client_ip,
                     )
                 if principal is None:
                     raise CGError("UNAUTHENTICATED", "Bearer token required")

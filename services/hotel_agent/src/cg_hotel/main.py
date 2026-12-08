@@ -1,4 +1,5 @@
 import logging
+import time
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,6 +59,20 @@ class ChatIn(BaseModel):
     session_id: str | None = None
 
 
+_rate_buckets: dict[str, tuple[float, float]] = {}
+
+
+def _enforce_guest_rate_limit(key: str, capacity: int, per_seconds: float) -> None:
+    now = time.monotonic()
+    refill_per_sec = capacity / per_seconds
+    tokens, last_ts = _rate_buckets.get(key, (float(capacity), now))
+    tokens = min(float(capacity), tokens + (now - last_ts) * refill_per_sec)
+    if tokens < 1.0:
+        _rate_buckets[key] = (tokens, now)
+        raise HotelError("RATE_LIMITED", "Too many requests; slow down")
+    _rate_buckets[key] = (tokens - 1.0, now)
+
+
 def _own(session: TripSession, guest: Guest) -> TripSession:
     if session.user_id != guest.subject:
         raise HotelError("FORBIDDEN", "Not your trip session")
@@ -66,12 +81,14 @@ def _own(session: TripSession, guest: Guest) -> TripSession:
 
 @api_router.post("/chat", response_model=TripStateOut)
 async def chat(body: ChatIn, guest: CurrentGuest) -> TripStateOut:
+    _enforce_guest_rate_limit(f"chat:{guest.subject}", 30, 60)
     session = _own(get_or_create_session(body.session_id, guest.subject), guest)
     return await plan_trip(session, body.message, guest.token)
 
 
 @api_router.post("/sessions/{session_id}/execute", response_model=TripStateOut)
 async def execute_trip(session_id: str, guest: CurrentGuest) -> TripStateOut:
+    _enforce_guest_rate_limit(f"execute:{guest.subject}", 10, 60)
     return await execute_approved_trip(_own(get_session(session_id), guest), guest.token)
 
 
@@ -80,11 +97,18 @@ async def session_status(session_id: str, guest: CurrentGuest) -> TripStateOut:
     return await refresh_session_status(_own(get_session(session_id), guest), guest.token)
 
 
-app = FastAPI(title="hotel-agent")
+_hotel_settings = get_settings()
+_is_prod = _hotel_settings.app_env == "production"
+app = FastAPI(
+    title="hotel-agent",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
+)
 install_error_handlers(app)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in get_settings().cors_origins.split(",") if origin],
+    allow_origins=[origin.strip() for origin in _hotel_settings.cors_origins.split(",") if origin],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

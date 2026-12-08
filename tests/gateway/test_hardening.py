@@ -261,3 +261,62 @@ async def test_readiness_names_the_dependency_that_is_down(gateway: Gateway, mon
     assert down.status_code == 503
     assert down.json()["failed"] == ["cache"]
     assert (await gateway.client.get("/healthz")).status_code == 200
+
+
+async def test_partner_application_endpoint_is_rate_limited(gateway: Gateway) -> None:
+    payload = {
+        "partner_name": "Rate Test Tours",
+        "contact": "ops@ratetest.demo",
+        "requested_scopes": ["railways:read"],
+        "purpose": "Testing rate limit",
+    }
+    statuses = [
+        (await gateway.client.post("/partners/applications", json=payload)).status_code
+        for _ in range(11)
+    ]
+    assert statuses[:10] == [201] * 10
+    assert statuses[10] == 429
+
+
+async def test_a2a_proxy_passes_client_ip_for_allowlist(gateway: Gateway) -> None:
+    import uuid
+
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    consent, tokens = await consent_for(
+        gateway,
+        agent,
+        [{"action": "immigration.eta_application", "label": "ETA", "detail": "ETA", "pax": 1}],
+        FAMILY[:1],
+        guest,
+    )
+    obo = await gateway.obo_token(guest, agent)
+    await _set_credential(ip_allowlist=["10.0.0.0/8"])
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "SendMessage",
+        "params": {
+            "message": {
+                "messageId": str(uuid.uuid4()),
+                "role": "ROLE_USER",
+                "parts": [
+                    {
+                        "data": {
+                            "skill": "eta_application",
+                            "travellers": tokens,
+                            "arrival_date": "2026-12-03",
+                            "departure_date": "2026-12-10",
+                            "purpose": "tourism",
+                        }
+                    }
+                ],
+            }
+        },
+    }
+    response = await gateway.client.post(
+        "/a2a/sovereign",
+        headers={"Authorization": f"Bearer {obo}", "X-CG-Consent": consent},
+        json=body,
+    )
+    assert response.json()["error"]["data"]["code"] == "IP_NOT_ALLOWED"

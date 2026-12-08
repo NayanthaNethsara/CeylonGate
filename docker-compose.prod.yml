@@ -1,0 +1,289 @@
+x-gov-env: &gov-env
+  DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER}:${GOV_POSTGRES_PASSWORD}@postgres-gov:5432/${GOV_POSTGRES_DB}
+  CACHE_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  SANDBOXES_URL: http://sandboxes:8010
+  GATEWAY_URL: http://gateway:8000
+  SOVEREIGN_AGENT_URL: http://sovereign-agent:8020
+  GOV_PORTAL_API_URL: http://gov-portal-api:8030
+  HOTEL_AGENT_URL: ${HOTEL_AGENT_URL:-https://cinnamon-api-demo.nayantha.me}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 25s
+
+services:
+  postgres-gov:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${GOV_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${GOV_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${GOV_POSTGRES_DB}
+    volumes:
+      - postgres_gov_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${GOV_POSTGRES_USER} -d ${GOV_POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gov-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - gov-net
+
+  sandboxes-migrate:
+    image: ${ECR_REGISTRY}/ceylongate/sandboxes:${IMAGE_TAG:-latest}
+    logging: *logging
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_sandboxes"]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
+  sandboxes:
+    image: ${ECR_REGISTRY}/ceylongate/sandboxes:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      sandboxes-migrate:
+        condition: service_completed_successfully
+      postgres-gov:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/readyz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
+
+  gateway-migrate:
+    image: ${ECR_REGISTRY}/ceylongate/gateway:${IMAGE_TAG:-latest}
+    logging: *logging
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_gateway"]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
+  gateway:
+    image: ${ECR_REGISTRY}/ceylongate/gateway:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    command:
+      [
+        "uv",
+        "run",
+        "--no-sync",
+        "uvicorn",
+        "cg_gateway.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--proxy-headers",
+        "--forwarded-allow-ips=172.28.0.0/24",
+      ]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      gateway-migrate:
+        condition: service_completed_successfully
+      postgres-gov:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sandboxes:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
+      - edge-net
+
+  sovereign-agent-migrate:
+    image: ${ECR_REGISTRY}/ceylongate/sovereign-agent:${IMAGE_TAG:-latest}
+    logging: *logging
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_sovereign"]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
+  sovereign-agent:
+    image: ${ECR_REGISTRY}/ceylongate/sovereign-agent:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      sovereign-agent-migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/readyz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
+
+  gov-portal-api-migrate:
+    image: ${ECR_REGISTRY}/ceylongate/gov-portal-api:${IMAGE_TAG:-latest}
+    logging: *logging
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_common.migrations", "cg_portal"]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      postgres-gov:
+        condition: service_healthy
+    networks:
+      - gov-net
+
+  gov-portal-api:
+    image: ${ECR_REGISTRY}/ceylongate/gov-portal-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    command:
+      [
+        "uv",
+        "run",
+        "--no-sync",
+        "uvicorn",
+        "cg_portal.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8030",
+        "--proxy-headers",
+        "--forwarded-allow-ips=172.28.0.0/24",
+      ]
+    env_file:
+      - .env
+    environment:
+      <<: *gov-env
+    depends_on:
+      gov-portal-api-migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+      sovereign-agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/readyz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - gov-net
+      - edge-net
+
+  hotel-agent:
+    image: ${ECR_REGISTRY}/ceylongate/hotel-agent:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    command:
+      [
+        "uv",
+        "run",
+        "--no-sync",
+        "uvicorn",
+        "cg_hotel.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--proxy-headers",
+        "--forwarded-allow-ips=172.28.0.0/24",
+      ]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    env_file:
+      - .env.hotel
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
+      <<: *healthcheck
+    networks:
+      - partner-net
+      - edge-net
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      gateway:
+        condition: service_healthy
+      gov-portal-api:
+        condition: service_healthy
+      hotel-agent:
+        condition: service_healthy
+    networks:
+      - edge-net
+
+networks:
+  gov-net:
+  partner-net:
+  edge-net:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  postgres_gov_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

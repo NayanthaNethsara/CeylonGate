@@ -2,6 +2,7 @@ import json
 from typing import Any
 
 from cg_common.auth import verify_token
+from cg_common.cache import get_cache
 from cg_common.config import get_settings
 from cg_common.errors import STATUS_BY_CODE, CGError
 from cg_common.internal import IDENTITY_HEADER, TOKEN_HEADER, caller_for, verify_actor
@@ -62,6 +63,11 @@ class RequireAgentToken:
         refusal = await _refusal(_headers(scope).get("authorization", ""))
         if refusal is None:
             await self.app(scope, receive, send)
+            return
+        client = scope.get("client")
+        client_ip = client[0] if client and client[0] else "unknown"
+        if not await get_cache().rate_limit_take(f"ip:mcp_auth_fail:{client_ip}", 30, 0.5):
+            await _refuse(send, "RATE_LIMITED", "Too many failed authentication attempts")
             return
         code, message = refusal
         challenge = (

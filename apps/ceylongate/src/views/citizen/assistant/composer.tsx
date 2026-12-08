@@ -38,7 +38,7 @@ export function AssistantComposer({
   const { t } = useI18n();
 
   return (
-    <form onSubmit={onSubmit} className="flex shrink-0 flex-col gap-1.5 pt-1">
+    <form onSubmit={onSubmit} className="flex shrink-0 flex-col gap-1.5 pt-2">
       <div className="flex items-center gap-2.5 border bg-card p-2 shadow-xs">
         <Button
           type="button"
@@ -102,8 +102,12 @@ export function AssistantComposer({
           {t("assistant.recording", { seconds: elapsedSeconds })}
         </Note>
       )}
-      {isTranscribing && <Note className="px-2">{t("assistant.transcribing")}</Note>}
-      {isSending && <Note className="px-2">{t("assistant.checkingServices")}</Note>}
+      {transcribeMessage(isTranscribing, t)}
     </form>
   );
+}
+
+function transcribeMessage(isTranscribing: boolean, t: (key: "assistant.transcribing") => string) {
+  if (!isTranscribing) return null;
+  return <Note className="px-2">{t("assistant.transcribing")}</Note>;
 }

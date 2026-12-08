@@ -5,7 +5,7 @@ x-gov-env: &gov-env
   GATEWAY_URL: http://gateway:8000
   SOVEREIGN_AGENT_URL: http://sovereign-agent:8020
   GOV_PORTAL_API_URL: http://gov-portal-api:8030
-  HOTEL_AGENT_URL: ${HOTEL_AGENT_URL:-https://cinnamon-api-demo.nayantha.me}
+  HOTEL_AGENT_URL: ${HOTEL_AGENT_URL}
 
 x-logging: &logging
   driver: json-file
@@ -257,6 +257,10 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     logging: *logging
+    environment:
+      GATEWAY_DOMAIN: ${GATEWAY_DOMAIN}
+      PORTAL_API_DOMAIN: ${PORTAL_API_DOMAIN}
+      HOTEL_API_DOMAIN: ${HOTEL_API_DOMAIN}
     ports:
       - "80:80"
       - "443:443"

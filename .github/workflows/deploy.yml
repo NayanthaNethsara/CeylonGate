@@ -2,7 +2,7 @@ name: Deploy Production
 
 on:
   push:
-    branches: [main]
+    branches: ["dev/**"]
   workflow_dispatch:
 
 concurrency:
@@ -71,6 +71,7 @@ jobs:
 
   build-and-push:
     name: Build and push (${{ matrix.service }})
+    if: startsWith(github.ref, 'refs/heads/dev/')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -93,8 +94,8 @@ jobs:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
@@ -115,6 +116,7 @@ jobs:
 
   deploy:
     name: Deploy to EC2 via SSM
+    if: startsWith(github.ref, 'refs/heads/dev/')
     needs: build-and-push
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -123,12 +125,12 @@ jobs:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
       - name: Upload deployment bundle to S3
         run: |
           tar -czf bundle.tar.gz docker-compose.prod.yml deploy/
-          aws s3 cp bundle.tar.gz "s3://${{ vars.DEPLOY_BUCKET }}/releases/${{ github.sha }}/bundle.tar.gz" --sse AES256 --only-show-errors
+          aws s3 cp bundle.tar.gz "s3://${{ secrets.DEPLOY_BUCKET }}/releases/${{ github.sha }}/bundle.tar.gz" --sse AES256 --only-show-errors
       - name: Deploy on EC2 via SSM
         run: |
           cat <<'EOF' > ssm_params.json
@@ -136,17 +138,17 @@ jobs:
             "commands": [
               "set -eu",
               "mkdir -p /opt/ceylongate",
-              "aws s3 cp s3://${{ vars.DEPLOY_BUCKET }}/releases/${{ github.sha }}/bundle.tar.gz /tmp/bundle.tar.gz --region ${{ vars.AWS_REGION }} --only-show-errors",
+              "aws s3 cp s3://${{ secrets.DEPLOY_BUCKET }}/releases/${{ github.sha }}/bundle.tar.gz /tmp/bundle.tar.gz --region ${{ secrets.AWS_REGION }} --only-show-errors",
               "tar -xzf /tmp/bundle.tar.gz -C /opt/ceylongate",
               "rm -f /tmp/bundle.tar.gz",
               "chmod +x /opt/ceylongate/deploy/*.sh",
-              "AWS_REGION=${{ vars.AWS_REGION }} IMAGE_TAG=${{ github.sha }} /opt/ceylongate/deploy/deploy.sh"
+              "AWS_REGION=${{ secrets.AWS_REGION }} IMAGE_TAG=${{ github.sha }} /opt/ceylongate/deploy/deploy.sh"
             ]
           }
           EOF
           CMD_ID="$(aws ssm send-command \
-            --region "${{ vars.AWS_REGION }}" \
-            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --region "${{ secrets.AWS_REGION }}" \
+            --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
             --document-name "AWS-RunShellScript" \
             --parameters file://ssm_params.json \
             --timeout-seconds 600 \
@@ -155,19 +157,19 @@ jobs:
           echo "SSM Command ID: $CMD_ID"
           while true; do
             STATUS="$(aws ssm get-command-invocation \
-              --region "${{ vars.AWS_REGION }}" \
+              --region "${{ secrets.AWS_REGION }}" \
               --command-id "$CMD_ID" \
-              --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+              --instance-id "${{ secrets.EC2_INSTANCE_ID }}" \
               --query "Status" \
               --output text)"
             case "$STATUS" in
               Success)
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
                 break
                 ;;
               Failed|Cancelled|TimedOut)
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardErrorContent" --output text >&2
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardErrorContent" --output text >&2
                 exit 1
                 ;;
               *)

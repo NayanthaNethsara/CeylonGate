@@ -19,6 +19,7 @@ permissions:
 jobs:
   seed:
     name: Seed demo data on EC2
+    if: startsWith(github.ref, 'refs/heads/dev/')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -31,13 +32,13 @@ jobs:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
       - name: Run manual seed via SSM
         run: |
           CMD_ID="$(aws ssm send-command \
-            --region "${{ vars.AWS_REGION }}" \
-            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --region "${{ secrets.AWS_REGION }}" \
+            --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
             --document-name "AWS-RunShellScript" \
             --parameters '{"commands":["set -eu","/opt/ceylongate/deploy/run-seed.sh"]}' \
             --timeout-seconds 600 \
@@ -46,19 +47,19 @@ jobs:
           echo "SSM Command ID: $CMD_ID"
           while true; do
             STATUS="$(aws ssm get-command-invocation \
-              --region "${{ vars.AWS_REGION }}" \
+              --region "${{ secrets.AWS_REGION }}" \
               --command-id "$CMD_ID" \
-              --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+              --instance-id "${{ secrets.EC2_INSTANCE_ID }}" \
               --query "Status" \
               --output text)"
             case "$STATUS" in
               Success)
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
                 break
                 ;;
               Failed|Cancelled|TimedOut)
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
-                aws ssm get-command-invocation --region "${{ vars.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ vars.EC2_INSTANCE_ID }}" --query "StandardErrorContent" --output text >&2
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardOutputContent" --output text
+                aws ssm get-command-invocation --region "${{ secrets.AWS_REGION }}" --command-id "$CMD_ID" --instance-id "${{ secrets.EC2_INSTANCE_ID }}" --query "StandardErrorContent" --output text >&2
                 exit 1
                 ;;
               *)

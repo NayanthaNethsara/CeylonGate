@@ -152,9 +152,9 @@ export const en = {
   "audit.consent.denied": "You declined a business's request",
   "audit.citizen.add_companion": "Saved a travel companion",
   "login.eyebrow": "National service gateway",
-  "login.heroTitle": "Sign in to government services",
+  "login.heroTitle": "One gateway for Sri Lanka’s public services",
   "login.heroDescription":
-    "Book train seats and wildlife park visits, apply for an electronic travel authorisation, and follow every request in one place. In Sinhala, Tamil or English.",
+    "Railways, wildlife parks, and travel authorisations in Sinhala, Tamil, or English.",
   "login.servicesTitle": "Services available now",
   "login.servicesList":
     "Sri Lanka Railways · Department of Wildlife Conservation · Department of Immigration and Emigration",

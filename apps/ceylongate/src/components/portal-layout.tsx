@@ -47,9 +47,22 @@ function SkipToContent() {
   );
 }
 
-function SiteFooter({ children }: { children: ReactNode }) {
+function SiteFooter({
+  hasBackdrop = false,
+  children,
+}: {
+  hasBackdrop?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <footer className="flex flex-wrap justify-between gap-2 border-t border-border/35 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs text-muted-foreground sm:px-6">
+    <footer
+      className={cn(
+        "relative z-10 flex flex-wrap justify-between gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs sm:px-6",
+        hasBackdrop
+          ? "border-0 bg-transparent text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.65)]"
+          : "border-t border-border/35 text-muted-foreground",
+      )}
+    >
       {children}
     </footer>
   );
@@ -58,11 +71,13 @@ function SiteFooter({ children }: { children: ReactNode }) {
 export function PortalShell({
   header,
   footer,
+  backdrop,
   viewportFit = false,
   children,
 }: {
   header: ReactNode;
   footer?: ReactNode;
+  backdrop?: ReactNode;
   viewportFit?: boolean;
   children: ReactNode;
 }) {
@@ -70,17 +85,18 @@ export function PortalShell({
   return (
     <div
       className={cn(
-        "flex min-h-dvh flex-col",
+        "relative isolate flex min-h-dvh flex-col",
         // App-like pages (chat) fill exactly one screen; their own panes scroll.
         viewportFit &&
           "[@media(min-height:480px)]:h-dvh [@media(min-height:480px)]:overflow-hidden",
       )}
     >
+      {backdrop}
       <SkipToContent />
       <IdentityStrip />
       {header}
       {children}
-      <SiteFooter>{footer ?? t("common.sandboxNotice")}</SiteFooter>
+      <SiteFooter hasBackdrop={Boolean(backdrop)}>{footer ?? t("common.sandboxNotice")}</SiteFooter>
     </div>
   );
 }

@@ -14,6 +14,18 @@ export const router = createBrowserRouter([
     }),
   },
   {
+    path: "/register",
+    lazy: async () => ({
+      Component: (await import("@/views/register/register-page")).RegisterPage,
+    }),
+  },
+  {
+    path: "/register/partner",
+    lazy: async () => ({
+      Component: (await import("@/views/register/partner-apply-page")).PartnerApplyPage,
+    }),
+  },
+  {
     path: "/consent/:requestId",
     lazy: async () => ({ Component: (await import("@/views/consent/consent-page")).ConsentPage }),
   },

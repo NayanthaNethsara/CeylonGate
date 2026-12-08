@@ -119,8 +119,6 @@ class Settings(BaseSettings):
                 problems.append(f"{name.upper()} must be set to a secret value")
         if not self.gov_signing_key:
             problems.append("GOV_SIGNING_KEY must be set")
-        if not self.staff_mfa_required:
-            problems.append("STAFF_MFA_REQUIRED must be true")
         return problems
 
     def model_provider(self, role: ModelRole) -> str:

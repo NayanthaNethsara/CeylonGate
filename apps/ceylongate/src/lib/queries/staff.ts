@@ -21,8 +21,8 @@ import type {
 } from "@/lib/api/staff";
 import { useAccessToken, useAction, useApi, useIdToken } from "./core";
 
-export const useMe = () => useApi<Me>(["me"], "/me");
-export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks");
+export const useMe = () => useApi<Me>(["me"], "/me", "portal", "reference");
+export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks", "portal", "live");
 export function useMarkTaskDone() {
   const token = useAccessToken();
   const idToken = useIdToken();
@@ -40,16 +40,22 @@ export function useMarkTaskDone() {
     },
   });
 }
-export const useHomeSummary = () => useApi<HomeSummary>(["summary"], "/home/summary");
+export const useHomeSummary = () =>
+  useApi<HomeSummary>(["summary"], "/home/summary", "portal", "live");
 export const useParkStatus = (enabled = true) =>
-  useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null);
+  useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null, "portal", "live");
 export const useParkSlots = (date: string, enabled = true) =>
   useApi<ParkSlot[]>(
     ["park-slots", date],
     enabled ? `/command-box/park-slots?date=${encodeURIComponent(date)}` : null,
   );
 export const useTrainStatus = (enabled = true) =>
-  useApi<TrainStatus[]>(["train-status"], enabled ? "/command-box/train-status" : null);
+  useApi<TrainStatus[]>(
+    ["train-status"],
+    enabled ? "/command-box/train-status" : null,
+    "portal",
+    "live",
+  );
 export const useCommandHistory = () =>
   useApi<StateChangeRecord[]>(["command-history"], "/command-box/history");
 
@@ -93,6 +99,8 @@ export const useCases = (state: string | null = "awaiting_officer") =>
   useApi<CaseSummary[]>(
     ["cases", state],
     `/workbench/cases${state ? `?state=${state}` : "?state="}`,
+    "portal",
+    "live",
   );
 export const useCase = (id: string | null) =>
   useApi<CaseDetail>(["case", id], id ? `/workbench/cases/${id}` : null);

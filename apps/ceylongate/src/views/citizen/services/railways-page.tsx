@@ -20,7 +20,7 @@ import { colomboDateInput } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import { useBookCitizenTrain, useSearchCitizenTrains } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
-import { CompanionPicker } from "@/views/citizen/services/companion-picker";
+import { TravelPartyStep } from "@/views/citizen/services/travel-party-step";
 
 const TRAIN_STATIONS = [
   "Colombo Fort",
@@ -51,7 +51,7 @@ export function RailwaysServicePage() {
     pax: 1,
   });
 
-  const [selectedCompanions, setSelectedCompanions] = useState<string[]>([]);
+  const [partyRunId, setPartyRunId] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<CitizenManualBookResult | null>(null);
 
   const trains = useSearchCitizenTrains(query);
@@ -80,13 +80,23 @@ export function RailwaysServicePage() {
     });
   }
 
-  function handleBookTrain(runId: string) {
+  function bookTrainFor(runId: string, companionNics: string[]) {
     setLastBooking(null);
-    const people = Math.max(query.pax, 1 + selectedCompanions.length);
     bookTrain.mutate(
-      { run_id: runId, people, companion_nics: selectedCompanions.slice(0, people - 1) },
-      { onSuccess: (result) => setLastBooking(result) },
+      { run_id: runId, people: query.pax, companion_nics: companionNics },
+      {
+        onSuccess: (result) => {
+          setPartyRunId(null);
+          setLastBooking(result);
+        },
+      },
     );
+  }
+
+  // One seat books straight away; more seats first ask who is travelling.
+  function handleBookTrain(runId: string) {
+    if (query.pax > 1) setPartyRunId(runId);
+    else bookTrainFor(runId, []);
   }
 
   return (
@@ -145,8 +155,6 @@ export function RailwaysServicePage() {
             </AlertDescription>
           </Alert>
         )}
-
-        <CompanionPicker selectedNics={selectedCompanions} onChange={setSelectedCompanions} />
 
         <Card>
           <CardContent className="pt-5">
@@ -258,7 +266,7 @@ export function RailwaysServicePage() {
           ) : (
             trains.data?.map((run) => {
               const isCancelled = run.status === "cancelled";
-              const seatCount = Math.max(query.pax, 1 + selectedCompanions.length);
+              const seatCount = query.pax;
               const enoughSeats = run.available_for_you >= seatCount;
               const isBookingThis =
                 bookTrain.isPending && bookTrain.variables?.run_id === run.run_id;
@@ -300,7 +308,12 @@ export function RailwaysServicePage() {
                       </div>
                       <Button
                         type="button"
-                        disabled={isCancelled || !enoughSeats || bookTrain.isPending}
+                        disabled={
+                          isCancelled ||
+                          !enoughSeats ||
+                          bookTrain.isPending ||
+                          partyRunId === run.run_id
+                        }
                         onClick={() => handleBookTrain(run.run_id)}
                       >
                         {isBookingThis
@@ -313,6 +326,19 @@ export function RailwaysServicePage() {
                       </Button>
                     </div>
                   </CardContent>
+                  {partyRunId === run.run_id && (
+                    <TravelPartyStep
+                      seats={seatCount}
+                      busy={bookTrain.isPending}
+                      confirmLabel={
+                        isBookingThis
+                          ? t("book.bookingBusy")
+                          : t("book.bookSeats", { count: seatCount })
+                      }
+                      onConfirm={(nics) => bookTrainFor(run.run_id, nics)}
+                      onCancel={() => setPartyRunId(null)}
+                    />
+                  )}
                 </Card>
               );
             })

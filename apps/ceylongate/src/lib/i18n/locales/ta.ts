@@ -267,8 +267,15 @@ export const ta = {
   "book.confirmedTrain": "{count} இருக்கை(கள்) முன்பதிவு செய்யப்பட்டது{coach}{seats}.",
   "book.confirmedSafari": "{count} பார்வையாளர்(களுக்கு) சஃபாரி அனுமதி வழங்கப்பட்டது.",
   "book.viewInBookings": "முன்பதிவுகள் & அனுமதிகளில் காண்க",
-  "book.partyTitle": "பயணக் குழு (விருப்பத்தேர்வு)",
-  "book.partyHint": "உங்கள் அடுத்த டிக்கெட் அல்லது அனுமதியில் சேமித்த குடும்ப உறுப்பினர்களைச் சேர்க்கவும்.",
+  "book.partyYou": "நீங்கள்",
+  "book.partyAddLabel": "அடையாள அட்டை எண்ணால் சேர்க்கவும்",
+  "book.partyNicInvalid":
+    "சரியான அடையாள அட்டை எண்ணை உள்ளிடவும்: V அல்லது X உடன் 9 இலக்கங்கள், அல்லது 12 இலக்கங்கள்.",
+  "book.partySummary": "{seats} இருக்கைகளில் {named} பெயரிடப்பட்டுள்ளன",
+  "book.partyBack": "பின்செல்",
+  "book.partyTitle": "உங்களுடன் யார் பயணிக்கிறார்கள்?",
+  "book.partyHint":
+    "நீங்கள் இந்த முன்பதிவில் உள்ளீர்கள். சேமித்தவர்களிலிருந்து மேலும் {count} பேர் வரை தேர்ந்தெடுக்கவும் அல்லது அடையாள அட்டை எண்ணால் சேர்க்கவும். பெயரிடாத இருக்கைகள் விருந்தினர்களாக முன்பதிவு செய்யப்படும்.",
   "book.tabTrains": "ரயில் டிக்கெட்டுகள்",
   "book.tabSafari": "சஃபாரி அனுமதிகள்",
   "book.originLabel": "புறப்படும் நிலையம்",
@@ -388,7 +395,7 @@ export const ta = {
   "profile.detailsNote":
     "இந்த விவரங்கள் உங்கள் தேசிய அடையாளப் பதிவிலிருந்து பெறப்படுகின்றன; இங்கே மாற்ற முடியாது.",
   "profile.companionsDescription":
-    "குடும்ப உறுப்பினர்கள் அல்லது துணைவர்களை ஒருமுறை சேர்த்து, முன்பதிவின்போது தேர்ந்தெடுக்கவும்.",
+    "நீங்கள் அடிக்கடி முன்பதிவு செய்பவர்களைச் சேமிக்கவும். அவர்களின் அடையாள அட்டை எண் மட்டும் போதும். முன்பதிவின்போதும் சேர்க்கலாம்.",
   "settings.title": "அமைப்புகள்",
   "settings.description": "CeylonGate பயன்படுத்தும் மொழியையும் தோற்றத்தையும் தேர்ந்தெடுக்கவும்.",
   "settings.languageTitle": "மொழி",
@@ -400,16 +407,15 @@ export const ta = {
   "settings.textSizeBody": "இந்தச் சாதனத்தில் எழுத்துகளையும் கட்டுப்பாடுகளையும் பெரிதாக்கவும்.",
   "settings.textStandard": "வழக்கமான",
   "settings.textLarge": "பெரிய",
+  "profile.companionLabel": "பெயர் (விருப்பத்தேர்வு)",
+  "profile.companionLabelPlaceholder": "எ.கா. அம்மா அல்லது நதீ",
   "privacy.description":
     "உங்கள் சார்பில் செயல்படக்கூடிய வணிகங்களைக் கட்டுப்படுத்தி, உங்கள் அரசுப் பதிவுகளுக்கான ஒவ்வொரு அணுகலையும் பாருங்கள்.",
   "privacy.companionsTitle": "குடும்பம் & பயணத் துணைவர்கள்",
   "privacy.loadingCompanions": "சேமித்த துணைவர்கள் ஏற்றப்படுகின்றன…",
   "privacy.emptyCompanions":
     "இன்னும் துணைவர்கள் சேமிக்கப்படவில்லை. விரைவான முன்பதிவுகளுக்குக் குடும்ப உறுப்பினர்களைச் சேர்க்கவும்.",
-  "privacy.companionFullName": "முழுப் பெயர்",
   "privacy.companionNic": "அடையாள அட்டை எண்",
-  "privacy.companionRelation": "உறவு",
-  "privacy.companionRelationPlaceholder": "சகோதரி",
   "privacy.companionSave": "சேர்",
   "privacy.companionSaving": "சேமிக்கிறது…",
   "privacy.consentsTitle": "கூட்டாளர் சம்மதங்கள்",

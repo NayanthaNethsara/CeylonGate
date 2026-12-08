@@ -112,6 +112,20 @@ async def test_citizen_companions_and_alerts(sandbox_client: AsyncClient) -> Non
     )
     assert added.status_code == 201 and len(added.json()["companions"]) == 3
 
+    nic_only = await sandbox_client.post(
+        "/citizens/903450342V/companions", json={"nic_no": " 200245600124 "}
+    )
+    assert nic_only.status_code == 201
+    saved = next(c for c in nic_only.json()["companions"] if c["nic_no"] == "200245600124")
+    assert saved["name"] == "" and saved["relation"] == ""
+
+    self_add = await sandbox_client.post(
+        "/citizens/903450342V/companions", json={"nic_no": "903450342v"}
+    )
+    assert self_add.status_code == 422
+    bad_nic = await sandbox_client.post("/citizens/903450342V/companions", json={"nic_no": "12"})
+    assert bad_nic.status_code == 422
+
     alerts = (await sandbox_client.get("/citizens/903450342V/alerts")).json()
     assert len(alerts) >= 1
     acked = await sandbox_client.post(f"/citizens/903450342V/alerts/{alerts[0]['alert_id']}/ack")

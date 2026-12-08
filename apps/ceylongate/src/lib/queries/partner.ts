@@ -15,14 +15,15 @@ import type {
 } from "@/lib/api/partner";
 import { useAction, useApi } from "./core";
 
-export const usePartnerMe = () => useApi<PartnerMe>(["partner-me"], "/partner/me", "gateway");
+export const usePartnerMe = () =>
+  useApi<PartnerMe>(["partner-me"], "/partner/me", "gateway", "reference");
 export const usePartnerUsage = () => useApi<PartnerUsage>(["usage"], "/partner/usage", "gateway");
 export const usePartnerBilling = () =>
   useApi<BillingLine[]>(["billing"], "/partner/billing", "gateway");
 export const usePartnerTasks = () =>
-  useApi<PartnerTask[]>(["partner-tasks"], "/partner/tasks", "gateway");
+  useApi<PartnerTask[]>(["partner-tasks"], "/partner/tasks", "gateway", "live");
 export const usePartnerServices = () =>
-  useApi<PartnerServiceEntry[]>(["partner-services"], "/partner/services", "gateway");
+  useApi<PartnerServiceEntry[]>(["partner-services"], "/partner/services", "gateway", "reference");
 export const useCredentials = () =>
   useApi<Credential[]>(["credentials"], "/partner/credentials", "gateway");
 export const useWebhook = () => useApi<Webhook>(["webhook"], "/partner/webhook", "gateway");
@@ -80,7 +81,7 @@ export const useApplyPartner = () =>
   });
 
 export const useConsentRequest = (id: string | undefined) =>
-  useApi<ConsentView>(["consent", id], id ? `/consents/requests/${id}` : null, "gateway");
+  useApi<ConsentView>(["consent", id], id ? `/consents/requests/${id}` : null, "gateway", "live");
 export const useAnswerConsent = () =>
   useAction<{ id: string; answer: "approve" | "deny" }, ConsentView>(
     ({ id, answer }) => ({ path: `/consents/requests/${id}/${answer}` }),

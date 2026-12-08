@@ -54,9 +54,9 @@ async def acknowledge_alert(alert_id: str, nic: CurrentCitizen) -> dict[str, Any
 
 
 class CompanionIn(BaseModel):
-    name: str = Field(min_length=2, max_length=80)
-    nic_no: str = Field(min_length=5, max_length=20)
-    relation: str = Field(min_length=2, max_length=40)
+    nic_no: str = Field(pattern=r"^\s*(\d{9}[VvXx]|\d{12})\s*$")
+    name: str = Field(default="", max_length=80)
+    relation: str = Field(default="", max_length=40)
 
 
 @router.post("/companions")

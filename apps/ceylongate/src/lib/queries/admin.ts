@@ -43,7 +43,7 @@ export const useStaffList = (department: string, search: string) => {
   if (search) params.set("search", search);
   return useApi<StaffRow[]>(["staff", department, search], `/admin/staff?${params.toString()}`);
 };
-export const useRoles = () => useApi<RoleTable>(["roles"], "/admin/roles");
+export const useRoles = () => useApi<RoleTable>(["roles"], "/admin/roles", "portal", "reference");
 export const useInviteStaff = () =>
   useAction<{ name: string; email: string; office_id: string; role: string }, StaffRow>(
     (body) => ({ path: "/admin/staff", body }),
@@ -55,7 +55,8 @@ export const useUpdateStaff = () =>
     ["staff"],
   );
 
-export const usePolicies = () => useApi<Policies>(["policies"], "/admin/policies");
+export const usePolicies = () =>
+  useApi<Policies>(["policies"], "/admin/policies", "portal", "reference");
 export const useProposeChange = () =>
   useAction<
     { key: string; new_value: number; effective_from: string; reason: string },
@@ -66,7 +67,8 @@ export const useDecideChange = () =>
     ({ id, decision }) => ({ path: `/admin/policies/changes/${id}/${decision}` }),
     ["policies", "tasks"],
   );
-export const useServices = () => useApi<ServiceEntry[]>(["services"], "/admin/services");
+export const useServices = () =>
+  useApi<ServiceEntry[]>(["services"], "/admin/services", "portal", "reference");
 export const useSwitchService = () =>
   useAction<{ id: string; state: "enable" | "disable"; reason: string }>(
     ({ id, state, reason }) => ({ path: `/admin/services/${id}/${state}`, body: { reason } }),
@@ -98,5 +100,6 @@ export const useExportAuditBundle = () => {
 };
 export const useConsentLog = () => useApi<ConsentLogRow[]>(["consents"], "/auditor/consents");
 export const useOverrides = () => useApi<CaseSummary[]>(["overrides"], "/auditor/overrides");
-export const useLiveTasks = () => useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks");
+export const useLiveTasks = () =>
+  useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks", "portal", "live");
 export const useRecords = () => useApi<Booking[]>(["records"], "/auditor/records");

@@ -21,7 +21,7 @@ import { colomboDateInput } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import { useBookCitizenSafari, useCitizenParks, useSearchCitizenSlots } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
-import { CompanionPicker } from "@/views/citizen/services/companion-picker";
+import { TravelPartyStep } from "@/views/citizen/services/travel-party-step";
 import { WildlifeGroupSection } from "@/views/citizen/services/wildlife-group-section";
 
 export function WildlifeServicePage() {
@@ -38,7 +38,7 @@ export function WildlifeServicePage() {
     pax: 1,
   });
 
-  const [selectedCompanions, setSelectedCompanions] = useState<string[]>([]);
+  const [partySlotId, setPartySlotId] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<CitizenManualBookResult | null>(null);
 
   const slots = useSearchCitizenSlots(query);
@@ -66,13 +66,23 @@ export function WildlifeServicePage() {
     });
   }
 
-  function handleBookSafari(slotId: string) {
+  function bookSafariFor(slotId: string, companionNics: string[]) {
     setLastBooking(null);
-    const people = Math.max(query.pax, 1 + selectedCompanions.length);
     bookSafari.mutate(
-      { slot_id: slotId, people, companion_nics: selectedCompanions.slice(0, people - 1) },
-      { onSuccess: (result) => setLastBooking(result) },
+      { slot_id: slotId, people: query.pax, companion_nics: companionNics },
+      {
+        onSuccess: (result) => {
+          setPartySlotId(null);
+          setLastBooking(result);
+        },
+      },
     );
+  }
+
+  // One person books straight away; more people first ask who is going.
+  function handleBookSafari(slotId: string) {
+    if (query.pax > 1) setPartySlotId(slotId);
+    else bookSafariFor(slotId, []);
   }
 
   return (
@@ -130,8 +140,6 @@ export function WildlifeServicePage() {
                 </AlertDescription>
               </Alert>
             )}
-
-            <CompanionPicker selectedNics={selectedCompanions} onChange={setSelectedCompanions} />
 
             <Card>
               <CardContent className="flex flex-col gap-4 pt-5">
@@ -234,7 +242,7 @@ export function WildlifeServicePage() {
               ) : (
                 slots.data?.map((slot) => {
                   const isClosed = slot.block_status !== "open";
-                  const peopleCount = Math.max(query.pax, 1 + selectedCompanions.length);
+                  const peopleCount = query.pax;
                   const isBookingThis =
                     bookSafari.isPending && bookSafari.variables?.slot_id === slot.slot_id;
 
@@ -259,7 +267,12 @@ export function WildlifeServicePage() {
                         </div>
                         <Button
                           type="button"
-                          disabled={isClosed || slot.available_for_you < 1 || bookSafari.isPending}
+                          disabled={
+                            isClosed ||
+                            slot.available_for_you < 1 ||
+                            bookSafari.isPending ||
+                            partySlotId === slot.slot_id
+                          }
                           onClick={() => handleBookSafari(slot.slot_id)}
                         >
                           {isBookingThis
@@ -269,6 +282,19 @@ export function WildlifeServicePage() {
                               : t("book.bookPermit", { count: peopleCount })}
                         </Button>
                       </CardContent>
+                      {partySlotId === slot.slot_id && (
+                        <TravelPartyStep
+                          seats={peopleCount}
+                          busy={bookSafari.isPending}
+                          confirmLabel={
+                            isBookingThis
+                              ? t("book.issuing")
+                              : t("book.bookPermit", { count: peopleCount })
+                          }
+                          onConfirm={(nics) => bookSafariFor(slot.slot_id, nics)}
+                          onCancel={() => setPartySlotId(null)}
+                        />
+                      )}
                     </Card>
                   );
                 })

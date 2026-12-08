@@ -3,8 +3,25 @@ import { gatewayApi, portal } from "@/lib/api/client";
 import { useStoredAuth } from "@/lib/auth";
 import { resolveSessionIdentity } from "@/lib/session";
 
-const REFRESH_MS = 15_000;
 export type Target = "portal" | "gateway";
+
+/**
+ * How fresh a query must be. Only "live" data polls, and TanStack Query pauses
+ * polling while the tab is hidden, so idle tabs cost nothing. Everything else
+ * refreshes on mount and when the user returns to the tab, once it is stale.
+ *
+ * - reference: rarely changes (profile, park list, roles). Fresh for 10 min.
+ * - normal:    lists the user is looking at (bookings, history). Fresh for 30 s.
+ * - live:      work queues and alerts that change without the user acting.
+ *              Polled every 30 s while visible.
+ */
+export type Freshness = "reference" | "normal" | "live";
+
+const FRESHNESS: Record<Freshness, { staleTime: number; refetchInterval: number | false }> = {
+  reference: { staleTime: 10 * 60_000, refetchInterval: false },
+  normal: { staleTime: 30_000, refetchInterval: false },
+  live: { staleTime: 15_000, refetchInterval: 30_000 },
+};
 
 export function useAccessToken(): string | null {
   return useStoredAuth()?.accessToken ?? null;
@@ -38,14 +55,19 @@ function call<T>(
   return target === "portal" ? portal<T>(path, options) : gatewayApi<T>(path, options);
 }
 
-export function useApi<T>(key: unknown[], path: string | null, target: Target = "portal") {
+export function useApi<T>(
+  key: unknown[],
+  path: string | null,
+  target: Target = "portal",
+  freshness: Freshness = "normal",
+) {
   const token = useAccessToken();
   const idToken = useIdToken();
   return useQuery({
     queryKey: [target, ...key, token, target === "portal" ? idToken : null],
     queryFn: () => call<T>(target, path ?? "", token, idToken),
     enabled: Boolean(token && path),
-    refetchInterval: REFRESH_MS,
+    ...FRESHNESS[freshness],
   });
 }
 

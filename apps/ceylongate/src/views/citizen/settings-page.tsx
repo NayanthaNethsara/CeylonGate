@@ -7,7 +7,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n/context";
 import { setLargeText, useLargeText } from "@/lib/large-text";
 import { useUpdateCitizenPreferences } from "@/lib/queries";
-import { setStoredTheme, useTheme, type Theme } from "@/lib/theme";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 function SettingRow({
@@ -37,11 +36,10 @@ function SettingRow({
   );
 }
 
-/** Citizen preferences: language (saved to the account), theme and text size (this device). */
+/** Citizen preferences: language (saved to the account) and text size (this device). */
 export function SettingsPage() {
   const { t, localizeApiError } = useI18n();
   const updatePreferences = useUpdateCitizenPreferences();
-  const theme = useTheme();
   const largeText = useLargeText();
 
   return (
@@ -72,21 +70,6 @@ export function SettingsPage() {
             >
               <LanguageSwitcher
                 onSelectLocale={(next) => updatePreferences.mutate({ preferred_language: next })}
-              />
-            </SettingRow>
-            <SettingRow
-              id="setting-appearance"
-              title={t("settings.appearanceTitle")}
-              description={t("settings.appearanceBody")}
-            >
-              <ChoiceToggle<Theme>
-                label={t("settings.appearanceTitle")}
-                value={theme}
-                onChange={setStoredTheme}
-                choices={[
-                  { value: "light", label: t("common.light") },
-                  { value: "dark", label: t("common.dark") },
-                ]}
               />
             </SettingRow>
             <SettingRow

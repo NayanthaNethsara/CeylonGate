@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 import { Brand, IdentityStrip } from "@/components/brand";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -105,13 +104,10 @@ export function GovHeader({
   subtitle,
   children,
   className,
-  showThemeToggle = true,
 }: {
   subtitle?: ReactNode;
   children?: ReactNode;
   className?: string;
-  /** Portals with their own settings page can hide the header theme button. */
-  showThemeToggle?: boolean;
 }) {
   return (
     <header
@@ -131,7 +127,6 @@ export function GovHeader({
       </div>
       <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {children}
-        {showThemeToggle && <ThemeToggle />}
       </div>
     </header>
   );
@@ -221,7 +216,6 @@ export function Portal({
           {subtitle && <span className="hidden min-w-0 md:inline">{subtitle}</span>}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             {actions}
-            <ThemeToggle />
           </div>
         </header>
         <div className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">

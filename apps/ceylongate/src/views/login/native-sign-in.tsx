@@ -69,7 +69,12 @@ export function NativeSignIn({
 
   function labelFor(param: AuthParam): string {
     const key = param.param.toLowerCase();
-    if (key === "username") return t("login.native.paramUsername");
+    if (key === "username") {
+      if (audience === "citizen") return t("login.field.nic");
+      if (audience === "staff") return t("login.field.officer");
+      if (audience === "partner") return t("login.field.partnerEmail");
+      return t("login.native.paramUsername");
+    }
     if (key === "password") return t("login.field.password");
     if (key === "token") return t("login.field.totp");
     if (key === "otpcode") return t("login.native.paramOtp");
@@ -294,7 +299,7 @@ export function NativeSignIn({
       <Button
         type="button"
         variant="link"
-        className="self-start"
+        className="h-auto self-center p-0 text-center text-xs font-medium tracking-normal whitespace-normal normal-case"
         onClick={() => {
           rememberReturnTo(destination);
           void startRedirectLogin(audience);

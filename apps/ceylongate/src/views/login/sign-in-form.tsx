@@ -131,7 +131,10 @@ export function SignInForm({ audiences }: { audiences: Audience[] }) {
   const queryClient = useQueryClient();
   const { t, localizeAuthError } = useI18n();
   const [searchParams] = useSearchParams();
-  const [audienceValue, setAudienceValue] = useState<Audience>(audiences[0]);
+  const requested = searchParams.get("as") as Audience | null;
+  const [audienceValue, setAudienceValue] = useState<Audience>(
+    requested && audiences.includes(requested) ? requested : audiences[0],
+  );
   const destination = sanitizeReturnTo(
     searchParams.get("returnTo"),
     AUDIENCES[audienceValue].destination,
@@ -198,7 +201,13 @@ export function SignInForm({ audiences }: { audiences: Audience[] }) {
             });
           }}
         />
-      ) : (
+      ) : null}
+      {identityServer && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t(AUDIENCES[audienceValue].hintKey)}
+        </p>
+      )}
+      {identityServer ? null : (
         <div className="grid">
           {audiences.map((value) => {
             const active = value === audienceValue;

@@ -45,7 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatColomboDate, formatColomboTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useAudit,
   useAuditorMetrics,
@@ -60,19 +60,9 @@ import {
 } from "@/lib/queries";
 import { AdminPortal } from "@/views/admin/admin-portal";
 
-const periods = [
-  { value: "today", label: "Today" },
-  { value: "week", label: "7 days" },
-  { value: "month", label: "Month" },
-];
-
-const trafficConfig = {
-  partner: { label: "Partners (paid)", color: "var(--chart-1)" },
-  citizen: { label: "Citizens (free)", color: "var(--chart-2)" },
-} satisfies ChartConfig;
-
 export function OversightPage() {
-  const [todayLabel] = useState(() => formatColomboDate(new Date().toISOString()));
+  const { t, formatDate, formatTime, formatCurrency, formatStatus, localizeApiError } = useI18n();
+  const todayLabel = formatDate(new Date().toISOString());
   const [period, setPeriod] = useState("today");
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const metrics = useAuditorMetrics(period);
@@ -85,6 +75,17 @@ export function OversightPage() {
   const overrides = useOverrides();
   const liveTasks = useLiveTasks();
   const records = useRecords();
+
+  const periods = [
+    { value: "today", label: t("admin.oversight.periodToday") },
+    { value: "week", label: t("admin.oversight.periodWeek") },
+    { value: "month", label: t("admin.oversight.periodMonth") },
+  ];
+
+  const trafficConfig = {
+    partner: { label: t("admin.oversight.partnersPaid"), color: "var(--chart-1)" },
+    citizen: { label: t("admin.oversight.citizensFree"), color: "var(--chart-2)" },
+  } satisfies ChartConfig;
 
   function handleExportBundle() {
     exportBundle.mutate(undefined, {
@@ -114,40 +115,48 @@ export function OversightPage() {
 
   const serviceRevenue = Object.entries(m?.revenue_by_service ?? {}).map(([service, amount]) => ({
     label: service,
-    value: `LKR ${amount.toLocaleString()}`,
+    value: formatCurrency(amount),
   }));
 
   return (
     <AdminPortal live>
       <PageHeader
-        eyebrow={`Oversight · ${todayLabel}`}
-        title="Who used government services, and on what terms"
+        eyebrow={t("admin.oversight.eyebrow", { date: todayLabel })}
+        title={t("admin.oversight.title")}
         action={
-          <ChoiceToggle label="Period" choices={periods} value={period} onChange={setPeriod} />
+          <ChoiceToggle
+            label={t("admin.oversight.periodLabel")}
+            choices={periods}
+            value={period}
+            onChange={setPeriod}
+          />
         }
       />
 
       <StatRow
         stats={[
           {
-            value: `LKR ${(m?.revenue_lkr ?? 0).toLocaleString()}`,
-            label: "State revenue from partner fees",
+            value: formatCurrency(m?.revenue_lkr ?? 0),
+            label: t("admin.oversight.statRevenue"),
             tone: "primary",
           },
           {
             value: (m?.partner_calls ?? 0).toLocaleString(),
-            label: "Partner calls",
+            label: t("admin.oversight.statPartnerCalls"),
           },
           {
             value: (m?.citizen_requests ?? 0).toLocaleString(),
-            label: "Citizen requests, free",
+            label: t("admin.oversight.statCitizenRequests"),
           },
-          { value: String(m?.cases.awaiting_officer ?? 0), label: "Cases waiting for officers" },
-          { value: overrideRate, label: "Officer overrides of AI advice" },
+          {
+            value: String(m?.cases.awaiting_officer ?? 0),
+            label: t("admin.oversight.statCasesWaiting"),
+          },
+          { value: overrideRate, label: t("admin.oversight.statOverrides") },
         ]}
       />
 
-      <SectionCard title="Requests by hour" description="Asia/Colombo">
+      <SectionCard title={t("admin.oversight.requestsByHour")} description="Asia/Colombo">
         {hourlyData.length > 0 ? (
           <ChartContainer config={trafficConfig} className="aspect-auto h-60 w-full">
             <BarChart data={hourlyData} margin={{ top: 8, right: 8, left: 8 }}>
@@ -160,40 +169,44 @@ export function OversightPage() {
             </BarChart>
           </ChartContainer>
         ) : (
-          <Note>{metrics.isPending ? "Loading hourly metrics…" : "Metrics unavailable."}</Note>
+          <Note>
+            {metrics.isPending
+              ? t("admin.oversight.loadingMetrics")
+              : t("admin.oversight.metricsUnavailable")}
+          </Note>
         )}
       </SectionCard>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <SectionCard
-          title="Revenue by service"
-          description="Citizen requests are recorded at LKR 0"
+          title={t("admin.oversight.revenueByService")}
+          description={t("admin.oversight.citizenZeroFee")}
         >
           {serviceRevenue.length > 0 ? (
             <KeyValueList items={serviceRevenue} />
           ) : (
-            <Note>No metered partner revenue in this period yet.</Note>
+            <Note>{t("admin.oversight.noRevenue")}</Note>
           )}
         </SectionCard>
 
         <Card id="ai">
           <CardHeader>
-            <CardTitle>Officer decisions vs AI advice</CardTitle>
+            <CardTitle>{t("admin.oversight.officerVsAi")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <KeyValueList
               items={[
                 {
-                  label: "Agreed with advice",
+                  label: t("admin.oversight.agreedWithAdvice"),
                   value: String((m?.cases.officer_decisions ?? 0) - (m?.cases.overrides ?? 0)),
                 },
                 {
-                  label: "Overrode advice",
+                  label: t("admin.oversight.overrodeAdvice"),
                   value: String(m?.cases.overrides ?? 0),
                   tone: (m?.cases.overrides ?? 0) > 0 ? "problem" : "default",
                 },
                 {
-                  label: "Approved by policy, no officer",
+                  label: t("admin.oversight.approvedByPolicy"),
                   value: String(m?.cases.auto_approved_today ?? 0),
                 },
               ]}
@@ -207,7 +220,10 @@ export function OversightPage() {
                         {item.id} · {item.partner_name}
                       </ItemTitle>
                       <ItemDescription>
-                        AI advised {item.recommendation ?? "review"} · {item.state}
+                        {t("admin.oversight.aiAdvised", {
+                          rec: item.recommendation ?? "review",
+                          state: formatStatus(item.state),
+                        })}
                       </ItemDescription>
                     </ItemContent>
                   </Item>
@@ -219,8 +235,10 @@ export function OversightPage() {
 
         <Card id="audit">
           <CardHeader>
-            <CardTitle>Audit chain</CardTitle>
-            <CardDescription>{verify.data?.entries ?? 0} entries</CardDescription>
+            <CardTitle>{t("admin.oversight.auditChain")}</CardTitle>
+            <CardDescription>
+              {t("admin.oversight.entriesCount", { count: verify.data?.entries ?? 0 })}
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             {verify.data ? (
@@ -233,13 +251,15 @@ export function OversightPage() {
                   }
                 >
                   {verify.data.ok
-                    ? "Verified, no breaks"
-                    : `Chain broken at seq ${verify.data.first_broken_seq}`}
+                    ? t("admin.oversight.verifiedNoBreaks")
+                    : t("admin.oversight.chainBrokenAt", {
+                        seq: verify.data.first_broken_seq ?? 0,
+                      })}
                 </span>
                 <KeyValueList
                   items={[
                     {
-                      label: "Latest entry hash",
+                      label: t("admin.oversight.latestHash"),
                       value: `${verify.data.last_hash.slice(0, 12)}…`,
                       mono: true,
                     },
@@ -248,7 +268,9 @@ export function OversightPage() {
               </>
             ) : (
               <Note>
-                {verify.isPending ? "Verifying hash chain…" : "Verification unavailable."}
+                {verify.isPending
+                  ? t("admin.oversight.verifyingChain")
+                  : t("admin.oversight.verificationUnavailable")}
               </Note>
             )}
           </CardContent>
@@ -259,7 +281,9 @@ export function OversightPage() {
               disabled={verify.isFetching}
               onClick={() => void verify.refetch()}
             >
-              {verify.isFetching ? "Verifying…" : "Verify again"}
+              {verify.isFetching
+                ? t("admin.oversight.verifying")
+                : t("admin.oversight.verifyAgain")}
             </Button>
             <Button
               type="button"
@@ -267,13 +291,15 @@ export function OversightPage() {
               disabled={exportBundle.isPending}
               onClick={handleExportBundle}
             >
-              {exportBundle.isPending ? "Exporting…" : "Export signed bundle"}
+              {exportBundle.isPending
+                ? t("admin.oversight.exporting")
+                : t("admin.oversight.exportSignedBundle")}
             </Button>
           </CardFooter>
         </Card>
       </div>
 
-      <SectionCard title="Delegated tasks now (A2A)">
+      <SectionCard title={t("admin.oversight.delegatedTasksNow")}>
         {(liveTasks.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {liveTasks.data?.map((task) => (
@@ -283,45 +309,42 @@ export function OversightPage() {
                     {task.id} · {task.skill}
                   </ItemTitle>
                   <ItemDescription>
-                    {task.partner_name} · {task.state} · {task.travellers} travellers
+                    {task.partner_name} · {formatStatus(task.state)} ·{" "}
+                    {t("admin.oversight.travellersCount", { count: task.travellers })}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <Badge variant="outline">{task.state}</Badge>
+                  <Badge variant="outline">{formatStatus(task.state)}</Badge>
                 </ItemActions>
               </Item>
             ))}
           </ItemGroup>
         ) : (
-          <Note>No open delegated tasks right now.</Note>
+          <Note>{t("admin.oversight.noOpenTasks")}</Note>
         )}
       </SectionCard>
 
       <Card id="consents">
         <CardHeader>
-          <CardTitle>Consent log</CardTitle>
-          <CardDescription>
-            Who allowed what. People are shown as hashed references.
-          </CardDescription>
+          <CardTitle>{t("admin.oversight.consentLog")}</CardTitle>
+          <CardDescription>{t("admin.oversight.consentLogDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           {(consents.data?.length ?? 0) > 0 ? (
             <Table className="min-w-170">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Time</TableHead>
-                  <TableHead>Person (hashed)</TableHead>
-                  <TableHead>Partner</TableHead>
-                  <TableHead>Allowed</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{t("admin.oversight.colTime")}</TableHead>
+                  <TableHead>{t("admin.oversight.colPersonHashed")}</TableHead>
+                  <TableHead>{t("admin.partners.colPartner")}</TableHead>
+                  <TableHead>{t("admin.oversight.colAllowed")}</TableHead>
+                  <TableHead>{t("admin.staff.colStatus")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {consents.data?.map((consent) => (
                   <TableRow key={consent.id}>
-                    <TableCell className="tabular-nums">
-                      {formatColomboTime(consent.created_at)}
-                    </TableCell>
+                    <TableCell className="tabular-nums">{formatTime(consent.created_at)}</TableCell>
                     <TableCell className="font-mono text-xs">
                       {consent.user_ref.slice(0, 12)}…
                     </TableCell>
@@ -329,7 +352,7 @@ export function OversightPage() {
                     <TableCell className="whitespace-normal">{consent.items.join(" · ")}</TableCell>
                     <TableCell>
                       <Badge variant={consent.status === "in_use" ? "secondary" : "destructive"}>
-                        {consent.status.replace(/_/g, " ")}
+                        {formatStatus(consent.status)}
                       </Badge>
                     </TableCell>
                   </TableRow>
@@ -337,30 +360,34 @@ export function OversightPage() {
               </TableBody>
             </Table>
           ) : (
-            <Note>{consents.isPending ? "Loading consents…" : "No consents recorded yet."}</Note>
+            <Note>
+              {consents.isPending
+                ? t("admin.oversight.loadingConsents")
+                : t("admin.oversight.noConsents")}
+            </Note>
           )}
         </CardContent>
       </Card>
 
       <SectionCard
-        title="Audit log"
-        description="Latest gateway entries. People appear only as hashed subjects."
+        title={t("admin.oversight.auditLog")}
+        description={t("admin.oversight.auditLogDesc")}
       >
         {(audit.data?.length ?? 0) > 0 ? (
           <Table className="min-w-170">
             <TableHeader>
               <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Actor</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead>Result</TableHead>
-                <TableHead className="text-right">Trace</TableHead>
+                <TableHead>{t("admin.oversight.colTime")}</TableHead>
+                <TableHead>{t("admin.oversight.colActor")}</TableHead>
+                <TableHead>{t("admin.oversight.colAction")}</TableHead>
+                <TableHead>{t("admin.oversight.colResult")}</TableHead>
+                <TableHead className="text-right">{t("admin.oversight.colTrace")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {audit.data?.map((entry) => (
                 <TableRow key={entry.seq}>
-                  <TableCell className="tabular-nums">{formatColomboTime(entry.ts)}</TableCell>
+                  <TableCell className="tabular-nums">{formatTime(entry.ts)}</TableCell>
                   <TableCell className="font-mono text-xs">
                     {entry.actor_type} · {entry.actor_id}
                   </TableCell>
@@ -369,7 +396,7 @@ export function OversightPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={entry.outcome === "allowed" ? "secondary" : "destructive"}>
-                      {entry.outcome}
+                      {formatStatus(entry.outcome)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
@@ -380,7 +407,7 @@ export function OversightPage() {
                         size="sm"
                         onClick={() => setSelectedTraceId(entry.trace_id)}
                       >
-                        Inspect trace
+                        {t("admin.oversight.inspectTrace")}
                       </Button>
                     ) : (
                       "—"
@@ -391,13 +418,15 @@ export function OversightPage() {
             </TableBody>
           </Table>
         ) : (
-          <Note>{audit.isPending ? "Loading audit log…" : "No audit entries yet."}</Note>
+          <Note>
+            {audit.isPending ? t("admin.oversight.loadingAudit") : t("admin.oversight.noAudit")}
+          </Note>
         )}
       </SectionCard>
 
       <SectionCard
-        title="Issued records"
-        description="Train bookings and safari permits issued through the gateway"
+        title={t("admin.oversight.issuedRecords")}
+        description={t("admin.oversight.issuedRecordsDesc")}
       >
         {(records.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
@@ -405,11 +434,15 @@ export function OversightPage() {
               <Item key={booking.id} variant="outline" size="sm">
                 <ItemContent>
                   <ItemTitle>
-                    {booking.service} · {booking.sandbox_ref} ({booking.status})
+                    {booking.service} · {booking.sandbox_ref} ({formatStatus(booking.status)})
                   </ItemTitle>
                   <ItemDescription>
-                    {booking.target} · {booking.service_date} · {booking.units} units ·{" "}
-                    {booking.channel}
+                    {t("admin.oversight.recordDetail", {
+                      target: booking.target,
+                      date: formatDate(booking.service_date),
+                      units: booking.units,
+                      channel: booking.channel,
+                    })}
                   </ItemDescription>
                 </ItemContent>
               </Item>
@@ -417,27 +450,29 @@ export function OversightPage() {
           </ItemGroup>
         ) : (
           <Note>
-            {records.isPending ? "Loading bookings…" : "No bookings or permits issued yet."}
+            {records.isPending
+              ? t("admin.oversight.loadingRecords")
+              : t("admin.oversight.noRecords")}
           </Note>
         )}
       </SectionCard>
 
       <SectionCard
-        title="Refused calls"
-        description={m ? `${m.refused_calls} refused in this period` : undefined}
+        title={t("admin.oversight.refusedCalls")}
+        description={m ? t("admin.oversight.refusedCount", { count: m.refused_calls }) : undefined}
       >
         {(refusals.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {refusals.data?.map((call) => (
               <Item key={call.seq} variant="muted" size="sm">
                 <ItemContent>
-                  <ItemTitle className="text-destructive">{call.outcome}</ItemTitle>
+                  <ItemTitle className="text-destructive">{formatStatus(call.outcome)}</ItemTitle>
                   <ItemDescription>
                     {call.actor_id} · {call.action} · {call.resource}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions className="gap-2">
-                  <Note>{formatColomboTime(call.ts)}</Note>
+                  <Note>{formatTime(call.ts)}</Note>
                   {call.trace_id && (
                     <Button
                       type="button"
@@ -445,7 +480,7 @@ export function OversightPage() {
                       size="sm"
                       onClick={() => setSelectedTraceId(call.trace_id)}
                     >
-                      Inspect trace
+                      {t("admin.oversight.inspectTrace")}
                     </Button>
                   )}
                 </ItemActions>
@@ -453,7 +488,7 @@ export function OversightPage() {
             ))}
           </ItemGroup>
         ) : (
-          <Note>No refused calls recorded.</Note>
+          <Note>{t("admin.oversight.noRefusedCalls")}</Note>
         )}
       </SectionCard>
 
@@ -465,20 +500,22 @@ export function OversightPage() {
       >
         <SheetContent side="right" className="overflow-y-auto sm:max-w-lg">
           <SheetHeader>
-            <SheetTitle>Pipeline trace</SheetTitle>
+            <SheetTitle>{t("admin.oversight.pipelineTrace")}</SheetTitle>
             <SheetDescription className="font-mono break-all">
               {selectedTraceId ?? ""}
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-4 px-4 pb-6">
             {auditTrace.isPending ? (
-              <Note>Loading pipeline trace…</Note>
+              <Note>{t("admin.oversight.loadingTrace")}</Note>
             ) : auditTrace.isError ? (
-              <Note>{auditTrace.error.message}</Note>
+              <Note>{localizeApiError(auditTrace.error)}</Note>
             ) : auditTrace.data ? (
               <>
                 <div className="flex flex-col gap-2">
-                  <span className="font-medium text-foreground">Policy pipeline</span>
+                  <span className="font-medium text-foreground">
+                    {t("admin.oversight.policyPipeline")}
+                  </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {auditTrace.data.pipeline_steps.map((item) => (
                       <div
@@ -495,7 +532,7 @@ export function OversightPage() {
                                 : "outline"
                           }
                         >
-                          {item.status}
+                          {formatStatus(item.status)}
                         </Badge>
                       </div>
                     ))}
@@ -506,7 +543,7 @@ export function OversightPage() {
                   <KeyValueList
                     items={auditTrace.data.meter_events.map((event) => ({
                       label: `${event.action} (${event.channel})`,
-                      value: `LKR ${event.fee_lkr}`,
+                      value: formatCurrency(event.fee_lkr),
                     }))}
                   />
                 )}
@@ -515,23 +552,25 @@ export function OversightPage() {
                   <KeyValueList
                     items={auditTrace.data.bookings.map((booking) => ({
                       label: `${booking.service} · ${booking.target}`,
-                      value: `${booking.sandbox_ref} (${booking.status})`,
+                      value: `${booking.sandbox_ref} (${formatStatus(booking.status)})`,
                       mono: true,
                     }))}
                   />
                 )}
 
                 <div className="flex flex-col gap-2">
-                  <span className="font-medium text-foreground">Audit entries</span>
+                  <span className="font-medium text-foreground">
+                    {t("admin.oversight.auditEntries")}
+                  </span>
                   <ItemGroup className="gap-2">
                     {auditTrace.data.audit_entries.map((entry) => (
                       <Item key={entry.seq} variant="muted" size="sm">
                         <ItemContent>
                           <ItemTitle>
-                            #{entry.seq} · {entry.action} ({entry.outcome})
+                            #{entry.seq} · {entry.action} ({formatStatus(entry.outcome)})
                           </ItemTitle>
                           <ItemDescription>
-                            {entry.actor_type}: {entry.actor_id} · {formatColomboTime(entry.ts)}
+                            {entry.actor_type}: {entry.actor_id} · {formatTime(entry.ts)}
                           </ItemDescription>
                         </ItemContent>
                       </Item>

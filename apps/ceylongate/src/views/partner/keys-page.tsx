@@ -47,7 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatColomboDate, formatColomboDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useCreateCredential,
   useCredentialAction,
@@ -64,17 +64,6 @@ import { PartnerPortal } from "@/views/partner/partner-portal";
 
 type Environment = "sandbox" | "production";
 
-const environments = [
-  { value: "sandbox" as const, label: "Sandbox" },
-  { value: "production" as const, label: "Production" },
-];
-
-const expiryOptions = [
-  { value: "90", label: "90 days" },
-  { value: "30", label: "30 days" },
-  { value: "180", label: "180 days" },
-];
-
 function originOf(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
@@ -85,6 +74,7 @@ function originOf(url: string | null | undefined): string | null {
 }
 
 export function KeysPage() {
+  const { t, formatDate, formatDateTime, formatStatus, localizeApiError } = useI18n();
   const [environment, setEnvironment] = useState<Environment>("production");
   const [createdSecret, setCreatedSecret] = useState<{ clientId: string; secret: string } | null>(
     null,
@@ -108,11 +98,25 @@ export function KeysPage() {
   const deliveries = useWebhookDeliveries();
   const activity = useKeyActivity();
 
+  const environments = [
+    { value: "sandbox" as const, label: t("partner.keys.sandbox") },
+    { value: "production" as const, label: t("partner.keys.production") },
+  ];
+
+  const expiryOptions = [
+    { value: "90", label: t("partner.keys.daysCount", { days: 90 }) },
+    { value: "30", label: t("partner.keys.daysCount", { days: 30 }) },
+    { value: "180", label: t("partner.keys.daysCount", { days: 180 }) },
+  ];
+
   const grantedScopes = partnerMe.data?.scopes ?? [];
   const activeScopes = selectedScopes ?? grantedScopes;
   const visibleKeys = (credentials.data ?? []).filter((item) => item.environment === environment);
   const webhookUrlValue = webhookUrlDraft ?? webhook.data?.webhook_url ?? "";
   const webhookOrigin = originOf(webhook.data?.agent_card_url);
+
+  const envLabel =
+    environment === "production" ? t("partner.keys.production") : t("partner.keys.sandbox");
 
   function handleCreateKey(event: FormEvent) {
     event.preventDefault();
@@ -181,7 +185,7 @@ export function KeysPage() {
       actions={
         <>
           <ChoiceToggle
-            label="Environment"
+            label={t("partner.keys.environment")}
             choices={environments}
             value={environment}
             onChange={(value) => setEnvironment(value as Environment)}
@@ -191,19 +195,22 @@ export function KeysPage() {
             name={
               partnerMe.data
                 ? `${partnerMe.data.partner_name} · ${partnerMe.data.user_name}`
-                : "Partner"
+                : t("partner.overview.partnerFallback")
             }
           />
         </>
       }
     >
       <PageHeader
-        eyebrow={`${environment === "production" ? "Production" : "Sandbox"} · granted: ${grantedScopes.join(", ") || "none"}`}
-        title="API keys and agents"
-        description="Each agent gets its own identity. Keys can only use the access the government granted you."
+        eyebrow={t("partner.keys.eyebrow", {
+          env: envLabel,
+          scopes: grantedScopes.join(", ") || t("partner.keys.none"),
+        })}
+        title={t("partner.keys.title")}
+        description={t("partner.keys.description")}
         action={
           <a href="#create" className={buttonVariants({ size: "lg" })}>
-            Create agent key
+            {t("partner.keys.createCta")}
           </a>
         }
       />
@@ -211,22 +218,26 @@ export function KeysPage() {
       {createdSecret && (
         <Alert role="status">
           <KeyRoundIcon aria-hidden="true" />
-          <AlertTitle>New key secret · copy it now, it will not be shown again</AlertTitle>
+          <AlertTitle>{t("partner.keys.newSecretTitle")}</AlertTitle>
           <AlertDescription className="flex flex-col gap-2 pt-2">
-            <span>Client ID: {createdSecret.clientId}</span>
+            <span>{t("partner.keys.clientId", { id: createdSecret.clientId })}</span>
             <InputGroup className="max-w-xl">
-              <InputGroupInput readOnly value={createdSecret.secret} aria-label="Client secret" />
+              <InputGroupInput
+                readOnly
+                value={createdSecret.secret}
+                aria-label={t("partner.keys.clientSecretAria")}
+              />
               <InputGroupAddon align="inline-end">
                 <InputGroupButton type="button" onClick={() => void copySecret()}>
                   <CopyIcon aria-hidden="true" />
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? t("partner.keys.copied") : t("partner.keys.copy")}
                 </InputGroupButton>
               </InputGroupAddon>
             </InputGroup>
           </AlertDescription>
           <AlertAction>
             <Button type="button" variant="ghost" size="sm" onClick={() => setCreatedSecret(null)}>
-              Done
+              {t("staff.work.done")}
             </Button>
           </AlertAction>
         </Alert>
@@ -234,33 +245,28 @@ export function KeysPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Agent keys ({environment})</CardTitle>
-          <CardDescription>
-            Keys get short-lived tokens from the government identity server. Booking still needs
-            each guest's consent.
-          </CardDescription>
+          <CardTitle>{t("partner.keys.agentKeysTitle", { env: envLabel })}</CardTitle>
+          <CardDescription>{t("partner.keys.agentKeysDesc")}</CardDescription>
           <Note>
-            {environment === "sandbox"
-              ? "Calls with sandbox keys must send the header X-CG-Environment: sandbox, or they are refused with WRONG_ENVIRONMENT."
-              : "Calls with production keys omit X-CG-Environment or send production."}
+            {environment === "sandbox" ? t("partner.keys.sandboxNote") : t("partner.keys.prodNote")}
           </Note>
         </CardHeader>
         <CardContent>
           {credentialAction.error && (
             <Alert variant="destructive" className="mb-4">
-              <AlertDescription>{credentialAction.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(credentialAction.error)}</AlertDescription>
             </Alert>
           )}
           {visibleKeys.length > 0 ? (
             <Table className="min-w-190">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Client ID</TableHead>
-                  <TableHead>Access</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Last used</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>{t("admin.staff.colName")}</TableHead>
+                  <TableHead>{t("partner.keys.colClientId")}</TableHead>
+                  <TableHead>{t("admin.partners.colAccess")}</TableHead>
+                  <TableHead>{t("partner.keys.colExpires")}</TableHead>
+                  <TableHead>{t("partner.keys.colLastUsed")}</TableHead>
+                  <TableHead className="text-right">{t("staff.park.colActions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -271,13 +277,15 @@ export function KeysPage() {
                     <TableCell className="font-mono text-xs whitespace-normal">
                       {key.scopes.join(" · ")}
                     </TableCell>
-                    <TableCell>{formatColomboDate(key.expires_at)}</TableCell>
+                    <TableCell>{formatDate(key.expires_at)}</TableCell>
                     <TableCell>
-                      {key.last_used_at ? formatColomboDateTime(key.last_used_at) : "Never"}
+                      {key.last_used_at
+                        ? formatDateTime(key.last_used_at)
+                        : t("partner.keys.never")}
                     </TableCell>
                     <TableCell className="text-right">
                       {key.revoked_at ? (
-                        <Badge variant="destructive">Revoked</Badge>
+                        <Badge variant="destructive">{t("admin.partners.revoked")}</Badge>
                       ) : (
                         <span className="inline-flex gap-1">
                           <Button
@@ -287,7 +295,7 @@ export function KeysPage() {
                             disabled={credentialAction.isPending}
                             onClick={() => handleAction(key.id, "rotate", key.client_id)}
                           >
-                            Rotate
+                            {t("partner.keys.rotate")}
                           </Button>
                           <Button
                             type="button"
@@ -296,7 +304,7 @@ export function KeysPage() {
                             disabled={credentialAction.isPending}
                             onClick={() => handleAction(key.id, "revoke", key.client_id)}
                           >
-                            Revoke
+                            {t("partner.keys.revoke")}
                           </Button>
                         </span>
                       )}
@@ -308,8 +316,8 @@ export function KeysPage() {
           ) : (
             <Note>
               {credentials.isPending
-                ? "Loading agent keys…"
-                : `No ${environment} keys created yet.`}
+                ? t("partner.keys.loadingKeys")
+                : t("partner.keys.noKeys", { env: envLabel })}
             </Note>
           )}
         </CardContent>
@@ -318,31 +326,31 @@ export function KeysPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card id="create">
           <CardHeader>
-            <CardTitle>Create agent key ({environment})</CardTitle>
-            <CardDescription>The secret is shown once.</CardDescription>
+            <CardTitle>{t("partner.keys.createTitle", { env: envLabel })}</CardTitle>
+            <CardDescription>{t("partner.keys.secretShownOnce")}</CardDescription>
           </CardHeader>
           <form onSubmit={handleCreateKey} className="contents">
             <CardContent>
               <FieldGroup>
                 {createCredential.error && (
                   <Alert variant="destructive">
-                    <AlertDescription>{createCredential.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(createCredential.error)}</AlertDescription>
                   </Alert>
                 )}
                 <Field>
-                  <FieldLabel htmlFor="key-name">Name</FieldLabel>
+                  <FieldLabel htmlFor="key-name">{t("admin.staff.colName")}</FieldLabel>
                   <Input
                     id="key-name"
                     name="name"
                     required
                     minLength={2}
-                    placeholder="e.g. Booking agent"
+                    placeholder={t("partner.keys.namePlaceholder")}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                   />
                 </Field>
                 <FieldSet>
-                  <FieldLegend variant="label">Access (subset of granted scopes)</FieldLegend>
+                  <FieldLegend variant="label">{t("partner.keys.accessSubset")}</FieldLegend>
                   {grantedScopes.map((scope) => (
                     <Field key={scope} orientation="horizontal">
                       <Checkbox
@@ -364,7 +372,7 @@ export function KeysPage() {
                 </FieldSet>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field>
-                    <FieldLabel htmlFor="key-expiry">Expires after</FieldLabel>
+                    <FieldLabel htmlFor="key-expiry">{t("partner.keys.expiresAfter")}</FieldLabel>
                     <Select
                       items={expiryOptions}
                       value={expiryDays}
@@ -383,7 +391,7 @@ export function KeysPage() {
                     </Select>
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="key-ips">Allowed IP CIDRs (optional)</FieldLabel>
+                    <FieldLabel htmlFor="key-ips">{t("partner.keys.allowedIps")}</FieldLabel>
                     <Input
                       id="key-ips"
                       name="ip_allowlist"
@@ -404,7 +412,9 @@ export function KeysPage() {
                 size="lg"
                 disabled={createCredential.isPending || activeScopes.length === 0}
               >
-                {createCredential.isPending ? "Creating…" : "Create key"}
+                {createCredential.isPending
+                  ? t("partner.keys.creating")
+                  : t("partner.keys.createKey")}
               </Button>
             </CardFooter>
           </form>
@@ -412,24 +422,24 @@ export function KeysPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Updates from the government</CardTitle>
-            <CardDescription>Task updates · service closures · booking changes</CardDescription>
+            <CardTitle>{t("partner.keys.updatesTitle")}</CardTitle>
+            <CardDescription>{t("partner.keys.updatesDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <form onSubmit={handleSaveWebhook} className="flex flex-col gap-3">
               {updateWebhook.error && (
                 <Alert variant="destructive">
-                  <AlertTitle>Webhook not saved</AlertTitle>
-                  <AlertDescription>{updateWebhook.error.message}</AlertDescription>
+                  <AlertTitle>{t("partner.keys.webhookNotSaved")}</AlertTitle>
+                  <AlertDescription>{localizeApiError(updateWebhook.error)}</AlertDescription>
                 </Alert>
               )}
               {updateWebhook.isSuccess && (
                 <Alert role="status">
-                  <AlertDescription>Webhook settings saved.</AlertDescription>
+                  <AlertDescription>{t("partner.keys.webhookSaved")}</AlertDescription>
                 </Alert>
               )}
               <Field>
-                <FieldLabel htmlFor="webhook-url">Webhook URL</FieldLabel>
+                <FieldLabel htmlFor="webhook-url">{t("partner.keys.webhookUrl")}</FieldLabel>
                 <div className="flex gap-2">
                   <Input
                     id="webhook-url"
@@ -444,25 +454,25 @@ export function KeysPage() {
                     placeholder="http://localhost:8100/webhooks/ceylongate"
                   />
                   <Button type="submit" variant="outline" disabled={updateWebhook.isPending}>
-                    Save
+                    {t("partner.keys.save")}
                   </Button>
                 </div>
                 <FieldDescription>
                   {webhookOrigin
-                    ? `Must be on ${webhookOrigin}, the host registered for your agent.`
-                    : "Register an agent card before setting a webhook."}
+                    ? t("partner.keys.webhookOriginHint", { origin: webhookOrigin })
+                    : t("partner.keys.webhookNoCardHint")}
                 </FieldDescription>
               </Field>
             </form>
             <KeyValueList
               items={[
                 {
-                  label: "Your agent card",
-                  value: webhook.data?.agent_card_url ?? "Not registered",
+                  label: t("partner.keys.yourAgentCard"),
+                  value: webhook.data?.agent_card_url ?? t("partner.keys.notRegistered"),
                   mono: true,
                 },
                 {
-                  label: "Verify signatures with",
+                  label: t("partner.keys.verifySignaturesWith"),
                   value: webhook.data?.jwks_url ?? "—",
                   mono: true,
                 },
@@ -472,8 +482,14 @@ export function KeysPage() {
           <CardFooter className="justify-between gap-3">
             <span>
               {testWebhook.data
-                ? `Test event: ${testWebhook.data.status_code ?? "unreachable"} (${testWebhook.data.status})`
-                : `Recent deliveries: ${succeededCount} of ${deliveries.data?.length ?? 0} succeeded`}
+                ? t("partner.keys.testEventResult", {
+                    code: testWebhook.data.status_code ?? t("partner.keys.unreachable"),
+                    status: formatStatus(testWebhook.data.status),
+                  })
+                : t("partner.keys.recentDeliveries", {
+                    succeeded: succeededCount,
+                    total: deliveries.data?.length ?? 0,
+                  })}
             </span>
             <Button
               type="button"
@@ -481,28 +497,28 @@ export function KeysPage() {
               disabled={testWebhook.isPending}
               onClick={() => testWebhook.mutate()}
             >
-              {testWebhook.isPending ? "Sending…" : "Send test event"}
+              {testWebhook.isPending ? t("admin.staff.sending") : t("partner.keys.sendTestEvent")}
             </Button>
           </CardFooter>
         </Card>
       </div>
 
-      <SectionCard title="Webhook deliveries">
+      <SectionCard title={t("partner.keys.webhookDeliveries")}>
         {retryDelivery.error && (
           <Alert variant="destructive" className="mb-3">
-            <AlertDescription>{retryDelivery.error.message}</AlertDescription>
+            <AlertDescription>{localizeApiError(retryDelivery.error)}</AlertDescription>
           </Alert>
         )}
         {(deliveries.data?.length ?? 0) > 0 ? (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Event</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Attempts</TableHead>
-                <TableHead>Last attempt</TableHead>
-                <TableHead>Error / Next retry</TableHead>
-                <TableHead className="text-right">Action</TableHead>
+                <TableHead>{t("partner.keys.colEvent")}</TableHead>
+                <TableHead>{t("admin.staff.colStatus")}</TableHead>
+                <TableHead>{t("partner.keys.colAttempts")}</TableHead>
+                <TableHead>{t("partner.keys.colLastAttempt")}</TableHead>
+                <TableHead>{t("partner.keys.colErrorRetry")}</TableHead>
+                <TableHead className="text-right">{t("admin.oversight.colAction")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -518,18 +534,20 @@ export function KeysPage() {
                     <TableCell className="text-foreground">{delivery.event_type}</TableCell>
                     <TableCell>
                       <Badge variant={badgeVariant}>
-                        {delivery.status}
+                        {formatStatus(delivery.status)}
                         {delivery.status_code !== null ? ` (${delivery.status_code})` : ""}
                       </Badge>
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {delivery.attempt} / {delivery.max_attempts}
                     </TableCell>
-                    <TableCell>{formatColomboDateTime(delivery.delivered_at)}</TableCell>
+                    <TableCell>{formatDateTime(delivery.delivered_at)}</TableCell>
                     <TableCell className="whitespace-normal">
                       {delivery.last_error ??
                         (delivery.next_retry_at
-                          ? `Retry at ${formatColomboDateTime(delivery.next_retry_at)}`
+                          ? t("partner.keys.retryAt", {
+                              time: formatDateTime(delivery.next_retry_at),
+                            })
                           : "—")}
                     </TableCell>
                     <TableCell className="text-right">
@@ -541,7 +559,7 @@ export function KeysPage() {
                           disabled={retryDelivery.isPending}
                           onClick={() => retryDelivery.mutate({ id: delivery.id })}
                         >
-                          Retry
+                          {t("partner.keys.retry")}
                         </Button>
                       ) : (
                         "—"
@@ -554,12 +572,14 @@ export function KeysPage() {
           </Table>
         ) : (
           <Note>
-            {deliveries.isPending ? "Loading deliveries…" : "No webhook deliveries recorded yet."}
+            {deliveries.isPending
+              ? t("partner.keys.loadingDeliveries")
+              : t("partner.keys.noDeliveries")}
           </Note>
         )}
       </SectionCard>
 
-      <SectionCard title="Key activity">
+      <SectionCard title={t("partner.keys.keyActivity")}>
         {(activity.data?.length ?? 0) > 0 ? (
           <ItemGroup className="gap-2">
             {activity.data?.map((entry, index) => (
@@ -568,14 +588,14 @@ export function KeysPage() {
                   <ItemTitle>
                     {entry.action} · {entry.resource}
                   </ItemTitle>
-                  <ItemDescription>{formatColomboDateTime(entry.ts)}</ItemDescription>
+                  <ItemDescription>{formatDateTime(entry.ts)}</ItemDescription>
                 </ItemContent>
               </Item>
             ))}
           </ItemGroup>
         ) : (
           <Note>
-            {activity.isPending ? "Loading key activity…" : "No key events recorded yet."}
+            {activity.isPending ? t("partner.keys.loadingActivity") : t("partner.keys.noActivity")}
           </Note>
         )}
       </SectionCard>

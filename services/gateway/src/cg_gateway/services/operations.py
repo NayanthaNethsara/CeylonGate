@@ -8,10 +8,13 @@ from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.internal import Actor
+from cg_common.outbox import add_event
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.ministries import railways, wildlife
+from cg_gateway.models import OutboxEvent
+from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
 
 StateAction = Literal["close_block", "open_block", "cancel_run", "restore_run", "delay_run"]
@@ -19,6 +22,7 @@ ACTIONS_BY_SERVICE = {
     "wildlife": {"close_block", "open_block"},
     "railways": {"cancel_run", "restore_run", "delay_run"},
 }
+TASKS_STREAM = "cg.tasks"
 TRAIN_STATUS = {"cancel_run": "cancelled", "delay_run": "delayed", "restore_run": "running"}
 
 
@@ -120,6 +124,22 @@ async def decide_refund(
     status: Literal["approved", "rejected"],
 ) -> dict[str, Any]:
     refund = await wildlife.decide_refund(refund_id, status, decided_by=officer.id)
+    # Tell the citizen who holds the permit; the event commits with the audit entry below.
+    holders = await AuditRepository(session).list_bookings_by_ref("wildlife", refund["permit_no"])
+    for owner in {row.user_ref for row in holders if row.user_ref}:
+        add_event(
+            session,
+            OutboxEvent,
+            stream=TASKS_STREAM,
+            type="refund.decided",
+            subject=refund_id,
+            data={
+                "user_ref": owner,
+                "refund_id": refund_id,
+                "permit_no": refund["permit_no"],
+                "status": status,
+            },
+        )
     await record_action(
         session,
         officer,

@@ -81,7 +81,12 @@ def _apply_attempt_result(
 
 
 async def deliver_signed(
-    session: AsyncSession, partner: Partner, event_type: str, payload: dict[str, Any]
+    session: AsyncSession,
+    partner: Partner,
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    commit: bool = True,
 ) -> WebhookDelivery:
     """Deliver a signed JSON webhook payload to a partner and schedule retries on failure."""
     repo = WebhookRepository(session)
@@ -99,7 +104,8 @@ async def deliver_signed(
     )
     _apply_attempt_result(delivery, status_code, error_message, now)
     repo.add_delivery(delivery)
-    await repo.commit()
+    if commit:
+        await repo.commit()
     return delivery
 
 

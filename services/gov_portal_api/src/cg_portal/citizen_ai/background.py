@@ -34,8 +34,8 @@ from cg_portal.models import CitizenTask
 logger = logging.getLogger(__name__)
 
 
-async def _language(owner_ref: str) -> str:
-    memory = await store.get_or_create_memory(owner_ref)
+async def _language(owner_ref: str, *, db: AsyncSession | None = None) -> str:
+    memory = await store.get_or_create_memory(owner_ref, db=db)
     return memory.preferred_language or "en"
 
 
@@ -67,7 +67,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
     """A closure or cancellation hit one of the citizen's bookings: open a request that waits
     on them, put the choices in their chat, and message them."""
     owner_ref = data["user_ref"]
-    language = await _language(owner_ref)
+    language = await _language(owner_ref, db=session)
     railways = data["service"] == "railways"
     kind = TRAIN_CANCELLED if railways else PARK_CLOSURE
     ref = data["ref"]
@@ -76,7 +76,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
         if railways
         else f"Park closure: safari permit {ref}"
     )
-    chat_id = await store.chat_for_background(owner_ref, language, title)
+    chat_id = await store.chat_for_background(owner_ref, language, title, db=session)
 
     choices = []
     alternative = None
@@ -88,6 +88,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
                 "railways.cancel_booking",
                 {"booking_id": data["booking_id"]},
                 f"Cancel train booking {ref} for a full refund",
+                db=session,
             )
         )
     else:
@@ -103,6 +104,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
                     {"permit_no": ref, "new_slot_id": alternative["slot_id"]},
                     f"Move permit {ref} to {alternative['block_name']}, "
                     f"{data['service_date']} {alternative['session']}",
+                    db=session,
                 )
             )
         choices.append(
@@ -112,6 +114,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
                 "wildlife.refund",
                 {"permit_no": ref, "reason": "Block closure"},
                 f"Refund permit {ref} (block closed)",
+                db=session,
             )
         )
 
@@ -133,6 +136,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
         session_id=chat_id,
         language=language,
         unread=True,
+        db=session,
     )
     add_notification(
         session,
@@ -146,7 +150,9 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
     return task
 
 
-async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
+async def prepare_counter_offer(
+    owner_ref: str, task: CitizenTask, *, session: AsyncSession | None = None
+) -> None:
     """The warden offered another start time: put Accept and Decline in the citizen's chat."""
     if task.kind != GROUP_PERMIT or task.state != "input-required":
         return
@@ -155,7 +161,7 @@ async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
     had_session = bool(task.origin_session_id)
     start = (task.detail or {}).get("start_time") or "the offered time"
     chat_id = task.origin_session_id or await store.chat_for_background(
-        owner_ref, task.language, task.title
+        owner_ref, task.language, task.title, db=session
     )
     choices = [
         await store.create_pending_for(
@@ -164,6 +170,7 @@ async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
             "a2a.group_permit_reply",
             {"task_id": task.external_ref, "accept": accept},
             f"{'Accept' if accept else 'Decline'} the {start} start for {task.title}",
+            db=session,
         )
         for accept in (True, False)
     ]
@@ -174,13 +181,14 @@ async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
         detail={"choices": [choice.id for choice in choices]},
         from_citizen=True,
         session_id=chat_id,
+        db=session,
     )
     if not had_session and updated is not None:
         text = note_text(updated)
         if text:
-            existing = await store.load_messages(chat_id)
+            existing = await store.load_messages(chat_id, db=session)
             if not any(msg.role == "system" and msg.content == text for msg in existing):
-                await post_chat_note(updated, text)
+                await post_chat_note(updated, text, db=session)
 
 
 async def settle_booking(owner_ref: str, booking: str | None) -> None:

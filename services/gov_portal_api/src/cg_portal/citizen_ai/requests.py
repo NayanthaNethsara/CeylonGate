@@ -6,6 +6,8 @@ publishes when an officer acts (`cg_portal.jobs`). Each update the citizen shoul
 written into the chat the request came from, in the citizen's language.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -182,9 +184,11 @@ def timer_note(task: CitizenTask, which: str, until: str = "") -> str:
     return templates.get(task.language, templates["en"]).format(title=task.title, until=until)
 
 
-async def post_chat_note(task: CitizenTask, text: str) -> None:
+async def post_chat_note(
+    task: CitizenTask, text: str, *, db: AsyncSession | None = None
+) -> None:
     """Write a note into the chat the request came from, or the citizen's latest chat."""
-    await _post_note(task, text)
+    await _post_note(task, text, db=db)
 
 
 def sms_text(task: CitizenTask) -> str | None:
@@ -241,17 +245,28 @@ def note_text(task: CitizenTask) -> str | None:
     return templates[language].format(**values)
 
 
-async def _post_note(task: CitizenTask, text: str | None = None) -> None:
+@asynccontextmanager
+async def _db_scope(db: AsyncSession | None) -> AsyncIterator[tuple[AsyncSession, bool]]:
+    if db is not None:
+        yield db, False
+        return
+    async with get_database().session() as session:
+        yield session, True
+
+
+async def _post_note(
+    task: CitizenTask, text: str | None = None, *, db: AsyncSession | None = None
+) -> None:
     """Write the note into the chat the request came from, or the citizen's latest chat."""
     text = text or note_text(task)
     if text is None:
         return
-    async with get_database().session() as db:
+    async with _db_scope(db) as (session, should_commit):
         session_row = None
         if task.origin_session_id:
-            session_row = await db.get(CitizenSession, task.origin_session_id)
+            session_row = await session.get(CitizenSession, task.origin_session_id)
         if session_row is None:
-            session_row = await db.scalar(
+            session_row = await session.scalar(
                 select(CitizenSession)
                 .where(CitizenSession.user_ref == task.user_ref)
                 .order_by(CitizenSession.last_seen_at.desc())
@@ -259,8 +274,11 @@ async def _post_note(task: CitizenTask, text: str | None = None) -> None:
             )
         if session_row is None:
             return
-        db.add(CitizenMessage(session_id=session_row.id, role="system", content=text))
-        await db.commit()
+        session.add(CitizenMessage(session_id=session_row.id, role="system", content=text))
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
 
 
 async def open_request(
@@ -275,11 +293,12 @@ async def open_request(
     session_id: str | None = None,
     language: str = "en",
     unread: bool = False,
+    db: AsyncSession | None = None,
 ) -> CitizenTask:
     """Record a request the citizen just sent; note it in the chat it was sent from."""
     now = utcnow()
-    async with get_database().session() as db:
-        task = await db.scalar(
+    async with _db_scope(db) as (session, should_commit):
+        task = await session.scalar(
             select(CitizenTask).where(
                 CitizenTask.kind == kind, CitizenTask.external_ref == external_ref
             )
@@ -292,7 +311,7 @@ async def open_request(
                 external_ref=external_ref,
                 created_at=now,
             )
-            db.add(task)
+            session.add(task)
         task.title = title
         task.detail = {**(task.detail or {}), **detail}
         task.state = state
@@ -303,10 +322,13 @@ async def open_request(
         task.unread = task.unread or unread
         task.updated_at = now
         task.closed_at = now if state in CLOSED_STATES else None
-        await db.commit()
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
     # Sent from a chat: say so there. Sent from a form: the request list shows it.
     if session_id:
-        await _post_note(task)
+        await _post_note(task, db=db)
     return task
 
 
@@ -319,12 +341,13 @@ async def apply_update(
     detail: dict[str, Any] | None = None,
     from_citizen: bool = False,
     session_id: str | None = None,
+    db: AsyncSession | None = None,
 ) -> CitizenTask | None:
     """Apply a change to a request. A change an officer made is marked unread and noted in the
     citizen's chat; the same state arriving again changes nothing."""
     now = utcnow()
-    async with get_database().session() as db:
-        task = await db.scalar(
+    async with _db_scope(db) as (session, should_commit):
+        task = await session.scalar(
             select(CitizenTask).where(
                 CitizenTask.kind == kind, CitizenTask.external_ref == external_ref
             )
@@ -347,11 +370,14 @@ async def apply_update(
         task.closed_at = (task.closed_at or now) if state in CLOSED_STATES else None
         task.unread = task.unread or not from_citizen
         if left_citizen:
-            await withdraw_choices(db, new_detail.get("choices") or [])
+            await withdraw_choices(session, new_detail.get("choices") or [])
             task.detail = {key: value for key, value in new_detail.items() if key != "choices"}
-        await db.commit()
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
     if changed_state and not from_citizen:
-        await _post_note(task)
+        await _post_note(task, db=db)
     return task
 
 

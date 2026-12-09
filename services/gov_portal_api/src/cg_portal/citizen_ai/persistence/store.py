@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +23,15 @@ from cg_portal.models import (
 from cg_portal.policies import read_value
 
 MAX_TRIP_FACTS = 10
+
+
+@asynccontextmanager
+async def _db_scope(db: AsyncSession | None) -> AsyncIterator[tuple[AsyncSession, bool]]:
+    if db is not None:
+        yield db, False
+        return
+    async with get_database().session() as session:
+        yield session, True
 
 
 @dataclass
@@ -79,13 +90,15 @@ async def get_or_create_session(
         return row, vault
 
 
-async def chat_for_background(owner_ref: str, language: str, title: str) -> str:
+async def chat_for_background(
+    owner_ref: str, language: str, title: str, *, db: AsyncSession | None = None
+) -> str:
     """The chat a background update goes to: the citizen's latest, or a new one titled for it.
 
     A new chat starts with an empty vault, since the citizen's NIC is only known when they are
     signed in; the vault is sealed without it."""
-    async with get_database().session() as db:
-        latest = await db.scalar(
+    async with _db_scope(db) as (session, should_commit):
+        latest = await session.scalar(
             select(CitizenSession)
             .where(CitizenSession.user_ref == owner_ref)
             .order_by(CitizenSession.last_seen_at.desc())
@@ -103,10 +116,13 @@ async def chat_for_background(owner_ref: str, language: str, title: str) -> str:
             summarized_up_to_id=0,
             created_at=now,
             last_seen_at=now,
-            expires_at=now + await _chat_lifetime(db),
+            expires_at=now + await _chat_lifetime(session),
         )
-        db.add(row)
-        await db.commit()
+        session.add(row)
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
         return row.id
 
 
@@ -155,10 +171,12 @@ async def append_message(
         return msg
 
 
-async def load_messages(session_id: str, limit: int = 100) -> list[CitizenMessage]:
+async def load_messages(
+    session_id: str, limit: int = 100, *, db: AsyncSession | None = None
+) -> list[CitizenMessage]:
     """Load a session's latest messages, oldest first."""
-    async with get_database().session() as db:
-        rows = await db.scalars(
+    async with _db_scope(db) as (session, _):
+        rows = await session.scalars(
             select(CitizenMessage)
             .where(CitizenMessage.session_id == session_id)
             .order_by(CitizenMessage.id.desc())
@@ -175,12 +193,18 @@ async def create_pending_action(
 
 
 async def create_pending_for(
-    owner_ref: str, session_id: str, tool: str, args: dict[str, Any], summary: str
+    owner_ref: str,
+    session_id: str,
+    tool: str,
+    args: dict[str, Any],
+    summary: str,
+    *,
+    db: AsyncSession | None = None,
 ) -> PendingBooking:
     """A proposal for a citizen who is not in the chat: the background agent prepares it, and
     only the citizen's own Confirm runs it."""
     action_id = new_id("pbk")
-    async with get_database().session() as db:
+    async with _db_scope(db) as (session, should_commit):
         row = CitizenPendingAction(
             id=action_id,
             session_id=session_id,
@@ -190,8 +214,11 @@ async def create_pending_for(
             summary=summary,
             status="pending",
         )
-        db.add(row)
-        await db.commit()
+        session.add(row)
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
     return PendingBooking(id=action_id, tool=tool, args=args, summary=summary)
 
 
@@ -370,10 +397,12 @@ async def latest_session_for_user(owner_ref: str) -> CitizenSession | None:
     return None
 
 
-async def get_or_create_memory(owner_ref: str, preferred_language: str = "en") -> CitizenMemory:
+async def get_or_create_memory(
+    owner_ref: str, preferred_language: str = "en", *, db: AsyncSession | None = None
+) -> CitizenMemory:
     """Load or create scoped cross-session shared memory for a citizen user_ref."""
-    async with get_database().session() as db:
-        memory = await db.get(CitizenMemory, owner_ref)
+    async with _db_scope(db) as (session, should_commit):
+        memory = await session.get(CitizenMemory, owner_ref)
         if memory is None:
             memory = CitizenMemory(
                 user_ref=owner_ref,
@@ -381,9 +410,12 @@ async def get_or_create_memory(owner_ref: str, preferred_language: str = "en") -
                 companion_aliases=[],
                 trip_facts=[],
             )
-            db.add(memory)
-            await db.commit()
-            await db.refresh(memory)
+            session.add(memory)
+            if should_commit:
+                await session.commit()
+                await session.refresh(memory)
+            else:
+                await session.flush()
         return memory
 
 

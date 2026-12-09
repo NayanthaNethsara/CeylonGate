@@ -28,7 +28,7 @@ async def handle_case_update(session: AsyncSession, event: dict[str, Any]) -> No
     if route is None or route.partner_id != body["partner_id"]:
         logger.warning("case update %s has no matching route; skipped", event["event_id"])
         return
-    await sync_route(session, route, body["state"], body["status_message"])
+    await sync_route(session, route, body["state"], body["status_message"], commit=False)
     if route.partner_id.startswith("usr_"):
         add_event(
             session,
@@ -57,8 +57,9 @@ async def handle_case_update(session: AsyncSession, event: dict[str, Any]) -> No
                     "state": body["state"],
                     "status_message": body["status_message"],
                 },
+                commit=False,
             )
-    # The audit append commits, together with the citizen event above.
+    # Joined with the consumer's ProcessedEvent transaction so nothing commits twice.
     await append_audit(
         session,
         actor_type="system",
@@ -67,4 +68,5 @@ async def handle_case_update(session: AsyncSession, event: dict[str, Any]) -> No
         resource=body["task_id"],
         outcome="allowed",
         details={"state": body["state"], "case_id": body["case_id"], "skill": body["skill"]},
+        commit=False,
     )

@@ -541,9 +541,10 @@ async def handle_a2a_async_update(
         state=state,
         status_message=status_message or "",
         detail=detail,
+        db=session,
     )
     if task is not None:
-        await prepare_counter_offer(owner_ref, task)
+        await prepare_counter_offer(owner_ref, task, session=session)
     text = (note_text(task) if task else None) or " · ".join(
         part for part in (f"Government update for {skill} ({state})", status_message) if part
     )
@@ -568,7 +569,7 @@ async def handle_refund_decided(
     session: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """The warden decided a closure refund: update the request, note it in chat, and message."""
-    task = await apply_update(kind=REFUND, external_ref=refund_id, state=status)
+    task = await apply_update(kind=REFUND, external_ref=refund_id, state=status, db=session)
     text = (note_text(task) if task else None) or f"Refund for permit {permit_no}: {status}"
     await _notify_update(
         session,

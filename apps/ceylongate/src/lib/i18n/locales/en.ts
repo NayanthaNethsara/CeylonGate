@@ -1376,6 +1376,7 @@ export const en = {
   "staff.assist.otpDesc":
     "Ask the citizen to read the 6-digit code sent to their registered mobile.",
   "staff.assist.otpLabel": "6-digit code",
+  "staff.assist.demoCode": "Demo: no SMS is sent yet. Use code {code}.",
   "staff.assist.verifyButton": "Verify & open counter",
   "staff.assist.verifying": "Verifying…",
   "staff.assist.activeBanner": "Assisting {name}",
@@ -1385,6 +1386,10 @@ export const en = {
   "staff.assist.largeTextOff": "Large text: Off",
   "staff.assist.endSession": "End session",
   "staff.assist.newCitizen": "New citizen",
+  "staff.assist.emptyTitle": "What does the citizen need?",
+  "staff.assist.emptyBody":
+    "Type or speak their request in their own words. The reply follows the language they use, and nothing is booked until you confirm.",
+  "staff.assist.endedTitle": "Session ended",
   "staff.assist.blockedNotice":
     "Consent changes, deleting assistant memory, and full data export are disabled at the counter. Citizens manage those from their own account.",
   "staff.assist.receiptsTitle": "Counter receipts",
@@ -1393,7 +1398,8 @@ export const en = {
   "staff.assist.noReceipts": "No actions confirmed yet in this session.",
   "staff.assist.printReceipts": "Print receipt",
   "staff.assist.receiptMeta": "Receipt {id} · Officer {officer} · {time}",
-  "staff.assist.sessionEnded": "This counter session has ended ({status}).",
+  "staff.assist.sessionEnded":
+    "The conversation is closed and cleared from this screen. Print the receipts if needed, then start the next citizen.",
   "staff.activity.title": "My activity",
   "staff.activity.description":
     "Everything you changed, as the audit log recorded it under your name.",

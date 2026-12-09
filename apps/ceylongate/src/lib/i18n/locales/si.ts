@@ -1341,6 +1341,7 @@ export const si = {
   "staff.assist.otpTitle": "SMS තහවුරු කිරීමේ කේතය ඇතුළත් කරන්න",
   "staff.assist.otpDesc": "ලියාපදිංචි දුරකථනයට ලැබුණු ඉලක්කම් 6 කේතය පුරවැසියාගෙන් අසා ඇතුළත් කරන්න.",
   "staff.assist.otpLabel": "ඉලක්කම් 6 කේතය",
+  "staff.assist.demoCode": "ආදර්ශනය: තවම SMS යවන්නේ නැත. කේතය {code} භාවිතා කරන්න.",
   "staff.assist.verifyButton": "තහවුරු කර කවුන්ටරය අරඹන්න",
   "staff.assist.verifying": "තහවුරු කරමින්…",
   "staff.assist.activeBanner": "{name} සඳහා සහාය වෙමින්",
@@ -1350,6 +1351,10 @@ export const si = {
   "staff.assist.largeTextOff": "විශාල අකුරු: අක්‍රීයයි",
   "staff.assist.endSession": "සැසිය අවසන් කරන්න",
   "staff.assist.newCitizen": "නව පුරවැසියෙක්",
+  "staff.assist.emptyTitle": "පුරවැසියාට අවශ්‍ය කුමක්ද?",
+  "staff.assist.emptyBody":
+    "ඔවුන්ගේම වචනවලින් ඉල්ලීම ටයිප් කරන්න හෝ කියන්න. පිළිතුර ඔවුන් භාවිතා කරන භාෂාවෙන් ලැබේ. ඔබ තහවුරු කරන තුරු කිසිවක් වෙන් නොකෙරේ.",
+  "staff.assist.endedTitle": "සැසිය අවසන්",
   "staff.assist.blockedNotice":
     "අවසර වෙනස් කිරීම, මතකය මැකීම සහ දත්ත බාගැනීම කවුන්ටරයේදී අවහිර කර ඇත. පුරවැසියන් එය තමන්ගේ ගිණුමෙන් කළ යුතුය.",
   "staff.assist.receiptsTitle": "කවුන්ටර රිසිට්පත්",
@@ -1357,7 +1362,8 @@ export const si = {
   "staff.assist.noReceipts": "මෙම සැසියේ තවම කිසිදු ක්‍රියාවක් තහවුරු කර නැත.",
   "staff.assist.printReceipts": "රිසිට්පත මුද්‍රණය කරන්න",
   "staff.assist.receiptMeta": "රිසිට්පත {id} · නිලධාරී {officer} · {time}",
-  "staff.assist.sessionEnded": "මෙම කවුන්ටර සැසිය අවසන් වී ඇත ({status}).",
+  "staff.assist.sessionEnded":
+    "සංවාදය වසා මෙම තිරයෙන් ඉවත් කර ඇත. අවශ්‍ය නම් රිසිට්පත් මුද්‍රණය කර ඊළඟ පුරවැසියා ආරම්භ කරන්න.",
   "staff.activity.title": "මගේ ක්‍රියාකාරකම්",
   "staff.activity.description": "ඔබ කළ සියලු වෙනස්කම්, විගණන ලොගයේ ඔබගේ නමින් සටහන් වූ පරිදි.",
   "staff.activity.listTitle": "ඔබගේ සටහන් වූ ක්‍රියා",

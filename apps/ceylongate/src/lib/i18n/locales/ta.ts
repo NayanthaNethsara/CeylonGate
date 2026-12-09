@@ -1386,6 +1386,7 @@ export const ta = {
   "staff.assist.otpDesc":
     "பதிவு செய்யப்பட்ட தொலைபேசிக்கு அனுப்பப்பட்ட 6 இலக்கக் குறியீட்டை குடிமகனிடம் கேட்டு உள்ளிடவும்.",
   "staff.assist.otpLabel": "6 இலக்கக் குறியீடு",
+  "staff.assist.demoCode": "செயல்விளக்கம்: இன்னும் SMS அனுப்பப்படவில்லை. குறியீடு {code} ஐப் பயன்படுத்தவும்.",
   "staff.assist.verifyButton": "சரிபார்த்து முகப்பைத் திற",
   "staff.assist.verifying": "சரிபார்க்கிறது…",
   "staff.assist.activeBanner": "{name} க்கு உதவுகிறது",
@@ -1395,6 +1396,10 @@ export const ta = {
   "staff.assist.largeTextOff": "பெரிய எழுத்து: நிறுத்தம்",
   "staff.assist.endSession": "அமர்வை முடி",
   "staff.assist.newCitizen": "புதிய குடிமகன்",
+  "staff.assist.emptyTitle": "குடிமகனுக்கு என்ன தேவை?",
+  "staff.assist.emptyBody":
+    "அவர்களின் சொந்த வார்த்தைகளில் கோரிக்கையைத் தட்டச்சு செய்யவும் அல்லது பேசவும். பதில் அவர்கள் பயன்படுத்தும் மொழியில் வரும். நீங்கள் உறுதிப்படுத்தும் வரை எதுவும் பதிவு செய்யப்படாது.",
+  "staff.assist.endedTitle": "அமர்வு முடிந்தது",
   "staff.assist.blockedNotice":
     "சம்மத மாற்றங்கள், நினைவக நீக்கம் மற்றும் தரவு ஏற்றுமதி முகப்பில் தடுக்கப்பட்டுள்ளன. குடிமக்கள் தங்கள் கணக்கிலிருந்து இவற்றைச் செய்ய வேண்டும்.",
   "staff.assist.receiptsTitle": "முகப்பு ரசீதுகள்",
@@ -1403,7 +1408,8 @@ export const ta = {
   "staff.assist.noReceipts": "இந்த அமர்வில் இன்னும் எந்த செயலும் உறுதிப்படுத்தப்படவில்லை.",
   "staff.assist.printReceipts": "ரசீதை அச்சிடு",
   "staff.assist.receiptMeta": "ரசீது {id} · அதிகாரி {officer} · {time}",
-  "staff.assist.sessionEnded": "இந்த முகப்பு அமர்வு முடிந்துவிட்டது ({status}).",
+  "staff.assist.sessionEnded":
+    "உரையாடல் மூடப்பட்டு இந்தத் திரையிலிருந்து அகற்றப்பட்டது. தேவைப்பட்டால் ரசீதுகளை அச்சிட்டு, அடுத்த குடிமகனைத் தொடங்கவும்.",
   "staff.activity.title": "எனது செயல்பாடுகள்",
   "staff.activity.description": "நீங்கள் செய்த ஒவ்வொரு மாற்றமும், தணிக்கைப் பதிவில் உங்கள் பெயரில் பதிவானபடி.",
   "staff.activity.listTitle": "உங்கள் பதிவான செயல்கள்",

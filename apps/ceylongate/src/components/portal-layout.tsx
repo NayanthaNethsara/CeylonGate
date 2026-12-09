@@ -34,7 +34,7 @@ export type PortalNav = {
 
 export const SANDBOX_NOTICE = "Prototype. Ministry systems are sandboxed.";
 
-function SkipToContent() {
+export function SkipToContent() {
   const { t } = useI18n();
   return (
     <a

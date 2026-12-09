@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
+import { Building, Landmark, Loader2Icon, UserRound, type LucideIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -32,6 +33,7 @@ type LoginField = {
 
 type AudienceConfig = {
   labelKey: TranslationKey;
+  icon: LucideIcon;
   destination: string;
   hintKey: TranslationKey;
   fields: LoginField[];
@@ -41,6 +43,7 @@ type AudienceConfig = {
 const AUDIENCES: Record<Audience, AudienceConfig> = {
   citizen: {
     labelKey: "login.audience.citizen",
+    icon: UserRound,
     destination: "/citizen/services",
     hintKey: "login.hint.citizen",
     fields: [
@@ -57,6 +60,7 @@ const AUDIENCES: Record<Audience, AudienceConfig> = {
   },
   staff: {
     labelKey: "login.audience.staff",
+    icon: Landmark,
     destination: "/staff",
     hintKey: "login.hint.staff",
     fields: [
@@ -94,6 +98,7 @@ const AUDIENCES: Record<Audience, AudienceConfig> = {
   },
   partner: {
     labelKey: "login.audience.partner",
+    icon: Building,
     destination: "/partner",
     hintKey: "login.hint.partner",
     fields: [
@@ -121,10 +126,8 @@ const AUDIENCES: Record<Audience, AudienceConfig> = {
 };
 
 /**
- * Sign-in form with an audience switcher. In demo mode every audience's form is
- * stacked in the same grid cell and only the active one is visible, so the card
- * keeps the height of the tallest form and nothing on the page moves when the
- * tab changes.
+ * Sign-in form with an audience switcher. The page column is top-aligned, so a
+ * shorter or taller form for another audience only moves what sits below it.
  */
 export function SignInForm({ audiences }: { audiences: Audience[] }) {
   const navigate = useNavigate();
@@ -161,7 +164,7 @@ export function SignInForm({ audiences }: { audiences: Audience[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {audiences.length > 1 && (
         <Tabs
           value={audienceValue}
@@ -171,14 +174,23 @@ export function SignInForm({ audiences }: { audiences: Audience[] }) {
           }}
         >
           <TabsList
-            className="grid w-full"
+            aria-label={t("login.cardDescription")}
+            className="grid h-11 w-full"
             style={{ gridTemplateColumns: `repeat(${audiences.length}, minmax(0, 1fr))` }}
           >
-            {audiences.map((value) => (
-              <TabsTrigger key={value} value={value}>
-                {t(AUDIENCES[value].labelKey)}
-              </TabsTrigger>
-            ))}
+            {audiences.map((value) => {
+              const Icon = AUDIENCES[value].icon;
+              return (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="h-full gap-1.5 px-2 text-[13px] font-medium tracking-normal normal-case data-active:shadow-xs"
+                >
+                  <Icon aria-hidden="true" />
+                  {t(AUDIENCES[value].labelKey)}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
         </Tabs>
       )}
@@ -208,25 +220,12 @@ export function SignInForm({ audiences }: { audiences: Audience[] }) {
         </p>
       )}
       {identityServer ? null : (
-        <div className="grid">
-          {audiences.map((value) => {
-            const active = value === audienceValue;
-            return (
-              <div
-                key={value}
-                className={`col-start-1 row-start-1 ${active ? "" : "invisible"}`}
-                aria-hidden={!active}
-                inert={!active}
-              >
-                <DemoForm
-                  audience={value}
-                  onError={setSignInError}
-                  onSignedIn={(token) => handleSignedIn(token)}
-                />
-              </div>
-            );
-          })}
-        </div>
+        <DemoForm
+          key={audienceValue}
+          audience={audienceValue}
+          onError={setSignInError}
+          onSignedIn={(token) => handleSignedIn(token)}
+        />
       )}
     </div>
   );
@@ -264,7 +263,7 @@ function DemoForm({
 
   return (
     <form onSubmit={(event) => void submit(event)}>
-      <FieldGroup className="gap-4">
+      <FieldGroup className="gap-5">
         {demoListId && (
           <datalist id={demoListId}>
             {config.demoAccounts.map((account) => (
@@ -301,25 +300,33 @@ function DemoForm({
               />
             )}
             {index === 0 && config.demoAccounts.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] text-muted-foreground">{t("login.demoProfiles")}</span>
-                {config.demoAccounts.map((account) => (
-                  <Button
-                    key={account.value}
-                    type="button"
-                    size="xs"
-                    variant={identity === account.value ? "secondary" : "outline"}
-                    onClick={() => setIdentity(account.value)}
-                  >
-                    {account.label}
-                  </Button>
-                ))}
+              <div className="flex flex-col gap-2 pt-1">
+                <span className="text-xs text-muted-foreground">{t("login.demoProfiles")}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {config.demoAccounts.map((account) => {
+                    const active = identity === account.value;
+                    return (
+                      <Button
+                        key={account.value}
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        aria-pressed={active}
+                        onClick={() => setIdentity(account.value)}
+                        className="font-medium tracking-normal normal-case aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90"
+                      >
+                        {account.label}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </Field>
         ))}
-        <Field>
-          <Button type="submit" size="lg" disabled={signingIn}>
+        <Field className="pt-1">
+          <Button type="submit" size="lg" className="w-full" disabled={signingIn}>
+            {signingIn && <Loader2Icon className="animate-spin" aria-hidden="true" />}
             {signingIn ? t("login.submitting") : t("login.submit")}
           </Button>
           <FieldDescription className="text-xs">{t(config.hintKey)}</FieldDescription>

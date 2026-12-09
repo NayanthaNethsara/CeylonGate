@@ -1,119 +1,169 @@
 import type { ReactNode } from "react";
-import { GovernmentLine } from "@/components/brand";
+import { Link } from "react-router";
+import { ArrowLeft } from "lucide-react";
+import sigiriyaArt from "@/assets/sigiriya-login-backdrop.jpg";
+import { Brand, BrandText, GovernmentLine, IdentityStrip } from "@/components/brand";
 import { LanguageSwitcher } from "@/components/language-switcher";
-import { GovHeader, PortalShell } from "@/components/portal-layout";
+import { SkipToContent } from "@/components/portal-layout";
 import { Eyebrow } from "@/components/typography";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
-/**
- * Frame for the signed-out pages (sign in, get access, partner application):
- * explanatory text on the left, the working panel on the right, with wide
- * side margins and a clear gap between the two columns.
- */
-export function AuthShell({
-  intro,
-  backdrop,
-  children,
-}: {
-  intro: ReactNode;
-  backdrop?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <SignedOutFrame
-      backdrop={backdrop}
-      className={cn(
-        "relative z-10 grid content-start items-start gap-6 sm:gap-10 lg:justify-between",
-        backdrop
-          ? "lg:grid-cols-[minmax(0,1fr)_minmax(420px,500px)] lg:items-center lg:gap-8 xl:gap-10"
-          : "lg:grid-cols-[minmax(0,560px)_minmax(380px,440px)] lg:gap-24 lg:pt-[10vh]",
-      )}
-    >
-      <section
-        className={cn(
-          "flex flex-col gap-3 sm:gap-4",
-          backdrop
-            ? "max-w-[34rem] max-lg:[text-shadow:0_1px_12px_rgb(255_255_255/0.95)] lg:max-w-none lg:pl-[12%] xl:pl-[14%] dark:max-lg:[text-shadow:0_1px_12px_rgb(0_0_0/0.85)]"
-            : "lg:pt-4",
-        )}
-      >
-        {intro}
-      </section>
-      <div className="min-w-0">{children}</div>
-    </SignedOutFrame>
-  );
-}
+const COLUMN_WIDTH = {
+  narrow: "max-w-[440px]",
+  medium: "max-w-[520px]",
+  wide: "max-w-[680px]",
+  /** Sign in: headline above the card, side by side with it from `xl` up. */
+  hero: "max-w-[440px] mx-auto xl:grid xl:max-w-[1320px] xl:grid-cols-[minmax(0,1fr)_420px] xl:items-center xl:justify-between xl:gap-x-16",
+} as const;
 
-/** Header, footer and side margins shared by every signed-out page. */
-export function SignedOutFrame({
-  className = "",
-  backdrop,
+/**
+ * Frame for every signed-out page (sign in, get access, partner application,
+ * sign-in callback): the Sigiriya art fills the page and fades into the
+ * background, with one centred column floating in the open sky.
+ */
+export function AuthLayout({
+  width = "narrow",
   children,
 }: {
-  className?: string;
-  backdrop?: ReactNode;
+  width?: keyof typeof COLUMN_WIDTH;
   children: ReactNode;
 }) {
   const { locale, t } = useI18n();
   return (
-    <PortalShell
-      backdrop={backdrop}
-      header={
-        <GovHeader
-          subtitle={<GovernmentLine />}
-          className={backdrop ? "border-b-0 bg-transparent backdrop-blur-none" : undefined}
-        >
-          <LanguageSwitcher />
-        </GovHeader>
-      }
-      footer={
-        <>
-          <span>{t("common.sandboxNotice")}</span>
-          <span>{t("common.privacyNotice")}</span>
-        </>
-      }
-    >
+    <div className="relative isolate flex min-h-dvh flex-col">
+      <AuthBackdrop hero={width === "hero"} />
+      <SkipToContent />
+      <IdentityStrip />
+      <header className="flex items-center justify-between gap-3 px-5 py-3 sm:px-8 sm:py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Brand />
+          <span className="hidden border-l border-foreground/15 pl-3 lg:inline">
+            <GovernmentLine />
+          </span>
+        </div>
+        <LanguageSwitcher />
+      </header>
       <main
         id="main-content"
         tabIndex={-1}
         lang={locale}
         className={cn(
-          "relative z-10 mx-auto w-full flex-1 px-4 py-6 sm:px-10 sm:py-10 lg:py-14",
-          backdrop
-            ? "max-w-[1600px] lg:pr-8 lg:pl-12 xl:pr-10 xl:pl-16"
-            : "max-w-[1440px] lg:px-16 xl:px-24",
-          className,
+          "flex flex-1 flex-col items-center px-4 pt-6 pb-16 outline-none sm:px-8 sm:pt-[max(2rem,6vh)] sm:pb-24",
+          // The art is sized by the screen height, so the rock ends near 52vh and
+          // the text tucks in beside it, over the faded forest:
+          // the headline starts just past it and the card sits on the right.
+          width === "hero" &&
+            "xl:items-stretch xl:justify-center xl:pt-4 xl:pr-[max(2rem,4vw)] xl:pb-20 xl:pl-[max(3vw,42vh)]",
         )}
       >
-        {children}
+        <div className={cn("flex w-full flex-col gap-6", COLUMN_WIDTH[width])}>{children}</div>
       </main>
-    </PortalShell>
+      <footer className="flex flex-wrap gap-x-6 gap-y-1 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] text-xs text-white/90 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] sm:px-8">
+        <span>{t("common.sandboxNotice")}</span>
+        <span>{t("common.privacyNotice")}</span>
+      </footer>
+    </div>
   );
 }
 
-export function AuthIntro({
+/**
+ * Fixed art behind the page. From `lg` it is sized by the screen height and
+ * anchored bottom-left, starting just below the header so the fresco never runs
+ * up behind it; its right side fades into the background instead of being
+ * cropped on wide screens. Smaller screens show only the rock and forest as a
+ * band along the bottom.
+ */
+function AuthBackdrop({ hero }: { hero: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-background select-none"
+    >
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 h-[42vh] [mask-image:linear-gradient(to_bottom,transparent_30%,black_72%)]",
+          "lg:right-auto lg:aspect-[2720/1530] lg:h-[calc(100%-3.5rem)] lg:[mask-image:linear-gradient(to_right,black_55%,transparent_98%),linear-gradient(to_bottom,transparent,black_14%)] lg:[mask-composite:intersect]",
+        )}
+      >
+        <img
+          src={sigiriyaArt}
+          alt=""
+          decoding="async"
+          fetchPriority="high"
+          className="size-full object-cover object-[left_bottom] saturate-[0.92]"
+        />
+        {/* Shade along the bottom for the white footer text. */}
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#1c0f0c]/55 to-transparent" />
+      </div>
+      {/* Soft light behind the centre column keeps text crisp where the art is busiest. */}
+      <div
+        className={cn(
+          "absolute inset-0 hidden bg-[radial-gradient(ellipse_38%_55%_at_50%_42%,var(--background)_20%,transparent_100%)] opacity-80 lg:block",
+          hero &&
+            "xl:bg-[radial-gradient(ellipse_36%_46%_at_40%_50%,var(--background)_30%,transparent_100%)] xl:opacity-90",
+        )}
+      />
+    </div>
+  );
+}
+
+/** The frosted panel that holds each page's working content. */
+export function AuthCard({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <section
+      className={cn(
+        "flex flex-col gap-6 bg-background/90 p-5 shadow-[0_30px_80px_-30px_rgb(28_15_12/0.35)] ring-1 ring-foreground/[0.06] backdrop-blur-xl sm:p-8",
+        className,
+      )}
+    >
+      {children}
+    </section>
+  );
+}
+
+/** Heading at the top of a card: optional back link, eyebrow, title and lead text. */
+export function AuthHeading({
+  backTo,
+  backLabel,
   eyebrow,
   title,
   description,
-  children,
+  level = 1,
 }: {
-  eyebrow: string;
+  backTo?: string;
+  backLabel?: string;
+  eyebrow?: string;
   title: string;
-  description: string;
-  children?: ReactNode;
+  description?: string;
+  level?: 1 | 2;
 }) {
+  const Heading = level === 1 ? "h1" : "h2";
   return (
-    <>
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h1 className="text-[clamp(2rem,1.5rem+2.2vw,3.25rem)] leading-[1.15] font-semibold tracking-[-0.02em] text-balance">
-        {title}
-      </h1>
-      {/* Phones keep only the title above the form; the rest appears from sm/lg up. */}
-      <p className="hidden text-base leading-relaxed text-muted-foreground sm:block sm:text-lg">
-        {description}
-      </p>
-      {children && <div className="hidden flex-col gap-5 lg:flex">{children}</div>}
-    </>
+    <header className="flex flex-col gap-1.5">
+      {backTo && backLabel && (
+        <Link
+          to={backTo}
+          className="mb-3 inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          {backLabel}
+        </Link>
+      )}
+      {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
+      <Heading
+        className={cn(
+          "leading-[1.15] font-semibold tracking-[-0.02em] text-balance",
+          level === 1 ? "text-[1.625rem] sm:text-[1.875rem]" : "text-xl sm:text-2xl",
+        )}
+      >
+        <BrandText>{title}</BrandText>
+      </Heading>
+      {description && (
+        <p className="text-[15px] leading-relaxed text-muted-foreground">
+          <BrandText>{description}</BrandText>
+        </p>
+      )}
+    </header>
   );
 }

@@ -1,15 +1,12 @@
-import json
-import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import new_id
 from cg_common.internal import Actor
 from cg_common.parks import block_label, park_for_office
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import Grant
@@ -17,61 +14,30 @@ from cg_portal.clients import gateway
 from cg_portal.demand import HORIZON_DAYS
 from cg_portal.models import StateChange
 from cg_portal.repositories import StateChangeRepository
+from cg_portal.services.field_changes import (
+    Effect,
+    OfficerTurn,
+    OfficerTurnInput,
+    ParsedChange,
+    ParsedChanges,
+    check_changes,
+    compute_effects,
+    detect_language,
+)
 
-PROMPT = (Path(__file__).parent.parent / "prompts" / "command_box.md").read_text()
 NOT_UNDERSTOOD = "I could not understand this. Please rephrase."
 SERVICES = ("wildlife", "railways")
-# Earlier turns of a conversation sent back to the model, newest last.
+# Earlier turns of a conversation the assistant sees, newest last.
 CONTEXT_TURNS = 6
-SINHALA = re.compile(r"[\u0D80-\u0DFF]")
-TAMIL = re.compile(r"[\u0B80-\u0BFF]")
-STOPPING = ("close_block", "cancel_run", "delay_run")
 
-
-def detect_language(text: str) -> Literal["si", "ta", "en"]:
-    """The officer's language, read from the script they typed in. Romanised text is "en"."""
-    if SINHALA.search(text):
-        return "si"
-    if TAMIL.search(text):
-        return "ta"
-    return "en"
-
-
-class ParsedChange(BaseModel):
-    service: Literal["wildlife", "railways"]
-    action: Literal[
-        "close_block",
-        "open_block",
-        "cancel_run",
-        "restore_run",
-        "delay_run",
-        "add_carriage",
-        "update_fare",
-        "generate_runs",
-        "no_change",
-    ]
-    target: str = Field(pattern=r"^([a-z]+-b\d+|\d{4})$")
-    from_date: date | None = None
-    to_date: date | None = None
-    delay_minutes: int | None = None
-    seats: int | None = None
-    travel_class: Literal["first", "second", "observation"] | None = None
-    fare_lkr: int | None = None
-    days: int | None = None
-    reason: str | None = None
-    interpretation: str
-
-    @model_validator(mode="after")
-    def target_fits_service(self) -> "ParsedChange":
-        if (self.service == "railways") != self.target.isdigit():
-            raise ValueError("Railway changes name a train number; park changes name a block")
-        return self
-
-
-class ParsedChanges(BaseModel):
-    changes: list[ParsedChange]
-    # A short answer to the officer in their language: what will happen, or one question.
-    reply: str = ""
+# Re-exported for callers that import them from here.
+__all__ = [
+    "Effect",
+    "ParsedChange",
+    "ParsedChanges",
+    "check_changes",
+    "detect_language",
+]
 
 
 class InterpretIn(BaseModel):
@@ -80,13 +46,6 @@ class InterpretIn(BaseModel):
     conversation_id: str | None = None
     # Detected from the text when left out.
     language: Literal["si", "ta", "en"] | None = None
-
-
-class Effect(BaseModel):
-    target: str
-    total: int
-    partner: int
-    citizen: int
 
 
 class StateChangeOut(BaseModel):
@@ -103,6 +62,8 @@ class StateChangeOut(BaseModel):
     reply: str | None = None
     # Checks the officer should look at before publishing (past dates, missing reason, ...).
     warnings: list[str] = []
+    # What the assistant looked up or changed to answer: {"tool", "status", "detail"}.
+    steps: list[dict[str, str]] = []
     officer_name: str | None = None
     created_at: datetime
     published_at: datetime | None
@@ -139,57 +100,13 @@ class TrainStatusOut(BaseModel):
     cancel_reason: str | None = None
 
 
-async def compute_effects(changes: list[ParsedChange]) -> list[Effect]:
-    effects = []
-    for change in changes:
-        if change.action in ("close_block", "cancel_run") and change.from_date:
-            affected = await gateway(
-                "GET",
-                "/internal/state-changes/effect",
-                params={
-                    "service": change.service,
-                    "target": change.target,
-                    "date_from": change.from_date.isoformat(),
-                    "date_to": (change.to_date or change.from_date).isoformat(),
-                },
-            )
-            effects.append(
-                Effect(
-                    target=change.target,
-                    total=affected["total"],
-                    partner=affected["partner"],
-                    citizen=affected["citizen"],
-                )
-            )
-    return effects
-
-
-def check_changes(changes: list[ParsedChange], today: date) -> list[str]:
-    """Plain checks the model is not trusted with."""
-    warnings: list[str] = []
-    for change in changes:
-        if change.action == "no_change":
-            continue
-        name = _target_name(change.target)
-        if change.from_date and change.from_date < today:
-            warnings.append(f"{name}: the start date {change.from_date} is in the past.")
-        if change.from_date and change.to_date and change.to_date < change.from_date:
-            warnings.append(f"{name}: the end date is before the start date.")
-        if change.action in STOPPING and not (change.reason or "").strip():
-            warnings.append(f"{name}: add a reason; the public and partners see it.")
-    return warnings
-
-
-def _target_name(target: str) -> str:
-    return f"Train {target}" if target.isdigit() else block_label(target)
-
-
 async def serialize_state_change(
     record: StateChange, *, today: date | None = None, officer_name: str | None = None
 ) -> StateChangeOut:
     changes = [ParsedChange.model_validate(item) for item in record.parsed]
     draft = record.status == "draft"
-    warnings = list(record.result.get("dropped", [])) if draft else []
+    open_turn = draft or record.status == "answered"
+    warnings = list(record.result.get("dropped", [])) if open_turn else []
     if draft and today is not None:
         warnings += check_changes(changes, today)
     return StateChangeOut(
@@ -204,6 +121,7 @@ async def serialize_state_change(
         message=None if changes else (record.result.get("reply") or NOT_UNDERSTOOD),
         reply=record.result.get("reply"),
         warnings=warnings,
+        steps=list(record.result.get("steps", [])),
         officer_name=officer_name,
         created_at=record.created_at,
         published_at=record.published_at,
@@ -303,11 +221,23 @@ async def _field_state(grant: Grant, today: date) -> tuple[str, set[str]]:
     return "\n".join(lines), {str(train["train_no"]) for train in catalogue}
 
 
-def _turn_line(record: StateChange) -> str:
+def _assistant_line(record: StateChange) -> str:
+    """What the assistant said for an earlier message, with what became of its draft."""
     said = record.result.get("reply") or "; ".join(
         str(item.get("interpretation", "")) for item in record.parsed
     )
-    return f"Officer: {record.raw_text}\nYou: {said or NOT_UNDERSTOOD} [{record.status}]"
+    if record.parsed:
+        drafted = "; ".join(str(item.get("interpretation", "")) for item in record.parsed)
+        said = f"{said}\n[Draft: {drafted}. Status: {record.status}]"
+    return said or NOT_UNDERSTOOD
+
+
+def _conversation_status(items: list[StateChange]) -> str:
+    statuses = {item.status for item in items}
+    for status in ("draft", "confirmed", "cancelled"):
+        if status in statuses:
+            return status
+    return "answered"
 
 
 async def interpret_command(
@@ -316,10 +246,11 @@ async def interpret_command(
     body: InterpretIn,
     *,
     today: date,
-    generate_fn: Callable[..., Awaitable[Any]],
+    run_fn: Callable[[OfficerTurnInput], Awaitable[OfficerTurn]],
 ) -> StateChangeOut:
-    """Turn one officer message into a draft. In a conversation, the message refines the open
-    draft, which is then replaced; nothing is published until the officer confirms."""
+    """Answer one officer message. The assistant may look things up and edit the open draft;
+    an edited draft replaces the earlier one. Nothing is published until the officer
+    confirms."""
     if grant.staff.department_id not in SERVICES:
         raise CGError("FORBIDDEN", "Field updates are published by wildlife or railway staff")
     repo = StateChangeRepository(session)
@@ -332,33 +263,26 @@ async def interpret_command(
     language = body.language or detect_language(body.text)
     field_state, targets = await _field_state(grant, today)
 
-    sections = [
-        f"Today is {today.isoformat()} ({today:%A}).",
-        f"Department: {grant.staff.department_id}",
-        field_state,
-    ]
-    if thread:
-        sections.append(
-            "Earlier in this conversation:\n"
-            + "\n".join(_turn_line(item) for item in thread[-CONTEXT_TURNS:])
+    turn = await run_fn(
+        OfficerTurnInput(
+            grant=grant,
+            text=body.text,
+            language=language,
+            today=today,
+            field_state=field_state,
+            targets=targets,
+            history=[(item.raw_text, _assistant_line(item)) for item in thread[-CONTEXT_TURNS:]],
+            draft=[ParsedChange.model_validate(item) for item in open_drafts[-1].parsed]
+            if open_drafts
+            else [],
+            conversation_id=body.conversation_id,
         )
-    if open_drafts:
-        sections.append(
-            "Open draft, not published yet (return the full updated list):\n"
-            + json.dumps(open_drafts[-1].parsed, default=str)
-        )
-    sections.append(f"Language: {language}\nText: {body.text}")
-    parsed = await generate_fn("OFFICER", PROMPT, "\n\n".join(sections), ParsedChanges)
-    if parsed is None:
-        raise CGError(
-            "SERVICE_UNAVAILABLE",
-            "The field update assistant is unavailable. Use the park or train dashboard to "
-            "make the change by hand.",
-        )
+    )
 
+    # The assistant's tools already refuse these; checked again here, never trusted.
     changes: list[ParsedChange] = []
     dropped: list[str] = []
-    for change in parsed.changes:
+    for change in turn.changes or []:
         if change.service != grant.staff.department_id:
             continue
         if change.target not in targets:
@@ -366,15 +290,29 @@ async def interpret_command(
             continue
         changes.append(change)
 
-    for item in open_drafts:
-        item.status = "replaced"
+    if changes:
+        status = "draft"
+        for item in open_drafts:
+            item.status = "replaced"
+    else:
+        status = "answered"
+        if turn.changes == []:
+            # The officer asked to drop the draft.
+            for item in open_drafts:
+                item.status = "cancelled"
     record = StateChange(
         id=new_id("chg"),
         officer_id=grant.staff.id,
         raw_text=body.text,
         language=language,
+        status=status,
         parsed=[change.model_dump(mode="json") for change in changes],
-        result={"source": "model", "reply": parsed.reply.strip() or None, "dropped": dropped},
+        result={
+            "source": "model",
+            "reply": turn.reply.strip() or None,
+            "dropped": dropped,
+            "steps": turn.steps,
+        },
     )
     record.conversation_id = body.conversation_id or record.id
     repo.add_record(record)
@@ -391,12 +329,11 @@ async def list_conversations(session: AsyncSession, grant: Grant) -> list[Conver
     summaries = []
     for conversation_id, items in grouped.items():
         newest, oldest = items[0], items[-1]
-        settled = next((item.status for item in items if item.status != "replaced"), "draft")
         summaries.append(
             ConversationSummary(
                 id=conversation_id,
                 title=oldest.raw_text[:120],
-                status=settled,
+                status=_conversation_status(items),
                 messages=len(items),
                 started_at=oldest.created_at,
                 updated_at=newest.created_at,

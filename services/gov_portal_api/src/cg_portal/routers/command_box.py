@@ -1,7 +1,6 @@
 from datetime import date
 from typing import Annotated, Any
 
-from cg_common.structured import generate_structured
 from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter, Depends, Query
 
@@ -9,6 +8,7 @@ from cg_portal import clock
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.db import Session
+from cg_portal.officer_ai import officer_turn
 from cg_portal.services.command_box import (
     ConfirmIn,
     ConversationSummary,
@@ -33,9 +33,7 @@ Publish = Annotated[Grant, Depends(requires("publish_field_update"))]
 @router.post("/interpret", response_model=StateChangeOut)
 async def interpret(body: InterpretIn, grant: Publish, session: Session) -> StateChangeOut:
     await enforce_rate_limit(f"officer_ai:{grant.staff.id}", 30, 60)
-    return await interpret_command(
-        session, grant, body, today=clock.today(), generate_fn=generate_structured
-    )
+    return await interpret_command(session, grant, body, today=clock.today(), run_fn=officer_turn)
 
 
 @router.post("/{change_id}/confirm", response_model=StateChangeOut)

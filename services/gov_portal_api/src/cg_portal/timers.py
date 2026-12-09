@@ -14,14 +14,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from cg_common.ids import new_id
+from cg_common.outbox import add_event
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai.notifications import add_notification
-from cg_portal.citizen_ai.requests import post_chat_note, timer_note, withdraw_choices
+from cg_portal.citizen_ai.requests import (
+    GROUP_PERMIT,
+    post_chat_note,
+    timer_note,
+    withdraw_choices,
+)
 from cg_portal.clients import sovereign
 from cg_portal.event_access import CASE_QUALIFIER
-from cg_portal.models import CitizenTask, Staff, StaffNotification, utcnow
+from cg_portal.models import CitizenTask, OutboxEvent, Staff, StaffNotification, utcnow
 from cg_portal.office_calendar import working_days_between
 from cg_portal.officers import SKILL_LABEL, deciders
 from cg_portal.policies import read_value
@@ -29,6 +35,8 @@ from cg_portal.policies import read_value
 logger = logging.getLogger(__name__)
 
 DEPARTMENT_FOR = {"eta": "immigration", "permits": "wildlife"}
+CASE_NOTES_STREAM = "cg.case_notes"
+COUNTER_OFFER_EXPIRED_NOTE = "Citizen did not answer, request closed."
 
 
 def _aware(moment: datetime) -> datetime:
@@ -66,6 +74,15 @@ async def remind_and_expire(session: AsyncSession, now: datetime) -> dict[str, i
                 text,
                 ref_id=task.external_ref,
             )
+            if task.kind == GROUP_PERMIT:
+                add_event(
+                    session,
+                    OutboxEvent,
+                    stream=CASE_NOTES_STREAM,
+                    type="counter_offer.expired",
+                    subject=task.external_ref,
+                    data={"task_id": task.external_ref, "note": COUNTER_OFFER_EXPIRED_NOTE},
+                )
             notes.append((task, text))
             counts["expired"] += 1
         elif now - since >= remind_after and not detail.get("reminded_at"):

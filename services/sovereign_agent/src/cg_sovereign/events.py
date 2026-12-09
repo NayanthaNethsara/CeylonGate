@@ -1,11 +1,17 @@
 """Case updates for the gateway, written to the outbox in the same transaction as the change."""
 
+from typing import Any
+
 from cg_common.outbox import add_event
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_sovereign.models import Case, OutboxEvent
+from cg_sovereign.state import note
 
 CASES_STREAM = "cg.cases"
+CASE_NOTES_STREAM = "cg.case_notes"
+COUNTER_OFFER_EXPIRED_NOTE = "Citizen did not answer, request closed."
 
 PUBLIC_STATE = {
     "submitted": "submitted",
@@ -77,3 +83,14 @@ def publish_officer_needed(session: AsyncSession, case: Case, asked_by: str | No
             "sla_due_at": case.sla_due_at.isoformat() if case.sla_due_at else None,
         },
     )
+
+
+async def handle_case_note(session: AsyncSession, event: dict[str, Any]) -> None:
+    """Record a citizen-side status note on the case timeline without changing its state."""
+    if event["type"] != "counter_offer.expired":
+        return
+    data = event["data"]
+    case = await session.scalar(select(Case).where(Case.a2a_task_id == data["task_id"]))
+    if case is None or case.state != "input_required":
+        return
+    note(session, case, "citizen_timer", data.get("note") or COUNTER_OFFER_EXPIRED_NOTE)

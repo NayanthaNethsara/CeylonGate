@@ -10,7 +10,7 @@ from cg_portal.timers import run_timers
 from sqlalchemy import select
 
 from tests.portal.test_officer_inbox import eta_with_an_officer
-from tests.system import Gateway
+from tests.system import Gateway, acting_as, as_officer
 
 NIC = "903450342V"
 OWNER = user_ref(NIC)
@@ -86,3 +86,35 @@ async def test_a_case_left_two_working_days_is_escalated_once(gateway: Gateway) 
     assert ("stf_herath", "escalated") in kinds
     assert ("stf_jayasinghe", "overdue") in kinds
     assert all(row.staff_id != "stf_fernando" for row in rows)
+
+
+async def test_expired_counter_offer_adds_note_to_warden_case(gateway: Gateway) -> None:
+    citizen = await gateway.citizen(NIC)
+    created = await gateway.portal.post(
+        "/citizen/wildlife/group-requests",
+        json={"block_id": "yala-b1", "date": "2026-12-06", "jeeps": 3, "preferred_start": "06:00"},
+        headers=citizen,
+    )
+    assert created.status_code == 200, created.text
+    [case] = (
+        await gateway.sovereign.get(
+            "/internal/cases?state=awaiting_officer&skill=group_permit_request"
+        )
+    ).json()
+    decided = await gateway.sovereign.post(
+        f"/internal/cases/{case['id']}/decision",
+        json={"decision": "counter_offer", "start_time": "07:30", "note": "Congestion"},
+        headers=acting_as(as_officer("stf_warden")),
+    )
+    assert decided.status_code == 200, decided.text
+    await gateway.deliver_events()
+
+    async with get_database().session() as session:
+        assert (await run_timers(session, utcnow() + timedelta(days=8)))["expired"] == 1
+    await gateway.deliver_events()
+
+    detail = (await gateway.sovereign.get(f"/internal/cases/{case['id']}")).json()
+    assert detail["summary"]["state"] == "input_required"
+    assert any(
+        entry["note"] == "Citizen did not answer, request closed." for entry in detail["timeline"]
+    )

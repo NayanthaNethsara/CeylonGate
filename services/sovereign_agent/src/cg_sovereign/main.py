@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+from cg_common.cache import get_cache
 from cg_common.config import get_settings
 from cg_common.internal import caller_for
 from cg_common.jobs import start_jobs, stop_jobs
@@ -11,18 +12,20 @@ from fastapi.responses import JSONResponse
 
 from cg_sovereign.a2a_app import RPC_PATH, a2a_routes
 from cg_sovereign.db import get_database
-from cg_sovereign.jobs import JOBS
+from cg_sovereign.jobs import JOBS, consumers
 from cg_sovereign.routers import internal
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     database = get_database()
+    cache = get_cache()
     await database.verify_connection()
     await require_current(database, "cg_sovereign")
-    jobs = start_jobs(database, JOBS) if get_settings().run_workers else []
+    jobs = start_jobs(database, JOBS, consumers()) if get_settings().run_workers else []
     yield
     await stop_jobs(jobs)
+    await cache.aclose()
     await database.dispose()
 
 

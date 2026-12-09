@@ -46,6 +46,9 @@ export interface BookingRecord {
   source: "hotel" | "railways" | "wildlife" | "fleet";
   reference: string;
   summary: string;
+  /** What CeylonGate told us since booking (closure, refund decision). */
+  status?: "booked" | "disrupted" | "refund_requested" | "refund_approved" | "refund_rejected";
+  notice?: string | null;
 }
 
 export interface TripStateResponse {
@@ -133,6 +136,18 @@ export function executeConciergeTrip(
 ): Promise<TripStateResponse> {
   return apiCall<TripStateResponse>(
     `/api/concierge/sessions/${encodeURIComponent(sessionId)}/execute`,
+    token,
+    { body: {} },
+  );
+}
+
+export function requestClosureRefund(
+  token: string | null,
+  sessionId: string,
+  reference: string,
+): Promise<TripStateResponse> {
+  return apiCall<TripStateResponse>(
+    `/api/concierge/sessions/${encodeURIComponent(sessionId)}/bookings/${encodeURIComponent(reference)}/refund`,
     token,
     { body: {} },
   );

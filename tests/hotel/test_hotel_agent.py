@@ -233,3 +233,82 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
     finally:
         gateway_client.use_gateway_transport(None)
         use_jwks_transport(None)
+
+
+async def test_hotel_marks_a_closed_safari_and_asks_for_the_refund(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_gateway.main import app as gateway_app
+    from cg_hotel import gateway_client, planner
+    from cg_hotel.main import app as hotel_app
+    from cg_hotel.signing import use_jwks_transport
+
+    planner.reset_sessions()
+    trip = planner.get_or_create_session(None, "anna.mueller")
+    trip.bookings.append(
+        planner.BookingRecord(source="wildlife", reference="WLP-77", summary="Yala safari")
+    )
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_call(tool: str, args: dict, _token: str, consent_id=None) -> dict:
+        calls.append((tool, args))
+        return {"refund_id": "rfd_77", "permit_no": args["permit_no"], "status": "pending"}
+
+    async def fake_agent_token() -> str:
+        return "agent-token"
+
+    monkeypatch.setattr(gateway_client, "call_mcp", fake_call)
+    monkeypatch.setattr(gateway_client, "agent_token", fake_agent_token)
+
+    async def push(event: dict) -> dict:
+        body = canonical_body(event)
+        response = await hotel.post(
+            "/webhooks/ceylongate",
+            content=body,
+            headers={"X-CG-Signature": detached_signature(body)},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    use_jwks_transport(httpx.ASGITransport(app=gateway_app))
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=hotel_app), base_url="http://hotel"
+        ) as hotel:
+            # A refund before any closure is refused.
+            try:
+                await planner.request_closure_refund(trip, "WLP-77")
+                raise AssertionError("refund allowed before a closure")
+            except planner.HotelError as error:
+                assert error.code == "CONFLICT"
+
+            closed = await push(
+                {
+                    "type": "booking.disrupted",
+                    "data": {
+                        "service": "wildlife",
+                        "ref": "WLP-77",
+                        "service_date": "2026-12-06",
+                        "reason": "Flooded track",
+                    },
+                }
+            )
+            assert closed["updated"] is True
+            assert trip.bookings[0].status == "disrupted"
+            assert "Flooded track" in (trip.bookings[0].notice or "")
+
+            await planner.request_closure_refund(trip, "WLP-77")
+            assert calls == [
+                (
+                    "wildlife.request_closure_refund",
+                    {"permit_no": "WLP-77", "reason": "Block closed on the safari date"},
+                )
+            ]
+            assert trip.bookings[0].status == "refund_requested"
+
+            await push(
+                {"type": "refund.decided", "data": {"permit_no": "WLP-77", "status": "approved"}}
+            )
+            assert trip.bookings[0].status == "refund_approved"
+    finally:
+        use_jwks_transport(None)

@@ -58,6 +58,10 @@ class BookingRecord(BaseModel):
     source: Literal["hotel", "railways", "wildlife", "fleet"]
     reference: str
     summary: str
+    # What the government told us since booking: "booked", "disrupted", "refund_requested",
+    # "refund_approved" or "refund_rejected", with a line for the guest.
+    status: str = "booked"
+    notice: str | None = None
 
 
 class ConsentSummary(BaseModel):
@@ -134,6 +138,72 @@ def update_task_from_webhook(task_id: str, state: str, status_message: str | Non
                 task.status_message = status_message
             return True
     return False
+
+
+def _disruption_notice(data: dict[str, Any]) -> str:
+    when = data.get("service_date", "")
+    why = f" ({data['reason']})" if data.get("reason") else ""
+    if data.get("service") == "railways":
+        return (
+            f"The train on {when} was cancelled{why}. We can rebook the seats or cancel them; "
+            "tell us which."
+        )
+    return (
+        f"The safari block was closed on {when}{why}. We can move the safari to an open block "
+        "or ask the Department of Wildlife Conservation for a refund."
+    )
+
+
+def apply_booking_event(event_type: str, data: dict[str, Any]) -> bool:
+    """A signed government webhook about a booking we made: a closure or cancellation that hit
+    it, or the warden's decision on a refund we asked for. Marks the booking for the guest."""
+    reference = str(data.get("ref") or data.get("permit_no") or "")
+    if not reference:
+        return False
+    updated = False
+    for session in _sessions.values():
+        for booking in session.bookings:
+            if booking.reference != reference:
+                continue
+            if event_type == "booking.disrupted":
+                booking.status = "disrupted"
+                booking.notice = _disruption_notice(data)
+            elif event_type == "refund.decided":
+                approved = data.get("status") == "approved"
+                booking.status = "refund_approved" if approved else "refund_rejected"
+                booking.notice = (
+                    "The warden approved the refund."
+                    if approved
+                    else f"The warden rejected the refund: {data.get('note') or 'no reason given'}."
+                )
+            else:
+                continue
+            updated = True
+    return updated
+
+
+async def request_closure_refund(session: TripSession, reference: str) -> TripStateOut:
+    """Ask the government for a refund on a safari permit whose block was closed. The warden
+    decides; the answer comes back as a signed refund.decided webhook."""
+    booking = next((item for item in session.bookings if item.reference == reference), None)
+    if booking is None or booking.source != "wildlife":
+        raise HotelError("NOT_FOUND", "Safari booking not found")
+    if booking.status != "disrupted":
+        raise HotelError("CONFLICT", "Only a safari on a closed block can be refunded")
+    refund = await gateway_client.call_mcp(
+        "wildlife.request_closure_refund",
+        {"permit_no": reference, "reason": "Block closed on the safari date"},
+        await gateway_client.agent_token(),
+    )
+    _trace(
+        session,
+        "wildlife.request_closure_refund",
+        "mcp_tool",
+        f"Refund {refund.get('refund_id', '')} sent to the warden",
+    )
+    booking.status = "refund_requested"
+    booking.notice = "Refund requested. The warden decides; we will update this booking."
+    return _to_out(session, booking.notice)
 
 
 def _to_out(session: TripSession, reply: str) -> TripStateOut:

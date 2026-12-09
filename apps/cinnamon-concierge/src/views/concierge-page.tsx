@@ -33,6 +33,7 @@ import {
   CEYLONGATE_WEB_URL,
   executeConciergeTrip,
   fetchSessionStatus,
+  requestClosureRefund,
   sendConciergeMessage,
 } from "@/lib/api";
 import { clearStoredAuth, useStoredAuth } from "@/lib/auth";
@@ -111,6 +112,12 @@ export function ConciergePage() {
       executeConciergeTrip(auth?.accessToken ?? null, activeSessionId),
   });
 
+  const refund = useMutation({
+    mutationFn: (reference: string) =>
+      requestClosureRefund(auth?.accessToken ?? null, sessionId ?? "", reference),
+    onSuccess: (data) => setTripState(data),
+  });
+
   const hasActiveTask = Boolean(
     tripState?.tasks.some(
       (task) =>
@@ -121,8 +128,14 @@ export function ConciergePage() {
   const liveStatus = useQuery({
     queryKey: ["session-status", sessionId, auth?.accessToken],
     queryFn: () => fetchSessionStatus(auth?.accessToken ?? null, sessionId ?? ""),
-    enabled: Boolean(auth?.accessToken && sessionId && (hasActiveTask || tripState?.consent)),
-    refetchInterval: hasActiveTask ? 4_000 : false,
+    // Bookings can still change after they are made (a park closure, a refund decision), so a
+    // trip with bookings keeps checking, more slowly.
+    enabled: Boolean(
+      auth?.accessToken &&
+      sessionId &&
+      (hasActiveTask || tripState?.consent || tripState?.bookings.length),
+    ),
+    refetchInterval: hasActiveTask ? 4_000 : tripState?.bookings.length ? 15_000 : false,
   });
 
   const currentTrip = liveStatus.data ?? tripState;
@@ -475,6 +488,31 @@ export function ConciergePage() {
                     <Badge variant="secondary">{SOURCE_LABELS[booking.source]}</Badge>
                   </div>
                   <p className="mt-1 text-muted-foreground">{booking.summary}</p>
+                  {booking.notice && (
+                    <div className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-2">
+                      <p
+                        className={
+                          booking.status === "disrupted" || booking.status === "refund_rejected"
+                            ? "font-medium text-destructive"
+                            : "text-foreground"
+                        }
+                      >
+                        {booking.notice}
+                      </p>
+                      {booking.status === "disrupted" && booking.source === "wildlife" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="self-start"
+                          disabled={refund.isPending}
+                          onClick={() => refund.mutate(booking.reference)}
+                        >
+                          {refund.isPending ? "Requesting…" : "Request refund"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
               {currentTrip.tasks.map((task) => (

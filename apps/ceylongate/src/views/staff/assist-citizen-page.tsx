@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { PrinterIcon, ShieldAlertIcon, TimerIcon } from "lucide-react";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { LanguageSwitcher } from "@/components/language-switcher";
 import { SectionCard } from "@/components/section-card";
 import { Note, PageHeader } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -432,7 +431,6 @@ export function AssistCitizenPage() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <LanguageSwitcher />
                 <Button
                   type="button"
                   size="sm"

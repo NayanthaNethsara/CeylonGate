@@ -288,6 +288,7 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
         headers=acting_as(as_officer("stf_warden")),
     )
     assert decided.status_code == 200, decided.text
+    assert await gateway.deliver_events() > 0
 
     # Verify async update landed in scoped shared memory, active chat session, and mock email!
     memory = await store.get_or_create_memory(user_ref(nic))
@@ -563,6 +564,7 @@ async def test_citizen_direct_rest_group_safari_round_trip(gateway: Gateway) -> 
         headers=acting_as(as_officer("stf_warden")),
     )
     assert decided.status_code == 200, decided.text
+    assert await gateway.deliver_events() > 0
 
     updated_res = await gateway.portal.get("/citizen/wildlife/group-requests", headers=citizen)
     assert updated_res.status_code == 200, updated_res.text

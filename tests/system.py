@@ -30,6 +30,11 @@ class Gateway:
     sovereign: AsyncClient
     portal: AsyncClient
 
+    async def deliver_events(self) -> int:
+        """Publish every outbox and run every stream consumer until nothing is left, as the
+        relay jobs and consumers do in the background when the services run."""
+        return await deliver_events()
+
     async def staff(self, email: str) -> dict[str, str]:
         response = await self.portal.post("/auth/demo-login", json={"email": email})
         assert response.status_code == 200, response.text
@@ -86,6 +91,30 @@ class Gateway:
             return {"error": error.code}
 
 
+async def deliver_events() -> int:
+    from cg_common.outbox import relay
+    from cg_gateway import jobs as gateway_jobs
+    from cg_gateway.db import get_database as gateway_database
+    from cg_gateway.models import OutboxEvent as GatewayOutbox
+    from cg_portal import jobs as portal_jobs
+    from cg_sovereign.db import get_database as sovereign_database
+    from cg_sovereign.models import OutboxEvent as SovereignOutbox
+
+    consumers = [*gateway_jobs.consumers(), *portal_jobs.consumers()]
+    total = 0
+    while True:
+        moved = 0
+        async with sovereign_database().session() as session:
+            moved += await relay(session, SovereignOutbox, "sovereign-agent")
+        async with gateway_database().session() as session:
+            moved += await relay(session, GatewayOutbox, "gateway")
+        for consumer in consumers:
+            moved += await consumer.process_once()
+        if moved == 0:
+            return total
+        total += moved
+
+
 def as_officer(staff_id: str) -> Actor:
     return Actor(kind="officer", id=staff_id, role="test")
 
@@ -138,7 +167,7 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     from cg_gateway.models import SCHEMA as GATEWAY_SCHEMA
     from cg_gateway.models import Base as GatewayBase
     from cg_gateway.seed import reset_and_seed as seed_gateway
-    from cg_gateway.services.a2a_routing import use_portal_transport, use_sovereign_transport
+    from cg_gateway.services.a2a_routing import use_sovereign_transport
     from cg_hotel import planner as hotel_planner
     from cg_portal import clients as portal_clients
     from cg_portal import clock as portal_clock
@@ -197,7 +226,6 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
 
     use_transport(ASGITransport(app=sandbox_app))
     use_sovereign_transport(ASGITransport(app=sovereign_app))
-    use_portal_transport(ASGITransport(app=portal_app))
     sovereign_clients.use_transport(ASGITransport(app=gateway_app))
     portal_clients.use_transport("gateway", ASGITransport(app=gateway_app))
     portal_clients.use_transport("sovereign", ASGITransport(app=sovereign_app))
@@ -213,7 +241,6 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
         yield Gateway(client, sovereign, portal)
     use_transport(None)
     use_sovereign_transport(None)
-    use_portal_transport(None)
     sovereign_clients.use_transport(None)
     portal_clients.use_transport("gateway", None)
     portal_clients.use_transport("sovereign", None)

@@ -175,6 +175,7 @@ async def test_citizen_and_officer_end_to_end_workflow(gateway: Gateway) -> None
         headers=warden_headers,
     )
     assert decide_res.status_code == 200, decide_res.text
+    assert await gateway.deliver_events() > 0
 
     group_list_res = await gateway.portal.get(
         "/citizen/wildlife/group-requests", headers=citizen_headers

@@ -11,11 +11,13 @@ from cg_portal.db import get_database
 from cg_portal.demand import scan
 from cg_portal.models import ProcessedEvent
 from cg_portal.policies import apply_due_changes, push_values
+from cg_portal.retention import purge
 
 logger = logging.getLogger(__name__)
 DEMAND_INTERVAL_SECONDS = 30
 TASKS_STREAM = "cg.tasks"
 POLICY_INTERVAL_SECONDS = 60
+RETENTION_INTERVAL_SECONDS = 3600
 
 
 async def scan_demand(session: AsyncSession) -> None:
@@ -35,9 +37,16 @@ async def apply_policies(session: AsyncSession) -> None:
         logger.warning("policies job skipped: %s", error.message)
 
 
+async def purge_expired(session: AsyncSession) -> None:
+    counts = await purge(session)
+    if any(counts.values()):
+        logger.info("retention: deleted %s", counts)
+
+
 JOBS = (
     Job("portal.demand", DEMAND_INTERVAL_SECONDS, scan_demand),
     Job("portal.policies", POLICY_INTERVAL_SECONDS, apply_policies),
+    Job("portal.retention", RETENTION_INTERVAL_SECONDS, purge_expired),
 )
 
 

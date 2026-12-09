@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 SKILL_LABEL = {"eta_application": "ETA application", "group_permit_request": "group safari request"}
 
 
-async def _deciders(session: AsyncSession, skill: str) -> list[Staff]:
+async def deciders(session: AsyncSession, skill: str) -> list[Staff]:
     qualifier = CASE_QUALIFIER.get(skill)
     roles = select(RolePermission.role).where(
         RolePermission.permission == "decide_case", RolePermission.qualifier == qualifier
@@ -57,7 +57,7 @@ async def case_needs_officer(session: AsyncSession, event: dict[str, Any]) -> No
         if asker is not None and asker.status == "active":
             recipients = [asker]
     if not recipients:
-        recipients = await _deciders(session, data["skill"])
+        recipients = await deciders(session, data["skill"])
     title, body = _text(data)
     for staff in recipients:
         session.add(

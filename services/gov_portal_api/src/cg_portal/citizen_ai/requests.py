@@ -28,7 +28,7 @@ REFUND = "refund"
 PARK_CLOSURE = "park_closure"
 TRAIN_CANCELLED = "train_cancelled"
 
-CLOSED_STATES = {"completed", "rejected", "failed", "approved", "cancelled", "resolved"}
+CLOSED_STATES = {"completed", "rejected", "failed", "approved", "cancelled", "resolved", "expired"}
 WAITING_ON_CITIZEN = {"input-required"}
 # Closed requests stay in the assistant's context and the list this long.
 RECENTLY_CLOSED_DAYS = 14
@@ -158,6 +158,35 @@ _SMS: dict[str, dict[str, str]] = {
 }
 
 
+# Notes for any kind of request, sent by the timers (`cg_portal.timers`).
+_TIMER_NOTES: dict[str, dict[str, str]] = {
+    "reminder": {
+        "en": 'Reminder: "{title}" is still waiting for your answer. It closes on {until} if '
+        "we do not hear from you.",
+        "si": 'මතක් කිරීම: "{title}" තවමත් ඔබගේ පිළිතුර බලාපොරොත්තුවෙන් සිටී. ඔබෙන් පිළිතුරක් '
+        "නොලැබුණහොත් එය {until} දින වසා දැමේ.",
+        "ta": 'நினைவூட்டல்: "{title}" இன்னும் உங்கள் பதிலுக்காகக் காத்திருக்கிறது. உங்களிடமிருந்து '
+        "பதில் வராவிட்டால் அது {until} அன்று மூடப்படும்.",
+    },
+    "expired": {
+        "en": '"{title}" has closed because we did not hear from you. You can ask again here '
+        "at any time.",
+        "si": 'ඔබෙන් පිළිතුරක් නොලැබුණු බැවින් "{title}" වසා දමන ලදී. ඔබට ඕනෑම වේලාවක මෙහි නැවත ඉල්ලිය හැක.',
+        "ta": 'உங்களிடமிருந்து பதில் வராததால் "{title}" மூடப்பட்டது. எப்போது வேண்டுமானாலும் இங்கே மீண்டும் கேட்கலாம்.',
+    },
+}
+
+
+def timer_note(task: CitizenTask, which: str, until: str = "") -> str:
+    templates = _TIMER_NOTES[which]
+    return templates.get(task.language, templates["en"]).format(title=task.title, until=until)
+
+
+async def post_chat_note(task: CitizenTask, text: str) -> None:
+    """Write a note into the chat the request came from, or the citizen's latest chat."""
+    await _post_note(task, text)
+
+
 def sms_text(task: CitizenTask) -> str | None:
     """A short text for a disruption, in the citizen's language."""
     templates = _SMS.get(task.kind)
@@ -167,7 +196,7 @@ def sms_text(task: CitizenTask) -> str | None:
     return text.format(date=(task.detail or {}).get("date", ""))
 
 
-async def _withdraw_choices(db: AsyncSession, choice_ids: list[str]) -> None:
+async def withdraw_choices(db: AsyncSession, choice_ids: list[str]) -> None:
     """The citizen's choices for a request that no longer waits on them can no longer be
     confirmed."""
     if choice_ids:
@@ -212,9 +241,9 @@ def note_text(task: CitizenTask) -> str | None:
     return templates[language].format(**values)
 
 
-async def _post_note(task: CitizenTask) -> None:
+async def _post_note(task: CitizenTask, text: str | None = None) -> None:
     """Write the note into the chat the request came from, or the citizen's latest chat."""
-    text = note_text(task)
+    text = text or note_text(task)
     if text is None:
         return
     async with get_database().session() as db:
@@ -312,7 +341,7 @@ async def apply_update(
         task.closed_at = (task.closed_at or now) if state in CLOSED_STATES else None
         task.unread = task.unread or not from_citizen
         if left_citizen:
-            await _withdraw_choices(db, new_detail.get("choices") or [])
+            await withdraw_choices(db, new_detail.get("choices") or [])
             task.detail = {key: value for key, value in new_detail.items() if key != "choices"}
         await db.commit()
     if changed_state and not from_citizen:

@@ -10,7 +10,8 @@ export const en = {
   "common.tryAgain": "Try again",
   "common.continue": "Continue",
   "common.print": "Print",
-  "common.sandboxNotice": "Prototype. Ministry systems are sandboxed.",
+  "common.sandboxNotice":
+    "Demo built for a competition. Not an official government service. Ministry systems are simulated.",
   "common.privacyNotice": "Privacy notice · Personal Data Protection Act",
   "common.lkrZeroFee": "LKR 0 fee",
   "common.citizenChannel": "citizen channel",

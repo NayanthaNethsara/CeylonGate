@@ -54,7 +54,7 @@ export function AuthLayout({
           // the text tucks in beside it, over the faded forest:
           // the headline starts just past it and the card sits on the right.
           width === "hero" &&
-            "xl:items-stretch xl:justify-center xl:pt-4 xl:pr-[max(2rem,4vw)] xl:pb-20 xl:pl-[max(3vw,42vh)]",
+            "xl:items-stretch xl:justify-center xl:pt-4 xl:pr-[max(2rem,4vw)] xl:pb-10 xl:pl-[max(3vw,42vh)]",
         )}
       >
         <div className={cn("flex w-full flex-col gap-6", COLUMN_WIDTH[width])}>{children}</div>
@@ -113,7 +113,7 @@ export function AuthCard({ className, children }: { className?: string; children
   return (
     <section
       className={cn(
-        "flex flex-col gap-6 bg-background/90 p-5 shadow-[0_30px_80px_-30px_rgb(28_15_12/0.35)] ring-1 ring-foreground/[0.06] backdrop-blur-xl sm:p-8",
+        "flex flex-col gap-6 bg-background/90 p-5 shadow-[0_30px_80px_-30px_rgb(28_15_12/0.35)] ring-1 ring-foreground/[0.06] backdrop-blur-xl sm:p-8 [@media(max-height:900px)]:sm:gap-5 [@media(max-height:900px)]:sm:p-6",
         className,
       )}
     >

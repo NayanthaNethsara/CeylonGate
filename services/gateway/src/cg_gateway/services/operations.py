@@ -10,10 +10,11 @@ from cg_common.errors import CGError
 from cg_common.internal import Actor
 from cg_common.outbox import add_event
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.ministries import railways, wildlife
-from cg_gateway.models import OutboxEvent
+from cg_gateway.models import Booking, OutboxEvent
 from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
 
@@ -65,6 +66,41 @@ async def _apply(change: StateChangeIn) -> Any:
     )
 
 
+async def _tell_citizens(session: AsyncSession, change: StateChangeIn, effect: Any) -> None:
+    """Tell each citizen whose own booking the change hits, so the portal can prepare their
+    choices. Partners hear through `state.changed`. Commits with the audit entry."""
+    refs = (effect or {}).get("permit_nos" if change.service == "wildlife" else "pnrs") or []
+    if not refs:
+        return
+    hit = await session.scalars(
+        select(Booking).where(
+            Booking.service == change.service,
+            Booking.sandbox_ref.in_(refs),
+            Booking.channel == "citizen",
+            Booking.status != "cancelled",
+        )
+    )
+    for booking in hit:
+        add_event(
+            session,
+            OutboxEvent,
+            stream=TASKS_STREAM,
+            type="booking.disrupted",
+            subject=booking.id,
+            data={
+                "user_ref": booking.user_ref,
+                "booking_id": booking.id,
+                "service": change.service,
+                "action": change.action,
+                "ref": booking.sandbox_ref,
+                "target": change.target,
+                "service_date": booking.service_date.isoformat(),
+                "units": booking.units,
+                "reason": change.reason,
+            },
+        )
+
+
 async def change_state(
     session: AsyncSession, officer: Actor, change: StateChangeIn
 ) -> dict[str, Any]:
@@ -77,6 +113,7 @@ async def change_state(
         effect = await affected(
             change.service, change.target, change.from_date, change.to_date or change.from_date
         )
+        await _tell_citizens(session, change, effect)
     await record_action(
         session,
         officer,

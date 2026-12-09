@@ -10,6 +10,7 @@ from cg_common.signing import canonical_body, detached_signature
 from cg_common.web import ActingCitizen, ActingOfficer
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
 from cg_gateway import periods
 from cg_gateway.audit_log import append_audit, entry_dict, verify_audit
@@ -104,6 +105,24 @@ async def metrics(session: Session, period: Literal["today", "week", "month"] = 
         traffic_by_hour=[hours[hour] for hour in range(24)],
         audit_entries=entries or 0,
     )
+
+
+@router.get("/impact")
+async def impact_counts(session: Session) -> dict[str, int]:
+    """Counts of online rebooks and permit reschedules recorded in the gateway audit log."""
+    rows = await session.execute(
+        select(AuditEntry.action, func.count())
+        .where(
+            AuditEntry.outcome == "allowed",
+            AuditEntry.action.in_(("railways.rebook_booking", "wildlife.reschedule_permit")),
+        )
+        .group_by(AuditEntry.action)
+    )
+    counts = {action: int(total) for action, total in rows}
+    return {
+        "rebooks": counts.get("railways.rebook_booking", 0),
+        "reschedules": counts.get("wildlife.reschedule_permit", 0),
+    }
 
 
 class ConsentLogOut(BaseModel):

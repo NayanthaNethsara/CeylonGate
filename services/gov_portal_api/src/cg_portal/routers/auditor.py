@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway, sovereign
 from cg_portal.db import Session
+from cg_portal.impact import compute_impact
 from cg_portal.repositories import StaffRepository
 
 router = APIRouter(prefix="/auditor", tags=["auditor"])
@@ -32,6 +33,12 @@ async def metrics(
     if not _all(grant):
         gateway_metrics = {key: gateway_metrics[key] for key in ("audit_entries",)}
     return {**gateway_metrics, "cases": stats}
+
+
+@router.get("/impact")
+async def impact(_grant: ReadAudit, session: Session) -> dict[str, Any]:
+    """Aggregated platform impact totals with counts under 5 suppressed."""
+    return await compute_impact(session)
 
 
 @router.get("/audit")

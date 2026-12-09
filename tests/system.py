@@ -175,6 +175,8 @@ def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -
 async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     monkeypatch.setenv("CACHE_URL", TEST_CACHE_URL)
+    # Real random counter codes, so verification tests prove what production does.
+    monkeypatch.setenv("ASSISTED_DEMO_OTP", "")
     get_settings.cache_clear()
     await ensure_test_database()
     redis_cache = await flush_test_redis()

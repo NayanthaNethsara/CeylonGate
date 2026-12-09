@@ -6,6 +6,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
+from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import new_id, user_ref
 from cg_common.internal import Actor
@@ -13,6 +14,7 @@ from cg_common.sealing import seal, unseal
 from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import NIC_PATTERN, Grant, citizen, requires
@@ -28,6 +30,7 @@ from cg_portal.citizen_ai.notifications import add_notification
 from cg_portal.citizen_ai.persistence import get_session_view
 from cg_portal.clients import gateway
 from cg_portal.db import Session
+from cg_portal.language import detect_language
 from cg_portal.models import AssistedSession, utcnow
 from cg_portal.routers.citizen.assistant import (
     PendingOut,
@@ -48,6 +51,14 @@ router = APIRouter(prefix="/staff/assist", tags=["assist"])
 
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _demo_otp() -> str | None:
+    """The fixed counter code for demos without an SMS gateway; never in production."""
+    settings = get_settings()
+    if settings.app_env != "development":
+        return None
+    return settings.assisted_demo_otp.strip() or None
 
 
 def _hash_otp(session_id: str, code: str) -> str:
@@ -97,12 +108,35 @@ async def _require_active(db: AsyncSession, session_id: str, staff_id: str) -> A
     return row
 
 
+async def _open_session(db: AsyncSession, staff_id: str) -> AssistedSession | None:
+    """The officer's session still waiting for a code or still running, if any. Sessions past
+    their time are marked expired on the way."""
+    rows = await db.scalars(
+        select(AssistedSession)
+        .where(
+            AssistedSession.staff_id == staff_id,
+            AssistedSession.status.in_(("pending_otp", "active")),
+        )
+        .order_by(AssistedSession.created_at.desc())
+    )
+    found = None
+    now = utcnow()
+    for row in rows:
+        if now >= _aware(row.expires_at):
+            row.status = "expired"
+        elif found is None:
+            found = row
+    return found
+
+
 async def _session_view(row: AssistedSession) -> dict[str, Any]:
     now = utcnow()
     remaining = max(0, int((_aware(row.expires_at) - now).total_seconds()))
     status = "expired" if row.status == "active" and remaining == 0 else row.status
     chat = None
-    if row.chat_session_id and status in ("active", "ended", "expired"):
+    # The conversation is only shown while the session is open. After it ends the
+    # officer keeps the receipts, never the citizen's transcript.
+    if row.chat_session_id and status == "active":
         try:
             chat = await get_session_view(str(unseal(row.citizen_nic_sealed)), row.chat_session_id)
         except CGError:
@@ -119,6 +153,8 @@ async def _session_view(row: AssistedSession) -> dict[str, Any]:
         "chat": chat,
         "receipts": list(row.receipts or []),
         "remaining_seconds": remaining if status == "active" else 0,
+        # Shown on the code screen while there is no SMS gateway (development only).
+        "demo_code": _demo_otp() if status == "pending_otp" else None,
         "created_at": row.created_at,
         "verified_at": row.verified_at,
         "expires_at": row.expires_at,
@@ -154,13 +190,25 @@ async def start_assisted_session(
     await enforce_rate_limit(f"assisted_start_staff:{grant.staff.id}", 10, 600)
     await enforce_rate_limit(f"assisted_start_nic:{owner_ref}", 3, 600)
 
+    # One citizen at a time: a verified session must be ended first, so an officer never acts
+    # for two people at once. A session still waiting for its code is replaced.
+    current = await _open_session(session, grant.staff.id)
+    if current is not None and current.status == "active":
+        raise CGError(
+            "CONFLICT",
+            f"End your counter session with {current.citizen_name} before starting another",
+        )
+    if current is not None:
+        current.status = "expired"
+        current.otp_hash = None
+
     profile = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
     citizen_name = str(profile.get("name") or "Citizen")
     now = utcnow()
     assist_id = new_id("ast")
 
     if body.verification_method == "sms_otp":
-        code = f"{secrets.randbelow(1_000_000):06d}"
+        code = _demo_otp() or f"{secrets.randbelow(1_000_000):06d}"
         row = AssistedSession(
             id=assist_id,
             staff_id=grant.staff.id,
@@ -218,6 +266,21 @@ async def start_assisted_session(
         expires_at=now + timedelta(minutes=ASSISTED_SESSION_MINUTES),
     )
     session.add(row)
+    # No code reached the citizen's phone, so tell them a session was opened in their name.
+    add_notification(
+        session,
+        owner_ref,
+        "assisted.started",
+        "Counter session opened for you",
+        f"Officer {grant.staff.name} opened a CeylonGate counter session for you at "
+        f"{grant.staff.office_id}, after checking your NIC card in person. If this was not you, "
+        "contact that office straight away; every action in the session is recorded.",
+        ref_id=assist_id,
+        sms=(
+            f"CeylonGate: officer {grant.staff.name} opened a counter session for you. "
+            "Not you? Contact the office straight away."
+        ),
+    )
     await session.flush()
     await _record_gateway_audit(
         actor=grant.actor,
@@ -278,6 +341,14 @@ async def verify_assisted_otp(
     return await _session_view(row)
 
 
+@router.get("/sessions/current")
+async def current_assisted_session(grant: AssistGrant, session: Session) -> dict[str, Any] | None:
+    """The officer's open session, so a page reload picks the counter up where it was."""
+    row = await _open_session(session, grant.staff.id)
+    await session.commit()
+    return await _session_view(row) if row else None
+
+
 @router.get("/sessions/{session_id}")
 async def get_assisted_session(
     session_id: str, grant: AssistGrant, session: Session
@@ -296,10 +367,12 @@ async def assisted_turn(
     row = await _require_active(session, session_id, grant.staff.id)
     nic = str(unseal(row.citizen_nic_sealed))
     await enforce_rate_limit(f"assisted_ai:{grant.staff.id}", 30, 60)
+    # Answer in the language the citizen used, read from what was said, never from the
+    # officer's screen language. English text gets an English reply.
     reply, chat_session_id, trace, pending = await citizen_turn(
         nic,
         body.message,
-        body.language,
+        detect_language(body.message),
         row.chat_session_id,
         assisted_by=grant.staff.id,
     )
@@ -370,6 +443,13 @@ async def assisted_cancel_pending(
         raise CGError("NOT_FOUND", "No active counter conversation found")
     nic = str(unseal(row.citizen_nic_sealed))
     await cancel_booking(nic, row.chat_session_id, booking_id)
+    await _record_gateway_audit(
+        actor=grant.actor,
+        owner_ref=row.citizen_user_ref,
+        action="assisted.plan_cancelled",
+        resource=row.id,
+        details={"booking_id": booking_id},
+    )
 
 
 @router.post("/sessions/{session_id}/end")
@@ -378,8 +458,21 @@ async def end_assisted_session(
 ) -> dict[str, Any]:
     row = await _load_owned_session(session, session_id, grant.staff.id)
     if row.status != "ended":
+        was_verified = row.verified_at is not None
         row.status = "ended"
         row.ended_at = utcnow()
+        receipts = list(row.receipts or [])
+        if was_verified:
+            done = ", ".join(str(item["reference"]) for item in receipts) or "nothing was booked"
+            add_notification(
+                session,
+                row.citizen_user_ref,
+                "assisted.ended",
+                "Counter session ended",
+                f"Your CeylonGate counter session with officer {grant.staff.name} has ended. "
+                f"Completed: {done}. The officer can no longer act for you.",
+                ref_id=row.id,
+            )
         await session.flush()
         await _record_gateway_audit(
             actor=grant.actor,
@@ -431,4 +524,5 @@ async def assisted_voice_transcribe(
 @router.post("/voice/speak", response_model=TTSResult)
 async def assisted_voice_speak(body: VoiceSpeakIn, grant: AssistGrant) -> TTSResult:
     await enforce_rate_limit(f"assisted_ai:{grant.staff.id}", 30, 60)
-    return await synthesize_speech(body.text, body.language)
+    # Read the reply aloud in the language it is written in.
+    return await synthesize_speech(body.text, detect_language(body.text))

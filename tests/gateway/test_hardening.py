@@ -390,7 +390,7 @@ async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gate
     from cg_gateway.services.reconciliation import reconcile_bookings
     from sqlalchemy import select
 
-    # Create a citizen booking via the gateway, then cancel it only in the sandbox to simulate drift.
+    # Cancel a gateway booking only in the sandbox to simulate drift.
     booked = (
         await gateway.internal(
             "POST",
@@ -425,8 +425,7 @@ async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gate
         )
         assert audit_row is not None
         assert any(
-            item["ref"] == orphan["permit_no"]
-            for item in audit_row.details["missing_in_gateway"]
+            item["ref"] == orphan["permit_no"] for item in audit_row.details["missing_in_gateway"]
         )
         assert booked["pnr"] in audit_row.details["status_healed"]
 

@@ -225,9 +225,7 @@ async def list_permits(
             fee_lkr=row.fee_lkr,
             channel=row.channel,
             status=row.status,
-            group_request=bool(
-                row.traveller_ids and str(row.traveller_ids[0]).startswith("GRP-")
-            ),
+            group_request=bool(row.traveller_ids and str(row.traveller_ids[0]).startswith("GRP-")),
             created_at=row.created_at,
         )
         for row in rows

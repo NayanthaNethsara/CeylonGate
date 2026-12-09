@@ -65,7 +65,12 @@ class WildlifeRepository:
     async def list_permits(self, status: str | None = None, limit: int = 100) -> list[Permit]:
         query = select(Permit).order_by(Permit.created_at.desc()).limit(limit)
         if status is not None:
-            query = select(Permit).where(Permit.status == status).order_by(Permit.created_at.desc()).limit(limit)
+            query = (
+                select(Permit)
+                .where(Permit.status == status)
+                .order_by(Permit.created_at.desc())
+                .limit(limit)
+            )
         return list(await self.session.scalars(query))
 
     async def list_affected_permits(

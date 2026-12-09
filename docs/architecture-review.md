@@ -1,12 +1,12 @@
 # Architecture review
 
-Review of the whole repository as of 6 December 2026: what is solid, what has been fixed, and what is still open before CeylonGate runs as a real product. How the system works today is in [architecture.md](architecture.md).
+Review of the whole repository as of 10 December 2026: what is solid, what has been fixed, and what is still open before CeylonGate runs as a real product. How the system works today is in [architecture.md](architecture.md).
 
 ## Summary
 
-The core design is sound and worth keeping: one governed front door, a declarative policy pipeline, consent with sealed traveller tokens, a citizen reserve on every quota, rules that decide and AI that only advises, two-person policy approval, and a hash-chained audit log with signed exports. Each service has the same layers (routers, services, repositories, models), and 182 in-process system tests plus a 17-step end-to-end scenario cover the main flows.
+The core design is sound and worth keeping: one governed front door, a declarative policy pipeline, consent with sealed traveller tokens, a citizen reserve on every quota, rules that decide and AI that only advises, two-person policy approval, and a hash-chained audit log with signed exports. Each service has the same layers (routers, services, repositories, models), and 258 automated pytest tests plus a 17-step end-to-end scenario and an 80-case multilingual eval suite cover the main flows.
 
-Since the first review the platform has gained migrations, CI, per-service internal tokens with a signed acting identity, versioned policy pushes, a fully separate Cinnamon partner, one typed adapter per ministry with the gateway as the only caller, AI-free critical paths, filtered event streams, officer MCP tools and readiness checks.
+Since the first review the platform has gained migrations, CI, per-service internal tokens with a signed acting identity, versioned policy pushes, a fully separate Cinnamon partner (including its live-synced vehicle fleet), one typed adapter per ministry with the gateway as the only caller, AI-free critical paths, filtered event streams, officer MCP tools, readiness checks, an ADK `Workflow`-based officer field-updates assistant, Assisted Counter Mode, closure refund webhooks/follow-ups, and privacy-suppressed `/impact` metrics.
 
 What is left from the original review is an explicit owner type on A2A routes (10) and per-service settings (14). Single-transaction gateway writes with reconciliation (4) and moving transaction control out of stream handlers (15) are now done, along with Stages 8–10 hardening (single-use SSE tickets, citizen PDPA data export, PDPA compliance guide, and self-hosted AI defaults).
 

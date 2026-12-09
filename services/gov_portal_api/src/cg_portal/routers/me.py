@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from cg_common.auth import issue_local_token
 from cg_common.config import get_settings
@@ -7,7 +7,8 @@ from cg_common.web import CurrentPrincipal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cg_portal.access import NIC_PATTERN, permissions_for, staff_for
+from cg_portal import officers
+from cg_portal.access import NIC_PATTERN, CurrentStaff, permissions_for, staff_for
 from cg_portal.access import citizen as citizen_actor
 from cg_portal.catalogue import ROLES
 from cg_portal.clients import gateway
@@ -102,6 +103,17 @@ class DemoLoginIn(BaseModel):
 class DemoLoginOut(BaseModel):
     access_token: str
     name: str
+
+
+@router.get("/me/notifications")
+async def my_notifications(staff: CurrentStaff, session: Session) -> list[dict[str, Any]]:
+    """Cases that came to this officer: new ones and answers to their questions."""
+    return await officers.inbox(session, staff.id)
+
+
+@router.post("/me/notifications/read", status_code=204)
+async def read_my_notifications(staff: CurrentStaff, session: Session) -> None:
+    await officers.mark_read(session, staff.id)
 
 
 @router.post("/auth/demo-login", response_model=DemoLoginOut)

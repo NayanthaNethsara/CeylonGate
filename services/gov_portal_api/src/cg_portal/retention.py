@@ -3,7 +3,8 @@
 - A chat is deleted `retention.chat_days` after its last use, unless a request sent from it is
   still open or closed less than that long ago: the citizen can still read how it went.
 - A closed request is deleted `retention.closed_request_days` after it closed.
-- An email or SMS to a citizen is deleted `retention.notification_days` after it was sent.
+- An email or SMS to a citizen, and an officer's inbox item, is deleted
+  `retention.notification_days` after it was sent.
 """
 
 from datetime import datetime, timedelta
@@ -17,6 +18,7 @@ from cg_portal.models import (
     CitizenPendingAction,
     CitizenSession,
     CitizenTask,
+    StaffNotification,
     utcnow,
 )
 from cg_portal.policies import read_value
@@ -66,6 +68,9 @@ async def purge(session: AsyncSession, now: datetime | None = None) -> dict[str,
         delete(CitizenNotification).where(CitizenNotification.created_at < notification_cutoff)
     )
     counts["requests"] = requests.rowcount or 0
-    counts["messages"] = sent.rowcount or 0
+    inbox = await session.execute(
+        delete(StaffNotification).where(StaffNotification.created_at < notification_cutoff)
+    )
+    counts["messages"] = (sent.rowcount or 0) + (inbox.rowcount or 0)
     await session.commit()
     return counts

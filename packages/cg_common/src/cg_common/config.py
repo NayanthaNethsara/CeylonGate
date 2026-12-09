@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production"] = "development"
     database_url: str = "postgresql+asyncpg://ceylongate:ceylongate_dev@localhost:5432/ceylongate"
     cache_url: str = "redis://localhost:6379/0"
+    # Background jobs run inside the API process when true (local dev). Compose sets it to false
+    # on API containers and runs each service's jobs in a worker container instead.
+    run_workers: bool = True
 
     auth_provider: Literal["wso2", "local"] = "local"
     wso2_base_url: str = ""

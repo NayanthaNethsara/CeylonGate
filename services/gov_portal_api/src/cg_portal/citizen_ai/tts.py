@@ -48,6 +48,7 @@ async def _speak_espeak(text: str, language: Literal["si", "ta", "en"]) -> TTSRe
             "-v",
             voice,
             "--stdout",
+            "--",
             text,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -74,7 +75,7 @@ async def _speak_google_tts(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> TTSResult:
     lang_code, voice_name = _GOOGLE_VOICES.get(language, _GOOGLE_VOICES["en"])
-    url = f"https://texttospeech.googleapis.com/v1/text:synthesize?key={api_key}"
+    url = "https://texttospeech.googleapis.com/v1/text:synthesize"
     payload = {
         "input": {"text": text},
         "voice": {"languageCode": lang_code, "name": voice_name},
@@ -82,7 +83,7 @@ async def _speak_google_tts(
     }
     try:
         async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-            response = await client.post(url, json=payload)
+            response = await client.post(url, json=payload, headers={"X-Goog-Api-Key": api_key})
             response.raise_for_status()
             audio_b64 = str(response.json().get("audioContent") or "")
     except httpx.HTTPError as exc:

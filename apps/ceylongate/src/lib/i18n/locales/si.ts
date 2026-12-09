@@ -1288,7 +1288,8 @@ export const si = {
   "staff.assist.startButton": "සැසිය අරඹන්න",
   "staff.assist.starting": "අරඹමින්…",
   "staff.assist.otpTitle": "SMS තහවුරු කිරීමේ කේතය ඇතුළත් කරන්න",
-  "staff.assist.otpDesc": "ලියාපදිංචි දුරකථනයට ලැබුණු ඉලක්කම් 6 කේතය {name} ගෙන් අසා ඇතුළත් කරන්න.",
+  "staff.assist.otpDesc":
+    "ලියාපදිංචි දුරකථනයට ලැබුණු ඉලක්කම් 6 කේතය පුරවැසියාගෙන් අසා ඇතුළත් කරන්න.",
   "staff.assist.otpLabel": "ඉලක්කම් 6 කේතය",
   "staff.assist.verifyButton": "තහවුරු කර කවුන්ටරය අරඹන්න",
   "staff.assist.verifying": "තහවුරු කරමින්…",

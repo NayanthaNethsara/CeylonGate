@@ -315,7 +315,7 @@ export type AssistedReceipt = {
 export type AssistedSessionView = {
   id: string;
   staff_id: string;
-  citizen_name: string;
+  citizen_name: string | null;
   verification_method: "sms_otp" | "nic_in_person";
   flagged_for_review: boolean;
   in_person_reason: string | null;

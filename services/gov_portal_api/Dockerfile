@@ -8,6 +8,8 @@ ENV UV_HTTP_TIMEOUT=120 \
 
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml uv.lock ./
 COPY packages/cg_common/pyproject.toml packages/cg_common/pyproject.toml
 COPY services/gateway/pyproject.toml services/gateway/pyproject.toml

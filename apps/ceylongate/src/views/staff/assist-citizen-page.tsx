@@ -375,10 +375,7 @@ export function AssistCitizenPage() {
       )}
 
       {session && session.status === "pending_otp" && (
-        <SectionCard
-          title={t("staff.assist.otpTitle")}
-          description={t("staff.assist.otpDesc", { name: session.citizen_name })}
-        >
+        <SectionCard title={t("staff.assist.otpTitle")} description={t("staff.assist.otpDesc")}>
           <form onSubmit={handleVerify} className="flex max-w-md flex-col gap-4">
             {verifyMutation.error && (
               <Alert variant="destructive" role="alert">
@@ -416,7 +413,7 @@ export function AssistCitizenPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border border-border/60 bg-card px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-base font-semibold text-foreground">
-                  {t("staff.assist.activeBanner", { name: session.citizen_name })}
+                  {t("staff.assist.activeBanner", { name: session.citizen_name ?? "" })}
                 </span>
                 {session.flagged_for_review && (
                   <Badge variant="destructive">{t("staff.assist.flaggedBadge")}</Badge>

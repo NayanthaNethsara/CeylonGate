@@ -467,6 +467,12 @@ export const si = {
   "privacy.notificationsTitle": "සේවා නිවේදන",
   "privacy.channelEmail": "ඊමේල්",
   "privacy.channelSms": "කෙටි පණිවිඩය",
+  "privacy.export.title": "මගේ දත්ත බාගන්න",
+  "privacy.export.description":
+    "ඔබගේ පැතිකඩ, වෙන්කිරීම්, අවසර, ඉල්ලීම්, නිවේදන, සංවාද, මතකය සහ ක්‍රියාකාරකම් ලොගයේ පිටපතක් බාගන්න (PDPA ප්‍රවේශ අයිතිය).",
+  "privacy.export.button": "මගේ දත්ත බාගන්න (JSON)",
+  "privacy.export.downloading": "බාගැනීම සූදානම් වෙමින්…",
+  "privacy.export.done": "ඔබගේ දත්ත පිටපත බාගත කරන ලදී.",
   "privacy.forget.title": "සහායක සංවාද සහ මතකය",
   "privacy.forget.description":
     "සංවාද ඔබ අවසන් වරට භාවිත කළ දින සිට දින 30ක් තබා ගනී. සහායකයා ඔබගේ සහචරයින් සහ මෑත ගමන් ද මතක තබා ගනී. ඔබට ඒ සියල්ල දැන් මකා දැමිය හැක. වනජීවී පාලක වෙත ඇති ඉල්ලීම් ඉතිරි වේ, එවිට ඔවුන්ගේ පිළිතුර ඔබට ලැබේ.",

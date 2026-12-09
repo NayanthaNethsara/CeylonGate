@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   BuildingIcon,
   CogIcon,
+  DownloadIcon,
   LandmarkIcon,
   MailIcon,
   SmartphoneIcon,
@@ -21,6 +22,7 @@ import {
   useCitizenConsents,
   useCitizenNotifications,
   useDataLog,
+  useDownloadCitizenExport,
   useWithdrawAllConsents,
   useForgetCitizenAssistant,
   useWithdrawConsent,
@@ -190,6 +192,7 @@ export function PrivacyPage() {
   const withdrawConsent = useWithdrawConsent();
   const withdrawAll = useWithdrawAllConsents();
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+  const downloadExport = useDownloadCitizenExport();
   const forget = useForgetCitizenAssistant();
   const [confirmForget, setConfirmForget] = useState(false);
 
@@ -323,6 +326,38 @@ export function PrivacyPage() {
                     )}
                   </div>
                 )}
+              </div>
+            </SectionCard>
+
+            <SectionCard
+              title={t("privacy.export.title")}
+              description={t("privacy.export.description")}
+            >
+              <div className="flex flex-col gap-3">
+                {downloadExport.error && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertDescription>{localizeApiError(downloadExport.error)}</AlertDescription>
+                  </Alert>
+                )}
+                {downloadExport.isSuccess && (
+                  <Alert role="status">
+                    <AlertDescription>{t("privacy.export.done")}</AlertDescription>
+                  </Alert>
+                )}
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={downloadExport.isPending}
+                    onClick={() => downloadExport.mutate()}
+                  >
+                    <DownloadIcon className="mr-1.5 size-3.5" aria-hidden="true" />
+                    {downloadExport.isPending
+                      ? t("privacy.export.downloading")
+                      : t("privacy.export.button")}
+                  </Button>
+                </div>
               </div>
             </SectionCard>
 

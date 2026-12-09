@@ -483,6 +483,12 @@ export const en = {
   "privacy.notificationsTitle": "Service notifications",
   "privacy.channelEmail": "Email",
   "privacy.channelSms": "SMS",
+  "privacy.export.title": "Download my data",
+  "privacy.export.description":
+    "Download a copy of your profile, bookings, permissions, requests, notifications, chats, memory, and activity log (PDPA right of access).",
+  "privacy.export.button": "Download my data (JSON)",
+  "privacy.export.downloading": "Preparing download…",
+  "privacy.export.done": "Your data export has been downloaded.",
   "privacy.forget.title": "Assistant chats and memory",
   "privacy.forget.description":
     "Chats are kept for 30 days after you last use them. The assistant also remembers your companions and recent trips. You can delete all of it now. Requests still with a warden stay, so their reply reaches you.",

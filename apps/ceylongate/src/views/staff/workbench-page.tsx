@@ -68,6 +68,10 @@ export function WorkbenchPage() {
 
   const isGroupPermit = detail?.summary.skill === "group_permit_request";
   const isWaiting = detail?.summary.state === "awaiting_officer";
+  const advice = detail?.summary.recommendation ?? null;
+  // Disagreeing with the AI advice is allowed, but the reason goes on the record.
+  const noteRequired = advice !== null && decision !== "request_info" && decision !== advice;
+  const noteMissing = noteRequired && note.trim().length === 0;
   const decisionOptions: { value: DecisionChoice; label: string }[] = isGroupPermit
     ? [
         { value: "approve", label: t("staff.workbench.optApproveStart") },
@@ -517,12 +521,15 @@ export function WorkbenchPage() {
                           />
                         </Field>
                       ) : (
-                        <Field>
+                        <Field data-invalid={noteMissing}>
                           <FieldLabel htmlFor="note">{t("staff.workbench.noteLabel")}</FieldLabel>
                           <Textarea
                             id="note"
                             name="note"
                             rows={2}
+                            maxLength={1000}
+                            required={noteRequired}
+                            aria-invalid={noteMissing}
                             value={note}
                             onChange={(event) => setNote(event.target.value)}
                           />
@@ -535,7 +542,7 @@ export function WorkbenchPage() {
                     <Button
                       type="submit"
                       size="lg"
-                      disabled={decideCase.isPending || requestInfo.isPending}
+                      disabled={decideCase.isPending || requestInfo.isPending || noteMissing}
                     >
                       {decideCase.isPending || requestInfo.isPending
                         ? t("staff.workbench.recording")

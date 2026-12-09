@@ -39,7 +39,6 @@ logger = logging.getLogger(__name__)
 
 APP_NAME = "ceylongate-citizen"
 COLOMBO_TZ = ZoneInfo("Asia/Colombo")
-_adk_sessions = InMemorySessionService()
 
 FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
     "offline": {
@@ -73,27 +72,30 @@ def _fallback_text(language: str, kind: str) -> str:
     return messages.get(language, messages["en"])
 
 
-async def _ensure_adk_session(
+async def _adk_session_for_turn(
     user_id: str, session_id: str, prior_messages: list[CitizenMessage]
-) -> None:
-    existing = await _adk_sessions.get_session(
-        app_name=APP_NAME, user_id=user_id, session_id=session_id
-    )
-    if existing is not None:
-        return
-    created = await _adk_sessions.create_session(
+) -> InMemorySessionService:
+    """Build this turn's ADK session from the stored messages.
+
+    The database is the only record of a conversation: nothing is kept in process memory
+    between turns, so any copy of the portal can take the next turn, a restart loses nothing,
+    and updates written to the stored messages (such as government replies) are seen next turn.
+    """
+    sessions = InMemorySessionService()
+    created = await sessions.create_session(
         app_name=APP_NAME, user_id=user_id, session_id=session_id
     )
     for msg in prior_messages:
         role = "user" if msg.role == "user" else "model"
         author = "user" if msg.role == "user" else "citizen_coordinator"
-        await _adk_sessions.append_event(
+        await sessions.append_event(
             created,
             Event(
                 author=author,
                 content=types.Content(role=role, parts=[types.Part(text=msg.content)]),
             ),
         )
+    return sessions
 
 
 async def citizen_turn(
@@ -134,7 +136,7 @@ async def citizen_turn(
     )
     memory_block = format_shared_memory(memory)
     prior_messages = recent_messages[:-1] if recent_messages else []
-    await _ensure_adk_session(owner_ref, session_row.id, prior_messages)
+    adk_sessions = await _adk_session_for_turn(owner_ref, session_row.id, prior_messages)
 
     ctx = ToolContext(nic=nic, session_id=session_row.id, language=language, vault=vault)
     callbacks = build_adk_callbacks(ctx, armor_client=armor)
@@ -149,7 +151,7 @@ async def citizen_turn(
         callbacks=callbacks,
         max_iterations=settings.citizen_max_loop_iterations,
     )
-    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=_adk_sessions)
+    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=adk_sessions)
     reply = ""
     try:
         async for event in runner.run_async(
@@ -449,17 +451,6 @@ async def handle_a2a_async_update(
 
     if session_row is not None:
         await store.append_message(session_row.id, "system", update_text)
-        existing = await _adk_sessions.get_session(
-            app_name=APP_NAME, user_id=session_row.user_ref, session_id=session_row.id
-        )
-        if existing is not None:
-            await _adk_sessions.append_event(
-                existing,
-                Event(
-                    author="citizen_coordinator",
-                    content=types.Content(role="model", parts=[types.Part(text=update_text)]),
-                ),
-            )
 
     email = await send_mock_email(
         owner_ref,

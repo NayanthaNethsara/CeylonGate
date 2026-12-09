@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
 
 const COLUMN_WIDTH = {
   narrow: "max-w-[440px]",
-  medium: "max-w-[520px]",
-  wide: "max-w-[680px]",
+  medium: "max-w-[520px] lg:max-w-[720px] 2xl:max-w-[800px]",
+  wide: "max-w-[680px] lg:max-w-[820px] 2xl:max-w-[900px]",
   /** Sign in: headline above the card, side by side with it from `xl` up. */
   hero: "max-w-[440px] mx-auto xl:grid xl:max-w-[1320px] xl:grid-cols-[minmax(0,1fr)_420px] xl:items-center xl:justify-between xl:gap-x-16",
 } as const;

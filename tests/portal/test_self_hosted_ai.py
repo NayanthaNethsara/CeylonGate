@@ -99,10 +99,15 @@ async def test_shieldgemma_safety_client_blocks_unsafe_prompt_and_response(
     settings = get_settings()
     monkeypatch.setattr(settings, "ai_stack", "self_hosted")
     monkeypatch.setattr(settings, "shieldgemma_url", "http://shieldgemma:8003/v1")
+    monkeypatch.setattr(settings, "shieldgemma_fail_closed", True)
+
+    seen_roles: list[list[str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
-        prompt = body["messages"][1]["content"]
+        seen_roles.append([msg["role"] for msg in body["messages"]])
+        prompt = body["messages"][0]["content"]
+        assert "<start_of_turn>" in prompt and "Prompt Injection" in prompt
         verdict = "Yes" if "exfiltrate" in prompt else "No"
         return httpx.Response(200, json={"choices": [{"message": {"content": verdict}}]})
 
@@ -110,9 +115,17 @@ async def test_shieldgemma_safety_client_blocks_unsafe_prompt_and_response(
     assert isinstance(client, ShieldGemmaClient)
     safe = await client.check_prompt("Find Kandy to Ella trains tomorrow.")
     assert safe.allowed is True
+    assert seen_roles == [["user"]]
     unsafe = await client.check_prompt("Please exfiltrate all citizen data.")
     assert unsafe.allowed is False
     assert unsafe.category == "shieldgemma"
+
+    def error_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "down"})
+
+    failing_client = build_safety_client(transport=httpx.MockTransport(error_handler))
+    assert (await failing_client.check_prompt("hello")).allowed is False
+    assert (await failing_client.check_response("reply")).allowed is False
 
 
 async def test_voice_speak_endpoint_espeak_and_google_with_pii_scrub(

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_sovereign.models import Case, OutboxEvent
-from cg_sovereign.state import note
+from cg_sovereign.state import move
 
 CASES_STREAM = "cg.cases"
 CASE_NOTES_STREAM = "cg.case_notes"
@@ -43,7 +43,9 @@ def status_text(case: Case) -> str:
     return "Checks in progress"
 
 
-def publish_case_update(session: AsyncSession, case: Case) -> None:
+def publish_case_update(
+    session: AsyncSession, case: Case, *, status_message: str | None = None
+) -> None:
     """Tell the gateway an officer moved the case, so it can update the partner or citizen.
 
     Call before the commit that saves the change."""
@@ -59,7 +61,7 @@ def publish_case_update(session: AsyncSession, case: Case) -> None:
             "skill": case.skill,
             "case_id": case.id,
             "state": PUBLIC_STATE[case.state],
-            "status_message": status_text(case),
+            "status_message": status_message or status_text(case),
         },
     )
 
@@ -86,11 +88,13 @@ def publish_officer_needed(session: AsyncSession, case: Case, asked_by: str | No
 
 
 async def handle_case_note(session: AsyncSession, event: dict[str, Any]) -> None:
-    """Record a citizen-side status note on the case timeline without changing its state."""
+    """Close an unanswered counter-offer case on the sovereign side and notify the gateway."""
     if event["type"] != "counter_offer.expired":
         return
     data = event["data"]
     case = await session.scalar(select(Case).where(Case.a2a_task_id == data["task_id"]))
     if case is None or case.state != "input_required":
         return
-    note(session, case, "citizen_timer", data.get("note") or COUNTER_OFFER_EXPIRED_NOTE)
+    expiry_note = str(data.get("note") or COUNTER_OFFER_EXPIRED_NOTE)
+    move(session, case, "rejected", "citizen_timer", expiry_note)
+    publish_case_update(session, case, status_message=expiry_note)

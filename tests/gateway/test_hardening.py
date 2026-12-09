@@ -383,6 +383,8 @@ async def test_gateway_booking_uses_single_transaction_and_sandbox_idempotency(
 
 
 async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gateway) -> None:
+    from datetime import UTC, datetime, timedelta
+
     from cg_gateway.db import get_database
     from cg_gateway.ministries import railways as gw_railways
     from cg_gateway.ministries import wildlife as gw_wildlife
@@ -408,9 +410,21 @@ async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gate
     await gw_railways.book(RUN, ["COUNTER-1"], "counter")
 
     async with get_database().session() as session:
-        report = await reconcile_bookings(session)
-        assert report["missing_in_gateway"] >= 1
-        assert report["status_healed"] >= 1
+        # Fresh in-flight orphan is skipped inside the grace window, while status drift still heals.
+        fresh_report = await reconcile_bookings(session, grace_seconds=90)
+        assert fresh_report["missing_in_gateway"] == 0
+        assert fresh_report["status_healed"] >= 1
+
+        # Outside the grace window, the orphan is reported once.
+        later = datetime.now(UTC) + timedelta(minutes=5)
+        report = await reconcile_bookings(session, grace_seconds=90, now=later)
+        assert report["missing_in_gateway"] == 1
+        assert report["status_healed"] == 0
+
+        # Running reconciliation again does not repeat the already-reported orphan.
+        repeat = await reconcile_bookings(session, grace_seconds=90, now=later)
+        assert repeat["missing_in_gateway"] == 0
+        assert repeat["status_healed"] == 0
 
         healed_row = await session.scalar(
             select(Booking).where(Booking.sandbox_ref == booked["pnr"])
@@ -427,7 +441,6 @@ async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gate
         assert any(
             item["ref"] == orphan["permit_no"] for item in audit_row.details["missing_in_gateway"]
         )
-        assert booked["pnr"] in audit_row.details["status_healed"]
 
 
 async def test_case_update_handler_shares_consumer_transaction(

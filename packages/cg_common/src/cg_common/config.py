@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     whisper_url: str = ""
     shieldgemma_url: str = "http://shieldgemma:8003/v1"
     shieldgemma_model: str = "shieldgemma-9b"
+    shieldgemma_fail_closed: bool = True
     tts_provider: Literal["auto", "espeak", "google"] = "auto"
     google_tts_api_key: str = ""
     google_api_key: str = ""

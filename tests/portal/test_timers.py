@@ -114,7 +114,21 @@ async def test_expired_counter_offer_adds_note_to_warden_case(gateway: Gateway) 
     await gateway.deliver_events()
 
     detail = (await gateway.sovereign.get(f"/internal/cases/{case['id']}")).json()
-    assert detail["summary"]["state"] == "input_required"
+    assert detail["summary"]["state"] == "rejected"
     assert any(
         entry["note"] == "Citizen did not answer, request closed." for entry in detail["timeline"]
+    )
+
+    from cg_gateway.db import get_database as gw_db
+    from cg_gateway.models import A2ARoute
+
+    async with gw_db().session() as session:
+        route = await session.get(A2ARoute, created.json()["task_id"])
+        assert route is not None and route.status == "rejected"
+
+    [task] = await list_requests(OWNER)
+    assert task.state == "expired" and task.waiting_on == "none"
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert not any(
+        item["event_type"] == "a2a.updated" and "rejected" in item["subject"] for item in notices
     )

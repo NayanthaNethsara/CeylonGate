@@ -111,8 +111,9 @@ async def bookings(
     status: str | None = None,
     channel: str | None = None,
     pnr: str | None = None,
+    limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    params = query(train_no=train_no, status=status, channel=channel, pnr=pnr)
+    params = query(train_no=train_no, status=status, channel=channel, pnr=pnr, limit=limit)
     return await _call("GET", "/bookings", params=params)
 
 

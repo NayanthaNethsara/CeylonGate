@@ -83,9 +83,9 @@ async def test_wardens_act_only_for_their_own_park_office(gateway: Gateway) -> N
             "/command-box/interpret", headers=elsewhere, json={"text": "Close Block 2 for 2 days"}
         )
     ).json()
-    # The assistant drafts nothing for an office that runs no park, and a change sent anyway
-    # is refused.
-    assert draft["changes"] == [] and draft["warnings"]
+    # The assistant drafts nothing for an office that runs no park, so there is nothing to
+    # confirm.
+    assert draft["changes"] == [] and draft["warnings"] and draft["status"] == "answered"
     change = {
         "service": "wildlife",
         "action": "close_block",
@@ -95,12 +95,26 @@ async def test_wardens_act_only_for_their_own_park_office(gateway: Gateway) -> N
         "reason": "Flooding",
         "interpretation": "Close Block 2.",
     }
-    refused = await gateway.portal.post(
+    nothing = await gateway.portal.post(
         f"/command-box/{draft['id']}/confirm", headers=elsewhere, json={"changes": [change]}
+    )
+    assert nothing.status_code == 409
+    assert (await gateway.portal.get("/workbench/refunds", headers=elsewhere)).status_code == 403
+
+    # A warden's own draft, sent back with another park's block, is refused.
+    yala = await gateway.staff("k.perera@wildlife.gov.lk")
+    own = (
+        await gateway.portal.post(
+            "/command-box/interpret", headers=yala, json={"text": "Close Block 2 for 2 days"}
+        )
+    ).json()
+    refused = await gateway.portal.post(
+        f"/command-box/{own['id']}/confirm",
+        headers=yala,
+        json={"changes": [change | {"target": "udawalawe-b1"}]},
     )
     assert refused.status_code == 403
     assert "another office" in refused.json()["error"]["message"]
-    assert (await gateway.portal.get("/workbench/refunds", headers=elsewhere)).status_code == 403
 
 
 async def test_department_admin_reads_department_audit_only(gateway: Gateway) -> None:

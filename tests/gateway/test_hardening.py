@@ -211,12 +211,14 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
 
 
 async def test_command_box_fails_fast_when_model_unavailable(monkeypatch, gateway: Gateway) -> None:
+    from cg_common.config import get_settings
+    from cg_portal.officer_ai import officer_turn
     from cg_portal.routers import command_box
 
-    async def no_model(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(command_box, "generate_structured", no_model)
+    # The real agent, with no model configured.
+    monkeypatch.setattr(command_box, "officer_turn", officer_turn)
+    monkeypatch.setattr(get_settings(), "officer_model_provider", "gemini")
+    monkeypatch.setattr(get_settings(), "google_api_key", "")
     warden = await gateway.staff("k.perera@wildlife.gov.lk")
     refused = await gateway.portal.post(
         "/command-box/interpret", headers=warden, json={"text": "Close Block 1 for 2 days"}

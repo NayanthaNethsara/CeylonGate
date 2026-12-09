@@ -77,7 +77,8 @@ class StateChange(Base):
     raw_text: Mapped[str] = mapped_column(Text)
     language: Mapped[str] = mapped_column(String(4))
     parsed: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
-    # draft, replaced (a later message in the conversation redrafted it), confirmed, cancelled.
+    # draft, replaced (a later message in the conversation redrafted it), confirmed, cancelled,
+    # answered (the assistant replied without drafting anything).
     status: Mapped[str] = mapped_column(String(16), default="draft")
     # Messages of one field-update conversation share this ID: the first message's ID.
     conversation_id: Mapped[str | None] = mapped_column(String(40), index=True, default=None)

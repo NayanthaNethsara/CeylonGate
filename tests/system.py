@@ -15,6 +15,7 @@ from tests.pg_test_db import (
     flush_test_redis,
     reset_schemas,
     test_generate_structured,
+    test_officer_turn,
 )
 
 PORTAL_HEADERS = {"X-Internal-Token": "test-portal-token"}
@@ -216,8 +217,8 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     monkeypatch.setattr(portal_clock, "today", lambda: TODAY)
     monkeypatch.setattr(hotel_planner, "_today", lambda: TODAY)
     monkeypatch.setattr(hotel_fleet, "_today", lambda: TODAY)
+    monkeypatch.setattr(portal_command_box, "officer_turn", test_officer_turn)
     for ai_mod in (
-        portal_command_box,
         portal_admin_partners,
         portal_demand,
         sovereign_briefs,

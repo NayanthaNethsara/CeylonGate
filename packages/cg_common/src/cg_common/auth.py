@@ -25,6 +25,7 @@ class Principal(BaseModel):
     user_ref: str | None = None
     nic: str | None = None
     email: str | None = None
+    assisted_by: str | None = None
     scopes: set[str]
     channel: Channel
     issued_for: frozenset[str] = frozenset()

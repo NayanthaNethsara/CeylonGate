@@ -1,0 +1,191 @@
+import re
+from datetime import timedelta
+
+from cg_common.ids import user_ref
+from cg_portal.db import get_database as portal_database
+from cg_portal.models import AssistedSession, utcnow
+from sqlalchemy import select
+
+from tests.system import SLOT, Gateway
+
+NIC = "903450342V"
+OWNER = user_ref(NIC)
+WARDEN_EMAIL = "k.perera@wildlife.gov.lk"
+AUDITOR_EMAIL = "d.silva@ceylongate.gov.lk"
+
+
+async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
+    gateway: Gateway,
+) -> None:
+    warden = await gateway.staff(WARDEN_EMAIL)
+    citizen = await gateway.citizen(NIC)
+
+    started = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "sms_otp"},
+        headers=warden,
+    )
+    assert started.status_code == 200, started.text
+    assist = started.json()
+    assert assist["status"] == "pending_otp"
+    assert assist["flagged_for_review"] is False
+    assert NIC not in started.text
+
+    await gateway.deliver_events()
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    otp_sms = next(
+        item["body"]
+        for item in notices
+        if item["event_type"] == "assisted.otp" and item["channel"] == "sms"
+    )
+    match = re.search(r"\b(\d{6})\b", otp_sms)
+    assert match is not None
+    code = match.group(1)
+
+    wrong = await gateway.portal.post(
+        f"/staff/assist/sessions/{assist['id']}/verify",
+        json={"code": "000000" if code != "000000" else "111111"},
+        headers=warden,
+    )
+    assert wrong.status_code == 422
+
+    verified = await gateway.portal.post(
+        f"/staff/assist/sessions/{assist['id']}/verify",
+        json={"code": code},
+        headers=warden,
+    )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["status"] == "active"
+    assert verified.json()["remaining_seconds"] > 0
+
+    # Prepare a booking proposal inside the citizen's counter chat and confirm via assisted mode.
+    from cg_portal.citizen_ai.persistence import store
+
+    chat_row, _vault = await store.get_or_create_session(NIC, "en", None)
+    proposal = await store.create_pending_action(
+        chat_row.id,
+        NIC,
+        "wildlife.book_permit",
+        {"slot_id": SLOT, "pax": 1, "travellers": [NIC]},
+        "Yala morning permit for 1",
+    )
+    async with portal_database().session() as session:
+        row = await session.get(AssistedSession, assist["id"])
+        assert row is not None
+        row.chat_session_id = chat_row.id
+        await session.commit()
+
+    confirmed = await gateway.portal.post(
+        f"/staff/assist/sessions/{assist['id']}/pending/{proposal.id}/confirm",
+        headers=warden,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["result"]["permit_no"]
+    assert payload["receipt"]["officer_name"] == "K. Perera"
+    assert payload["receipt"]["reference"] == payload["result"]["permit_no"]
+
+    await gateway.deliver_events()
+    notices_after = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    receipt_channels = {
+        item["channel"] for item in notices_after if item["event_type"] == "assisted.receipt"
+    }
+    assert receipt_channels == {"email", "sms"}
+
+    audit_rows = (
+        await gateway.internal("GET", "/internal/audit", params={"on_behalf_of": OWNER})
+    ).json()
+    booking_entry = next(row for row in audit_rows if row["action"] == "wildlife.book_permit")
+    assert booking_entry["actor_type"] == "officer"
+    assert booking_entry["actor_id"] == "stf_perera"
+    assert booking_entry["on_behalf_of"] == OWNER
+    assert booking_entry["details"]["assisted_by"] == "stf_perera"
+
+    # Blocked self-service actions in assisted mode:
+    assert (
+        await gateway.portal.post(f"/staff/assist/sessions/{assist['id']}/consents", headers=warden)
+    ).status_code == 403
+    assert (
+        await gateway.portal.delete(f"/staff/assist/sessions/{assist['id']}/memory", headers=warden)
+    ).status_code == 403
+    assert (
+        await gateway.portal.get(f"/staff/assist/sessions/{assist['id']}/export", headers=warden)
+    ).status_code == 403
+
+    consent_proposal = await store.create_pending_action(
+        chat_row.id,
+        NIC,
+        "consent.withdraw",
+        {"consent_id": "cns_1"},
+        "Withdraw consent",
+    )
+    blocked_withdraw = await gateway.portal.post(
+        f"/staff/assist/sessions/{assist['id']}/pending/{consent_proposal.id}/confirm",
+        headers=warden,
+    )
+    assert blocked_withdraw.status_code == 403
+
+    ended = await gateway.portal.post(f"/staff/assist/sessions/{assist['id']}/end", headers=warden)
+    assert ended.status_code == 200
+    assert ended.json()["status"] == "ended"
+
+
+async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_and_rbac(
+    gateway: Gateway,
+) -> None:
+    warden = await gateway.staff(WARDEN_EMAIL)
+    auditor = await gateway.staff(AUDITOR_EMAIL)
+
+    denied_role = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "nic_in_person", "in_person_reason": "No phone"},
+        headers=auditor,
+    )
+    assert denied_role.status_code == 403
+
+    missing_reason = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "nic_in_person", "in_person_reason": "no"},
+        headers=warden,
+    )
+    assert missing_reason.status_code == 422
+
+    started = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={
+            "nic": NIC,
+            "verification_method": "nic_in_person",
+            "in_person_reason": "Citizen does not carry a mobile phone",
+        },
+        headers=warden,
+    )
+    assert started.status_code == 200, started.text
+    assist = started.json()
+    assert assist["status"] == "active"
+    assert assist["flagged_for_review"] is True
+
+    audit_rows = (
+        await gateway.internal("GET", "/internal/audit", params={"on_behalf_of": OWNER})
+    ).json()
+    started_audit = next(
+        row
+        for row in audit_rows
+        if row["action"] == "assisted.session_started" and row["resource"] == assist["id"]
+    )
+    assert started_audit["details"]["flagged_for_review"] is True
+
+    # Force expiry and verify operations are refused.
+    async with portal_database().session() as session:
+        row = await session.scalar(
+            select(AssistedSession).where(AssistedSession.id == assist["id"])
+        )
+        assert row is not None
+        row.expires_at = utcnow() - timedelta(minutes=1)
+        await session.commit()
+
+    expired_turn = await gateway.portal.post(
+        f"/staff/assist/sessions/{assist['id']}/turn",
+        json={"message": "Check trains", "language": "en"},
+        headers=warden,
+    )
+    assert expired_turn.status_code == 403

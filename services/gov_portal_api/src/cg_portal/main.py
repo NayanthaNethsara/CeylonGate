@@ -17,6 +17,7 @@ from cg_portal.routers import (
     admin_partners,
     admin_policies,
     admin_staff,
+    assist,
     auditor,
     citizen,
     command_box,
@@ -83,5 +84,6 @@ for module in (
     events,
     officer_mcp,
     public,
+    assist,
 ):
     app.include_router(module.router)

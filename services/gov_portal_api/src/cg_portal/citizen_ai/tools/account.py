@@ -100,6 +100,11 @@ def build_account_tools(ctx: ToolContext) -> list[Any]:
 
     async def withdraw_consent(consent_id: str, summary: str) -> dict[str, Any]:
         """Prepare withdrawing a third-party business's data consent for the citizen to confirm."""
+        if ctx.assisted_by:
+            return {
+                "error": "FORBIDDEN",
+                "message": "Consent changes must be made by the citizen directly.",
+            }
         if not consent_id.strip():
             return {"error": "VALIDATION_ERROR", "message": "consent_id is required."}
         return await ctx.propose("consent.withdraw", {"consent_id": consent_id.strip()}, summary)

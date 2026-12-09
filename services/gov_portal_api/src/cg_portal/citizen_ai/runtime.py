@@ -110,7 +110,12 @@ async def _adk_session_for_turn(
 
 
 async def citizen_turn(
-    nic: str, message: str, language: str, session_id: str | None
+    nic: str,
+    message: str,
+    language: str,
+    session_id: str | None,
+    *,
+    assisted_by: str | None = None,
 ) -> tuple[str, str, list[dict[str, str]], list[PendingBooking]]:
     """Run one citizen turn with guardrails, PII vaulting, ADK agents, and DB persistence."""
     settings = get_settings()
@@ -157,7 +162,13 @@ async def citizen_turn(
     prior_messages = recent_messages[:-1] if recent_messages else []
     adk_sessions = await _adk_session_for_turn(owner_ref, session_row.id, prior_messages)
 
-    ctx = ToolContext(nic=nic, session_id=session_row.id, language=language, vault=vault)
+    ctx = ToolContext(
+        nic=nic,
+        session_id=session_row.id,
+        language=language,
+        vault=vault,
+        assisted_by=assisted_by,
+    )
     callbacks = build_adk_callbacks(ctx, armor_client=armor)
     today_colombo = datetime.now(COLOMBO_TZ).strftime("%Y-%m-%d (%A)")
     workflow = build_citizen_workflow(
@@ -221,6 +232,7 @@ async def submit_group_safari_request(
     preferred_start: str = "06:00",
     summary: str | None = None,
     session_id: str | None = None,
+    assisted_by: str | None = None,
 ) -> dict[str, Any]:
     """Submit an async multi-jeep group safari request via A2A and update scoped memory."""
     owner_ref = user_ref(nic)
@@ -255,6 +267,7 @@ async def submit_group_safari_request(
                 }
             },
         },
+        assisted_by=assisted_by,
     )
     parsed = parse_a2a_task(rpc)
     if parsed.get("error"):
@@ -293,6 +306,7 @@ async def reply_group_safari_request(
     accept: bool,
     summary: str | None = None,
     session_id: str | None = None,
+    assisted_by: str | None = None,
 ) -> dict[str, Any]:
     """Accept or decline a wildlife warden's counter-offer start time via A2A."""
     owner_ref = user_ref(nic)
@@ -304,7 +318,9 @@ async def reply_group_safari_request(
     )
     current = parse_a2a_task(
         await call_citizen_a2a(
-            nic, {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": clean_task}}
+            nic,
+            {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": clean_task}},
+            assisted_by=assisted_by,
         )
     )
     message: dict[str, Any] = {
@@ -318,6 +334,7 @@ async def reply_group_safari_request(
     rpc = await call_citizen_a2a(
         nic,
         {"jsonrpc": "2.0", "id": 2, "method": "SendMessage", "params": {"message": message}},
+        assisted_by=assisted_by,
     )
     parsed = parse_a2a_task(rpc)
     if parsed.get("error"):
@@ -347,7 +364,14 @@ async def reply_group_safari_request(
 
 
 async def _dispatch_confirmed(
-    nic: str, owner_ref: str, session_id: str, tool: str, args: dict[str, Any], summary: str
+    nic: str,
+    owner_ref: str,
+    session_id: str,
+    tool: str,
+    args: dict[str, Any],
+    summary: str,
+    *,
+    assisted_by: str | None = None,
 ) -> dict[str, Any]:
     if tool == "a2a.group_permit_request":
         return await submit_group_safari_request(
@@ -358,6 +382,7 @@ async def _dispatch_confirmed(
             preferred_start=str(args.get("preferred_start", "06:00")),
             summary=summary,
             session_id=session_id,
+            assisted_by=assisted_by,
         )
 
     if tool == "a2a.group_permit_reply":
@@ -367,13 +392,14 @@ async def _dispatch_confirmed(
             accept=bool(args["accept"]),
             summary=summary,
             session_id=session_id,
+            assisted_by=assisted_by,
         )
 
     if tool == "wildlife.refund":
         result = await gateway(
             "POST",
             "/internal/wildlife/refunds",
-            actor=citizen(nic),
+            actor=citizen(nic, assisted_by=assisted_by),
             json=args,
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
@@ -388,6 +414,8 @@ async def _dispatch_confirmed(
         return result
 
     if tool == "consent.withdraw":
+        if assisted_by:
+            raise CGError("FORBIDDEN", "Consent changes must be made by the citizen directly.")
         consent_id = str(args["consent_id"])
         result = await gateway(
             "POST",
@@ -404,7 +432,7 @@ async def _dispatch_confirmed(
         )
         return result
 
-    result = await call_gateway_mcp_tool(nic, tool, args)
+    result = await call_gateway_mcp_tool(nic, tool, args, assisted_by=assisted_by)
     await store.record_trip_fact(owner_ref, {"type": tool, "summary": summary})
     ref_id = result.get("pnr") or result.get("permit_no") or result.get("booking_id")
     await queue_notification(
@@ -417,10 +445,20 @@ async def _dispatch_confirmed(
     return result
 
 
-async def confirm_booking(nic: str, session_id: str, booking_id: str) -> dict[str, Any]:
+async def confirm_booking(
+    nic: str, session_id: str, booking_id: str, *, assisted_by: str | None = None
+) -> dict[str, Any]:
     """Claim a prepared proposal and execute it on the citizen's behalf."""
     row, args = await store.pop_pending_action(nic, session_id, booking_id, "confirmed")
-    result = await _dispatch_confirmed(nic, row.user_ref, session_id, row.tool, args, row.summary)
+    result = await _dispatch_confirmed(
+        nic,
+        row.user_ref,
+        session_id,
+        row.tool,
+        args,
+        row.summary,
+        assisted_by=assisted_by,
+    )
     await settle_booking(row.user_ref, args.get("booking_id") or args.get("permit_no"))
     return result
 

@@ -7,7 +7,7 @@ from cg_common.jobs import run_worker
 from cg_common.migrations import require_current
 
 from cg_portal.db import get_database
-from cg_portal.jobs import JOBS
+from cg_portal.jobs import JOBS, consumers
 
 
 async def main() -> None:
@@ -23,7 +23,7 @@ async def main() -> None:
         await cache.aclose()
         await database.dispose()
 
-    await run_worker("portal", database, JOBS, start=start, stop=stop)
+    await run_worker("portal", database, JOBS, consumers(), start=start, stop=stop)
 
 
 if __name__ == "__main__":

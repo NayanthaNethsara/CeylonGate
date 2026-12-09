@@ -29,19 +29,12 @@ STATE_NAMES = {
 
 A2A_VERSION = "1.0"
 _transport: httpx.AsyncBaseTransport | None = None
-_portal_transport: httpx.AsyncBaseTransport | None = None
 
 
 def use_sovereign_transport(transport: httpx.AsyncBaseTransport | None) -> None:
     """Inject a custom httpx transport for sovereign agent calls in tests."""
     global _transport
     _transport = transport
-
-
-def use_portal_transport(transport: httpx.AsyncBaseTransport | None) -> None:
-    """Inject a custom httpx transport for gov portal callbacks in tests."""
-    global _portal_transport
-    _portal_transport = transport
 
 
 async def forward_sovereign(body: dict[str, Any]) -> dict[str, Any]:
@@ -73,23 +66,6 @@ async def fetch_agent_card() -> dict[str, Any]:
     if not response.is_success:
         raise CGError("UPSTREAM_ERROR", "Agent card unavailable")
     return response.json()
-
-
-async def notify_portal_a2a(payload: dict[str, Any]) -> int | None:
-    """Push a citizen A2A task update to the government portal API."""
-    settings = get_settings()
-    try:
-        async with httpx.AsyncClient(
-            base_url=settings.gov_portal_api_url, timeout=10.0, transport=_portal_transport
-        ) as client:
-            response = await client.post(
-                "/internal/citizen/a2a-update",
-                json=payload,
-                headers=internal_headers("gateway"),
-            )
-            return response.status_code
-    except httpx.HTTPError:
-        return None
 
 
 def rpc_error(rpc_id: Any, error: CGError) -> dict[str, Any]:

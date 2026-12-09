@@ -9,7 +9,7 @@ from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_gateway.db import get_database
-from cg_gateway.jobs import JOBS
+from cg_gateway.jobs import JOBS, consumers
 from cg_gateway.mcp_auth import RequireAgentToken, RequireOfficer
 from cg_gateway.mcp_server import mcp
 from cg_gateway.officer_mcp import mcp as officer_mcp
@@ -39,7 +39,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     async with database.session() as session:
         if get_settings().app_env == "development" and not await is_seeded(session):
             await reset_and_seed(session)
-    jobs = start_jobs(database, JOBS) if get_settings().run_workers else []
+    jobs = start_jobs(database, JOBS, consumers()) if get_settings().run_workers else []
     try:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(mcp_app.lifespan(mcp_app))

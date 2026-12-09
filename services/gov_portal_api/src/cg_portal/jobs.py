@@ -1,14 +1,20 @@
 import logging
+from typing import Any
 
 from cg_common.errors import CGError
 from cg_common.jobs import Job
+from cg_common.streams import Consumer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_portal.citizen_ai import handle_a2a_async_update
+from cg_portal.db import get_database
 from cg_portal.demand import scan
+from cg_portal.models import ProcessedEvent
 from cg_portal.policies import apply_due_changes, push_values
 
 logger = logging.getLogger(__name__)
 DEMAND_INTERVAL_SECONDS = 30
+TASKS_STREAM = "cg.tasks"
 POLICY_INTERVAL_SECONDS = 60
 
 
@@ -33,3 +39,29 @@ JOBS = (
     Job("portal.demand", DEMAND_INTERVAL_SECONDS, scan_demand),
     Job("portal.policies", POLICY_INTERVAL_SECONDS, apply_policies),
 )
+
+
+async def citizen_task_update(_session: AsyncSession, event: dict[str, Any]) -> None:
+    """A government agent moved a citizen's task: note it in their chat and memory, and email."""
+    data = event["data"]
+    await handle_a2a_async_update(
+        data["user_ref"],
+        data["task_id"],
+        data["skill"],
+        data["case_id"],
+        data["state"],
+        data.get("status_message"),
+    )
+
+
+def consumers() -> tuple[Consumer, ...]:
+    """Built per process: a consumer's name identifies the process in its group."""
+    return (
+        Consumer(
+            group="portal-tasks",
+            stream=TASKS_STREAM,
+            handler=citizen_task_update,
+            database=get_database,
+            processed=ProcessedEvent,
+        ),
+    )

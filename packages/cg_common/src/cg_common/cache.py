@@ -31,6 +31,7 @@ RECENT_EVENTS = 100
 
 
 class Cache(Protocol):
+    def client(self) -> Redis: ...
     async def ping(self) -> None: ...
     async def aclose(self) -> None: ...
     async def rate_limit_take(self, key: str, capacity: int, refill_per_sec: float) -> bool: ...
@@ -51,6 +52,10 @@ class RedisCache:
             raise ValueError("CACHE_URL must use redis:// or rediss://")
         self._redis = Redis.from_url(url, decode_responses=True)
         self._bucket = self._redis.register_script(_TOKEN_BUCKET)
+
+    def client(self) -> Redis:
+        """The Redis connection pool, for Redis Streams (`cg_common.streams`)."""
+        return self._redis
 
     async def ping(self) -> None:
         """Fail fast on startup if Redis is unreachable."""

@@ -16,9 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_gateway.ministries import railways, wildlife
-from cg_gateway.models import Booking, OutboxEvent
+from cg_gateway.models import Booking, OutboxEvent, Partner
 from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
+from cg_gateway.services.webhooks import deliver_queued, enqueue_signed
 
 StateAction = Literal["close_block", "open_block", "cancel_run", "restore_run", "delay_run"]
 ACTIONS_BY_SERVICE = {
@@ -26,6 +27,11 @@ ACTIONS_BY_SERVICE = {
     "railways": {"cancel_run", "restore_run", "delay_run"},
 }
 TASKS_STREAM = "cg.tasks"
+# What a partner can do next about a booking a change hit, by service.
+PARTNER_NEXT_STEPS = {
+    "wildlife": ["wildlife.reschedule_permit", "wildlife.request_closure_refund"],
+    "railways": ["railways.rebook_booking", "railways.cancel_booking"],
+}
 TRAIN_STATUS = {"cancel_run": "cancelled", "delay_run": "delayed", "restore_run": "running"}
 
 
@@ -74,39 +80,67 @@ async def _apply(change: StateChangeIn) -> Any:
     )
 
 
-async def _tell_citizens(session: AsyncSession, change: StateChangeIn, effect: Any) -> None:
-    """Tell each citizen whose own booking the change hits, so the portal can prepare their
-    choices. Partners hear through `state.changed`. Commits with the audit entry."""
+def _disruption(change: StateChangeIn, booking: Booking) -> dict[str, Any]:
+    return {
+        "booking_id": booking.id,
+        "service": change.service,
+        "action": change.action,
+        "ref": booking.sandbox_ref,
+        "target": change.target,
+        "service_date": booking.service_date.isoformat(),
+        "units": booking.units,
+        "reason": change.reason,
+    }
+
+
+async def _tell_holders(session: AsyncSession, change: StateChangeIn, effect: Any) -> list[str]:
+    """Tell whoever holds each booking the change hits, whichever channel it came through.
+
+    A citizen's booking becomes a `booking.disrupted` event for the portal, which prepares their
+    choices. A partner's booking becomes a signed `booking.disrupted` webhook to that partner,
+    staged in this transaction and retried until delivered, so a partner agent can act for its
+    guest. The public `state.changed` feed is only for live dashboards. Returns the staged
+    webhook deliveries, to send once the change commits."""
     refs = (effect or {}).get("permit_nos" if change.service == "wildlife" else "pnrs") or []
     if not refs:
-        return
+        return []
     hit = await session.scalars(
         select(Booking).where(
             Booking.service == change.service,
             Booking.sandbox_ref.in_(refs),
-            Booking.channel == "citizen",
+            Booking.channel.in_(("citizen", "partner")),
             Booking.status != "cancelled",
         )
     )
+    deliveries: list[str] = []
+    partners: dict[str, Partner | None] = {}
     for booking in hit:
-        add_event(
+        data = _disruption(change, booking)
+        if booking.channel == "citizen":
+            add_event(
+                session,
+                OutboxEvent,
+                stream=TASKS_STREAM,
+                type="booking.disrupted",
+                subject=booking.id,
+                data={"user_ref": booking.user_ref, "assisted_by": booking.assisted_by, **data},
+            )
+            continue
+        if booking.partner_id is None:
+            continue
+        if booking.partner_id not in partners:
+            partners[booking.partner_id] = await session.get(Partner, booking.partner_id)
+        partner = partners[booking.partner_id]
+        if partner is None or not partner.webhook_url:
+            continue
+        delivery = enqueue_signed(
             session,
-            OutboxEvent,
-            stream=TASKS_STREAM,
-            type="booking.disrupted",
-            subject=booking.id,
-            data={
-                "user_ref": booking.user_ref,
-                "booking_id": booking.id,
-                "service": change.service,
-                "action": change.action,
-                "ref": booking.sandbox_ref,
-                "target": change.target,
-                "service_date": booking.service_date.isoformat(),
-                "units": booking.units,
-                "reason": change.reason,
-            },
+            partner,
+            "booking.disrupted",
+            {**data, "next_steps": PARTNER_NEXT_STEPS[change.service]},
         )
+        deliveries.append(delivery.id)
+    return deliveries
 
 
 async def change_state(
@@ -120,11 +154,12 @@ async def change_state(
         require_park_office(officer, change.target)
     result = await _apply(change)
     effect = None
+    deliveries: list[str] = []
     if change.action in ("close_block", "cancel_run") and change.from_date:
         effect = await affected(
             change.service, change.target, change.from_date, change.to_date or change.from_date
         )
-        await _tell_citizens(session, change, effect)
+        deliveries = await _tell_holders(session, change, effect)
     await record_action(
         session,
         officer,
@@ -145,6 +180,9 @@ async def change_state(
             "reason": change.reason,
         },
     )
+    # The audit entry committed the staged webhooks; the retry job covers any send that fails.
+    for delivery_id in deliveries:
+        await deliver_queued(delivery_id)
     key = "train" if change.service == "railways" else "block"
     return {key: result, "affected": effect}
 
@@ -180,23 +218,29 @@ async def decide_refund(
         )
     require_park_office(officer, (await wildlife.refund(refund_id)).get("block_id"))
     refund = await wildlife.decide_refund(refund_id, status, decided_by=officer.id)
-    # Tell the citizen who holds the permit; the event commits with the audit entry below.
+    # Tell whoever holds the permit: a citizen through the portal, a partner by signed webhook.
+    # Both commit with the audit entry below.
     holders = await AuditRepository(session).list_bookings_by_ref("wildlife", refund["permit_no"])
-    for owner in {row.user_ref for row in holders if row.user_ref}:
+    decided = {
+        "refund_id": refund_id,
+        "permit_no": refund["permit_no"],
+        "status": status,
+        "note": note,
+    }
+    deliveries: list[str] = []
+    for owner in {row.user_ref for row in holders if row.user_ref and row.channel == "citizen"}:
         add_event(
             session,
             OutboxEvent,
             stream=TASKS_STREAM,
             type="refund.decided",
             subject=refund_id,
-            data={
-                "user_ref": owner,
-                "refund_id": refund_id,
-                "permit_no": refund["permit_no"],
-                "status": status,
-                "note": note,
-            },
+            data={"user_ref": owner, **decided},
         )
+    for partner_id in {row.partner_id for row in holders if row.channel == "partner"}:
+        partner = await session.get(Partner, partner_id) if partner_id else None
+        if partner is not None and partner.webhook_url:
+            deliveries.append(enqueue_signed(session, partner, "refund.decided", decided).id)
     await record_action(
         session,
         officer,
@@ -204,4 +248,6 @@ async def decide_refund(
         refund_id,
         details={"permit_no": refund["permit_no"], "note": note},
     )
+    for delivery_id in deliveries:
+        await deliver_queued(delivery_id)
     return refund

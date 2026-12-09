@@ -273,6 +273,7 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
             "wildlife.book_permit",
             "wildlife.reschedule_permit",
             "wildlife.cancel_permit",
+            "wildlife.request_closure_refund",
         ]
     )
     token = await gateway.partner_token(*HILL)

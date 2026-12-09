@@ -81,6 +81,8 @@ RULES: dict[str, Rule] = {
     "booking.cancelled": _own_service,
     "booking.rebooked": _own_service,
     "booking.rescheduled": _own_service,
+    # A partner asked for a closure refund; the wildlife department decides it.
+    "refund.requested": _own_service,
     "suggestion.created": _capacity,
     "suggestion.decided": _capacity,
     "case.updated": _case,

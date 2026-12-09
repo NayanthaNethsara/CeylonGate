@@ -96,6 +96,7 @@ async def book_seats(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
         traveller_refs=ctx.traveller_refs,
         units=result["seats"],
         consent_id=ctx.consent.id if ctx.consent else None,
+        assisted_by=ctx.principal.assisted_by if ctx.principal else None,
         trace_id=current_trace_id(),
     )
     session.add(booking)
@@ -233,6 +234,7 @@ async def book_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]
         traveller_refs=ctx.traveller_refs,
         units=pax,
         consent_id=ctx.consent.id if ctx.consent else None,
+        assisted_by=ctx.principal.assisted_by if ctx.principal else None,
         trace_id=current_trace_id(),
     )
     session.add(booking)
@@ -278,6 +280,18 @@ async def cancel_permit(session: AsyncSession, ctx: CallContext) -> dict[str, An
     return await _cancel(await _owned_booking(session, ctx, booking))
 
 
+async def request_closure_refund(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
+    """Ask for a refund on a permit whose block was closed on its date. The wildlife system
+    accepts it only for an issued permit on a closed block; a warden then decides."""
+    booking = await session.scalar(
+        select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
+    )
+    owned = await _owned_booking(session, ctx, booking)
+    reason = str(ctx.params.get("reason") or "Block closed on the permit date").strip()[:300]
+    refund = await wildlife.request_refund(owned.sandbox_ref, reason)
+    return {"ref": refund.get("refund_id"), "booking_id": owned.id, **refund}
+
+
 async def simulate(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
     reference = f"TEST-{new_id('sim')[-8:].upper()}"
     result: dict[str, Any] = {"ref": reference, "status": "simulated", "environment": "sandbox"}
@@ -307,6 +321,7 @@ TOOL_EXECUTORS = {
     "wildlife.book_permit": book_permit,
     "wildlife.reschedule_permit": reschedule_permit,
     "wildlife.cancel_permit": cancel_permit,
+    "wildlife.request_closure_refund": request_closure_refund,
 }
 
 

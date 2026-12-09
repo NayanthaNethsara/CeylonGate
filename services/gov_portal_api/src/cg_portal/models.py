@@ -226,6 +226,22 @@ class CitizenNotification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class StaffNotification(Base):
+    """An officer's inbox: a case that now waits on them (`cg_portal.officers`). Each one is
+    also emailed; the mock records the address it went to."""
+
+    __tablename__ = "staff_notifications"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    staff_id: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    case_id: Mapped[str | None] = mapped_column(String(40), default=None)
+    emailed_to: Mapped[str | None] = mapped_column(String(160), default=None)
+    unread: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class OutboxEvent(OutboxMixin, Base):
     """Events waiting to be published to Redis Streams (`cg_common.outbox`)."""
 

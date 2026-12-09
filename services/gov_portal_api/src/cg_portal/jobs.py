@@ -13,12 +13,14 @@ from cg_portal.citizen_ai.notifications import NOTIFY_STREAM, deliver
 from cg_portal.db import get_database
 from cg_portal.demand import scan
 from cg_portal.models import OutboxEvent, ProcessedEvent
+from cg_portal.officers import case_needs_officer
 from cg_portal.policies import apply_due_changes, push_values
 from cg_portal.retention import purge
 
 logger = logging.getLogger(__name__)
 DEMAND_INTERVAL_SECONDS = 30
 TASKS_STREAM = "cg.tasks"
+CASES_STREAM = "cg.cases"
 POLICY_INTERVAL_SECONDS = 60
 RETENTION_INTERVAL_SECONDS = 3600
 
@@ -88,6 +90,13 @@ def consumers() -> tuple[Consumer, ...]:
             group="portal-tasks",
             stream=TASKS_STREAM,
             handler=citizen_task_update,
+            database=get_database,
+            processed=ProcessedEvent,
+        ),
+        Consumer(
+            group="portal-officers",
+            stream=CASES_STREAM,
+            handler=case_needs_officer,
             database=get_database,
             processed=ProcessedEvent,
         ),

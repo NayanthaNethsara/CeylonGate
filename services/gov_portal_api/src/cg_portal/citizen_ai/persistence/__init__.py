@@ -1,7 +1,9 @@
 from cg_portal.citizen_ai.persistence.store import (
     PendingBooking,
     append_message,
+    chat_for_background,
     create_pending_action,
+    create_pending_for,
     delete_session,
     forget_citizen,
     get_or_create_memory,
@@ -21,7 +23,9 @@ from cg_portal.citizen_ai.persistence.store import (
 __all__ = [
     "PendingBooking",
     "append_message",
+    "chat_for_background",
     "create_pending_action",
+    "create_pending_for",
     "delete_session",
     "forget_citizen",
     "get_or_create_memory",

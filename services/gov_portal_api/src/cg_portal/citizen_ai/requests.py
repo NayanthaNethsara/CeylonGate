@@ -11,14 +11,24 @@ from typing import Any
 
 from cg_common.ids import new_id
 from sqlalchemy import or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.db import get_database
-from cg_portal.models import CitizenMessage, CitizenSession, CitizenTask, utcnow
+from cg_portal.models import (
+    CitizenMessage,
+    CitizenPendingAction,
+    CitizenSession,
+    CitizenTask,
+    utcnow,
+)
 
 GROUP_PERMIT = "group_permit"
 REFUND = "refund"
+# A closure or cancellation hit one of the citizen's bookings; choices wait in their chat.
+PARK_CLOSURE = "park_closure"
+TRAIN_CANCELLED = "train_cancelled"
 
-CLOSED_STATES = {"completed", "rejected", "failed", "approved", "cancelled"}
+CLOSED_STATES = {"completed", "rejected", "failed", "approved", "cancelled", "resolved"}
 WAITING_ON_CITIZEN = {"input-required"}
 # Closed requests stay in the assistant's context and the list this long.
 RECENTLY_CLOSED_DAYS = 14
@@ -77,7 +87,98 @@ _NOTES: dict[tuple[str, str], dict[str, str]] = {
         "si": "{permit_no} බලපත්‍රය සඳහා ඔබගේ මුදල් ආපසු ගෙවීම අනුමත කර නැත.",
         "ta": "அனுமதி {permit_no} க்கான உங்கள் பணத்திரும்பப் பெறுதல் அங்கீகரிக்கப்படவில்லை.",
     },
+    (PARK_CLOSURE, "input-required"): {
+        "en": (
+            "{target} is closed on {date}{reason}, so your safari permit {permit_no} is "
+            "affected. {options}"
+        ),
+        "si": (
+            "{date} දින {target} වසා ඇති බැවින්{reason} ඔබගේ සෆාරි බලපත්‍රය {permit_no} "
+            "බලපෑමට ලක්ව ඇත. {options}"
+        ),
+        "ta": (
+            "{date} அன்று {target} மூடப்பட்டுள்ளதால்{reason} உங்கள் சஃபாரி அனுமதி "
+            "{permit_no} பாதிக்கப்பட்டுள்ளது. {options}"
+        ),
+    },
+    (TRAIN_CANCELLED, "input-required"): {
+        "en": (
+            "Train {target} on {date} is cancelled{reason}, so your booking {permit_no} is "
+            "affected. You can cancel it for a full refund below, or ask me here to find "
+            "another train."
+        ),
+        "si": (
+            "{date} දින {target} දුම්රිය අවලංගු කර ඇති බැවින්{reason} ඔබගේ වෙන්කිරීම "
+            "{permit_no} බලපෑමට ලක්ව ඇත. සම්පූර්ණ මුදල් ආපසු ලබා ගැනීමට පහතින් එය අවලංගු කළ "
+            "හැක, නැතහොත් වෙනත් දුම්රියක් සොයා ගැනීමට මෙහි මගෙන් අසන්න."
+        ),
+        "ta": (
+            "{date} அன்று {target} ரயில் ரத்து செய்யப்பட்டதால்{reason} உங்கள் முன்பதிவு "
+            "{permit_no} பாதிக்கப்பட்டுள்ளது. முழுப் பணத்தைத் திரும்பப் பெற கீழே அதை ரத்து "
+            "செய்யலாம், அல்லது வேறு ரயிலைக் கண்டுபிடிக்க இங்கே என்னிடம் கேளுங்கள்."
+        ),
+    },
 }
+
+_CLOSURE_OPTIONS = {
+    True: {
+        "en": "I have prepared two choices below: move to another open block, or get a refund. "
+        "Tap the one you want.",
+        "si": "මම පහතින් තේරීම් දෙකක් සූදානම් කර ඇත: වෙනත් විවෘත කලාපයකට මාරු වීම, නැතහොත් "
+        "මුදල් ආපසු ලබා ගැනීම. ඔබට අවශ්‍ය එක ඔබන්න.",
+        "ta": "கீழே இரண்டு தேர்வுகளைத் தயார் செய்துள்ளேன்: வேறு திறந்த பகுதிக்கு மாறுதல், "
+        "அல்லது பணத்தைத் திரும்பப் பெறுதல். நீங்கள் விரும்புவதை அழுத்தவும்.",
+    },
+    False: {
+        "en": "No other block has room that day, so I have prepared a refund below. Tap it "
+        "to confirm.",
+        "si": "එදින වෙනත් කිසිදු කලාපයක ඉඩ නැති බැවින් මම පහතින් මුදල් ආපසු ගෙවීමක් සූදානම් කර ඇත. තහවුරු කිරීමට එය ඔබන්න.",
+        "ta": "அன்று வேறு எந்தப் பகுதியிலும் இடம் இல்லாததால் கீழே பணத்திரும்பப் பெறுதலைத் "
+        "தயார் செய்துள்ளேன். உறுதிப்படுத்த அதை அழுத்தவும்.",
+    },
+}
+
+_SMS: dict[str, dict[str, str]] = {
+    PARK_CLOSURE: {
+        "en": "CeylonGate: your safari on {date} is affected by a park closure. "
+        "Open the app to move or get a refund.",
+        "si": "CeylonGate: {date} දින ඔබගේ සෆාරියට උද්‍යාන වසා දැමීමක් බලපායි. "
+        "මාරු වීමට හෝ මුදල් ආපසු ලබා ගැනීමට යෙදුම විවෘත කරන්න.",
+        "ta": "CeylonGate: {date} அன்று உங்கள் சஃபாரி பூங்கா மூடலால் பாதிக்கப்பட்டுள்ளது. "
+        "மாற அல்லது பணம் திரும்பப் பெற செயலியைத் திறக்கவும்.",
+    },
+    TRAIN_CANCELLED: {
+        "en": "CeylonGate: your train on {date} is cancelled. Open the app to cancel for a "
+        "refund or find another train.",
+        "si": "CeylonGate: {date} දින ඔබගේ දුම්රිය අවලංගු කර ඇත. මුදල් ආපසු ලබා ගැනීමට හෝ "
+        "වෙනත් දුම්රියක් සොයා ගැනීමට යෙදුම විවෘත කරන්න.",
+        "ta": "CeylonGate: {date} அன்று உங்கள் ரயில் ரத்து செய்யப்பட்டது. பணம் திரும்பப் "
+        "பெற அல்லது வேறு ரயிலைக் கண்டுபிடிக்க செயலியைத் திறக்கவும்.",
+    },
+}
+
+
+def sms_text(task: CitizenTask) -> str | None:
+    """A short text for a disruption, in the citizen's language."""
+    templates = _SMS.get(task.kind)
+    if templates is None:
+        return None
+    text = templates.get(task.language, templates["en"])
+    return text.format(date=(task.detail or {}).get("date", ""))
+
+
+async def _withdraw_choices(db: AsyncSession, choice_ids: list[str]) -> None:
+    """The citizen's choices for a request that no longer waits on them can no longer be
+    confirmed."""
+    if choice_ids:
+        await db.execute(
+            update(CitizenPendingAction)
+            .where(
+                CitizenPendingAction.id.in_(choice_ids),
+                CitizenPendingAction.status == "pending",
+            )
+            .values(status="withdrawn", resolved_at=utcnow())
+        )
 
 
 def waiting_on(state: str) -> str:
@@ -96,14 +197,19 @@ def note_text(task: CitizenTask) -> str | None:
     if templates is None:
         return None
     detail = task.detail or {}
+    language = task.language if task.language in templates else "en"
+    options = _CLOSURE_OPTIONS[bool(detail.get("alternative_slot"))][language]
     values = {
         "date": detail.get("date", ""),
         "jeeps": detail.get("jeeps", ""),
         "start_time": detail.get("start_time") or "",
         "permits": ", ".join(detail.get("permit_nos") or []) or "-",
         "permit_no": detail.get("permit_no", ""),
+        "target": detail.get("target", ""),
+        "reason": f" ({detail['reason']})" if detail.get("reason") else "",
+        "options": options,
     }
-    return templates.get(task.language, templates["en"]).format(**values)
+    return templates[language].format(**values)
 
 
 async def _post_note(task: CitizenTask) -> None:
@@ -197,6 +303,7 @@ async def apply_update(
         if task.state == state and task.detail == new_detail:
             return task
         changed_state = task.state != state
+        left_citizen = task.waiting_on == "citizen" and waiting_on(state) != "citizen"
         task.state = state
         task.waiting_on = waiting_on(state)
         task.detail = new_detail
@@ -204,6 +311,9 @@ async def apply_update(
         task.updated_at = now
         task.closed_at = (task.closed_at or now) if state in CLOSED_STATES else None
         task.unread = task.unread or not from_citizen
+        if left_citizen:
+            await _withdraw_choices(db, new_detail.get("choices") or [])
+            task.detail = {key: value for key, value in new_detail.items() if key != "choices"}
         await db.commit()
     if changed_state and not from_citizen:
         await _post_note(task)
@@ -269,6 +379,7 @@ def request_view(task: CitizenTask) -> dict[str, Any]:
         "detail": task.detail,
         "note": note_text(task),
         "unread": task.unread,
+        "chat_id": task.origin_session_id,
         "created_at": task.created_at,
         "updated_at": task.updated_at,
         "closed_at": task.closed_at,

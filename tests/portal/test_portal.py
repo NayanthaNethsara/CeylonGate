@@ -289,12 +289,17 @@ async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
     )
     booking = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()[0]
     await close_block(gateway)
+    assert await gateway.deliver_events() > 0
     declined = await gateway.portal.post(
         f"/citizen/bookings/{booking['id']}/decline-alternative", headers=citizen
     )
     assert declined.status_code == 200, declined.text
-    [opened] = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
-    assert opened["kind"] == "refund" and opened["ref"] == declined.json()["refund_id"]
+    requests = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    by_kind = {item["kind"]: item for item in requests}
+    opened = by_kind["refund"]
+    assert opened["ref"] == declined.json()["refund_id"]
+    # Asking for the refund on the bookings page settles the closure the assistant prepared.
+    assert by_kind["park_closure"]["state"] == "resolved"
     assert opened["waiting_on"] == "officer" and opened["unread"] is False
 
     warden = await gateway.staff(WARDEN)
@@ -310,15 +315,19 @@ async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
 
     # The citizen hears about it without asking: the request, an email, and the unread mark.
     assert await gateway.deliver_events() > 0
-    [decided] = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    decided = next(
+        item
+        for item in (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+        if item["kind"] == "refund"
+    )
     assert decided["state"] == "approved" and decided["waiting_on"] == "none"
     assert decided["unread"] is True and decided["closed_at"] is not None
     emails = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
     assert any(email["event_type"] == "refund.decided" for email in emails)
     read = await gateway.portal.post("/citizen/requests/read", headers=citizen)
     assert read.status_code == 204
-    [seen] = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
-    assert seen["unread"] is False
+    seen = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    assert all(item["unread"] is False for item in seen)
 
 
 async def test_auditor_sees_metrics_and_chain(gateway: Gateway) -> None:

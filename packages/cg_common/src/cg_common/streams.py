@@ -38,7 +38,7 @@ READ_BATCH = 20
 # Must stay under the Redis client's socket timeout (5 s by default in redis-py 8).
 BLOCK_MS = 2_000
 
-Handler = Callable[[AsyncSession, dict[str, Any]], Awaitable[None]]
+Handler = Callable[[AsyncSession, dict[str, Any]], Awaitable[Callable[[], Awaitable[None]] | None]]
 
 
 def consumer_name() -> str:
@@ -140,6 +140,7 @@ class Consumer:
         except (KeyError, ValueError):
             await self._dead_letter(message_id)
             return 0
+        after_commit: Callable[[], Awaitable[None]] | None = None
         try:
             async with self.database().session() as session:
                 done = await session.scalar(
@@ -149,12 +150,22 @@ class Consumer:
                     )
                 )
                 if done is None:
-                    await self.handler(session, event)
+                    after_commit = await self.handler(session, event)
                     session.add(self.processed(consumer=self.group, event_id=event["event_id"]))
                     await session.commit()
         except Exception:
             # Left pending: retried after RECLAIM_IDLE_MS, dead-lettered after MAX_DELIVERIES.
             logger.exception("%s failed on %s (%s)", self.group, event.get("type"), message_id)
             return 0
+        if after_commit is not None:
+            try:
+                await after_commit()
+            except Exception:
+                logger.warning(
+                    "%s post-commit side effect failed for %s",
+                    self.group,
+                    message_id,
+                    exc_info=True,
+                )
         await self._redis().xack(self.stream, self.group, message_id)
         return 1

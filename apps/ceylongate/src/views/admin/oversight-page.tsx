@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n/context";
 import {
+  useAssistedReviews,
   useAudit,
   useAuditorImpact,
   useAuditorMetrics,
@@ -78,6 +79,7 @@ export function OversightPage() {
   const overrides = useOverrides();
   const liveTasks = useLiveTasks();
   const records = useRecords();
+  const assistedReviews = useAssistedReviews();
 
   const periods = [
     { value: "today", label: t("admin.oversight.periodToday") },
@@ -463,6 +465,39 @@ export function OversightPage() {
             {records.isPending
               ? t("admin.oversight.loadingRecords")
               : t("admin.oversight.noRecords")}
+          </Note>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title={t("admin.oversight.assistedReviews")}
+        description={t("admin.oversight.assistedReviewsDesc")}
+      >
+        {(assistedReviews.data?.length ?? 0) > 0 ? (
+          <ItemGroup className="gap-2">
+            {assistedReviews.data?.map((item) => (
+              <Item key={item.id} variant="muted" size="sm">
+                <ItemContent>
+                  <ItemTitle>
+                    {item.staff_name} · {item.citizen_name}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {item.office_id} · {item.in_person_reason ?? "—"} ·{" "}
+                    {t("admin.oversight.assistedReceipts", { count: item.receipt_count })}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions className="gap-2">
+                  <Badge variant="outline">{formatStatus(item.status)}</Badge>
+                  <Note>{formatTime(item.created_at)}</Note>
+                </ItemActions>
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : (
+          <Note>
+            {assistedReviews.isPending
+              ? t("admin.oversight.loadingAssistedReviews")
+              : t("admin.oversight.noAssistedReviews")}
           </Note>
         )}
       </SectionCard>

@@ -381,6 +381,15 @@ async def test_gateway_booking_uses_single_transaction_and_sandbox_idempotency(
     )
     assert second_permit["permit_no"] == first_permit["permit_no"]
 
+    from cg_common.errors import CGError
+
+    with pytest.raises(CGError, match="different booking details"):
+        await gw_railways.book(RUN, ["C01X561203"], "partner", idempotency_key="sbx-idem-rail-1")
+    with pytest.raises(CGError, match="different permit details"):
+        await gw_wildlife.issue_permit(
+            SLOT, 3, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+        )
+
 
 async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gateway) -> None:
     from datetime import UTC, datetime, timedelta
@@ -448,12 +457,14 @@ async def test_case_update_handler_shares_consumer_transaction(
 ) -> None:
     from cg_gateway.db import get_database
     from cg_gateway.models import A2ARoute, AuditEntry
+    from cg_gateway.services import case_updates
     from cg_gateway.services.case_updates import handle_case_update
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     gateway_engine = get_database().engine
     commits = 0
+    published: list[str] = []
     original_commit = AsyncSession.commit
 
     async def counting_commit(self: AsyncSession) -> None:
@@ -462,7 +473,12 @@ async def test_case_update_handler_shares_consumer_transaction(
             commits += 1
         await original_commit(self)
 
+    async def capture_publish(event_type: str, _data: dict) -> dict:
+        published.append(event_type)
+        return {}
+
     monkeypatch.setattr(AsyncSession, "commit", counting_commit)
+    monkeypatch.setattr(case_updates, "publish_event", capture_publish)
 
     async with get_database().session() as session:
         session.add(
@@ -479,7 +495,7 @@ async def test_case_update_handler_shares_consumer_transaction(
 
     commits = 0
     async with get_database().session() as session:
-        await handle_case_update(
+        after_commit = await handle_case_update(
             session,
             {
                 "event_id": "evt_tx_check",
@@ -494,7 +510,9 @@ async def test_case_update_handler_shares_consumer_transaction(
                 },
             },
         )
+        assert after_commit is not None
         assert commits == 0
+        assert published == []
         await session.rollback()
 
     async with get_database().session() as session:

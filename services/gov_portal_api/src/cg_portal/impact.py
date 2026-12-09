@@ -1,7 +1,8 @@
 """Aggregated public and auditor impact metrics with small-count suppression.
 
 Every count below `MIN_PUBLIC_COUNT` (5) is suppressed as `None` so neither the public
-`/impact` page nor `/auditor/impact` leaks small cohorts.
+`/impact` page nor `/auditor/impact` leaks small cohorts. Secondary suppression hides a
+second cell whenever hiding only one cell would allow recovery by subtraction from a visible total.
 """
 
 from datetime import UTC, datetime
@@ -9,11 +10,17 @@ from statistics import median
 from typing import Any
 
 from cg_common.errors import CGError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.clients import gateway
-from cg_portal.models import CitizenPendingAction, CitizenSession, CitizenTask, utcnow
+from cg_portal.models import (
+    CitizenPendingAction,
+    CitizenSession,
+    CitizenTask,
+    ImpactCounter,
+    utcnow,
+)
 
 MIN_PUBLIC_COUNT = 5
 
@@ -57,11 +64,23 @@ VISIT_ASSUMPTIONS: tuple[tuple[str, str, int, str], ...] = (
     ),
 )
 
-_DISRUPTION_SETTLED = {"park_closure", "train_cancelled"}
-
 
 def suppress(count: int) -> int | None:
     return count if count >= MIN_PUBLIC_COUNT else None
+
+
+def _suppress_group(counts: dict[str, int], total_visible: bool) -> dict[str, int | None]:
+    """Apply primary `< 5` suppression and secondary suppression to prevent differencing."""
+    out = {key: suppress(value) for key, value in counts.items()}
+    if not total_visible:
+        return out
+    hidden = [key for key, value in out.items() if value is None]
+    if len(hidden) == 1:
+        visible = [(value, key) for key, value in out.items() if value is not None]
+        if visible:
+            _, smallest_key = min(visible)
+            out[smallest_key] = None
+    return out
 
 
 def _aware(moment: datetime) -> datetime:
@@ -88,23 +107,59 @@ async def _gateway_booking_changes() -> dict[str, int]:
 
 
 async def compute_impact(session: AsyncSession) -> dict[str, Any]:
-    """Compute platform-wide impact totals with privacy suppression for counts under 5."""
-    tasks = list(await session.scalars(select(CitizenTask)))
-    pending_actions = list(await session.scalars(select(CitizenPendingAction)))
-    sessions = list(await session.scalars(select(CitizenSession)))
+    """Compute platform-wide impact totals with SQL aggregation and privacy suppression."""
+    archived = {row.key: row.count for row in await session.scalars(select(ImpactCounter))}
+
+    task_counts: dict[tuple[str, str], int] = {}
+    for kind, state, count in (
+        await session.execute(
+            select(CitizenTask.kind, CitizenTask.state, func.count()).group_by(
+                CitizenTask.kind, CitizenTask.state
+            )
+        )
+    ).all():
+        task_counts[(str(kind), str(state))] = int(count)
+
+    duration_rows = (
+        await session.execute(
+            select(CitizenTask.kind, CitizenTask.created_at, CitizenTask.closed_at).where(
+                CitizenTask.closed_at.is_not(None), CitizenTask.state != "expired"
+            )
+        )
+    ).all()
+    reminder_rows = (
+        await session.execute(
+            select(CitizenTask.state, CitizenTask.waiting_on, CitizenTask.detail).where(
+                CitizenTask.detail.is_not(None)
+            )
+        )
+    ).all()
+
+    pending_counts: dict[str, int] = {}
+    for status, count in (
+        await session.execute(
+            select(CitizenPendingAction.status, func.count()).group_by(CitizenPendingAction.status)
+        )
+    ).all():
+        pending_counts[str(status)] = int(count)
+
+    lang_rows = (
+        await session.execute(
+            select(CitizenSession.language, func.count()).group_by(CitizenSession.language)
+        )
+    ).all()
+
     gw_changes = await _gateway_booking_changes()
 
     completed_by_kind: dict[str, int] = {
-        "group_permit": sum(
-            1 for task in tasks if task.kind == "group_permit" and task.state == "completed"
-        ),
-        "refund": sum(1 for task in tasks if task.kind == "refund" and task.state == "approved"),
-        "park_closure": sum(
-            1 for task in tasks if task.kind == "park_closure" and task.state == "resolved"
-        ),
-        "train_cancelled": sum(
-            1 for task in tasks if task.kind == "train_cancelled" and task.state == "resolved"
-        ),
+        "group_permit": task_counts.get(("group_permit", "completed"), 0)
+        + archived.get("task.completed.group_permit", 0),
+        "refund": task_counts.get(("refund", "approved"), 0)
+        + archived.get("task.completed.refund", 0),
+        "park_closure": task_counts.get(("park_closure", "resolved"), 0)
+        + archived.get("task.completed.park_closure", 0),
+        "train_cancelled": task_counts.get(("train_cancelled", "resolved"), 0)
+        + archived.get("task.completed.train_cancelled", 0),
     }
     # Subtract closure/cancellation settlements already counted above to avoid double-counting.
     completed_by_kind["rebook"] = max(
@@ -114,31 +169,37 @@ async def compute_impact(session: AsyncSession) -> dict[str, Any]:
         0, gw_changes["reschedules"] - completed_by_kind["park_closure"]
     )
 
+    trips_by_kind = {
+        kind: completed_by_kind.get(kind, 0) * visits for kind, _, visits, _ in VISIT_ASSUMPTIONS
+    }
+    raw_total_completed = sum(completed_by_kind.get(kind, 0) for kind, _, _, _ in VISIT_ASSUMPTIONS)
+    raw_total_trips = sum(trips_by_kind.values())
+
+    visible_completed = _suppress_group(
+        {kind: completed_by_kind.get(kind, 0) for kind, _, _, _ in VISIT_ASSUMPTIONS},
+        raw_total_completed >= MIN_PUBLIC_COUNT,
+    )
+    visible_trips = _suppress_group(trips_by_kind, raw_total_trips >= MIN_PUBLIC_COUNT)
+
     by_kind_rows = []
-    raw_total_completed = 0
-    raw_total_trips = 0
     for kind, label, visits, assumption in VISIT_ASSUMPTIONS:
-        count = completed_by_kind.get(kind, 0)
-        trips = count * visits
-        raw_total_completed += count
-        raw_total_trips += trips
+        completed_val = visible_completed[kind]
+        trips_val = visible_trips[kind] if completed_val is not None else None
         by_kind_rows.append(
             {
                 "kind": kind,
                 "label": label,
                 "visits_per_request": visits,
                 "assumption": assumption,
-                "completed": suppress(count),
-                "trips_avoided": suppress(trips),
+                "completed": completed_val,
+                "trips_avoided": trips_val,
             }
         )
 
     durations_by_kind: dict[str, list[float]] = {}
-    for task in tasks:
-        if task.closed_at is None or task.state == "expired":
-            continue
-        minutes = (_aware(task.closed_at) - _aware(task.created_at)).total_seconds() / 60.0
-        durations_by_kind.setdefault(task.kind, []).append(max(0.0, minutes))
+    for kind, created_at, closed_at in duration_rows:
+        minutes = (_aware(closed_at) - _aware(created_at)).total_seconds() / 60.0
+        durations_by_kind.setdefault(str(kind), []).append(max(0.0, minutes))
 
     time_to_decision = []
     for kind, label, _visits, _assumption in VISIT_ASSUMPTIONS:
@@ -161,21 +222,29 @@ async def compute_impact(session: AsyncSession) -> dict[str, Any]:
             }
         )
 
-    offered = len(pending_actions)
-    confirmed = sum(1 for action in pending_actions if action.status == "confirmed")
+    offered = sum(pending_counts.values()) + archived.get("pending.offered", 0)
+    confirmed = pending_counts.get("confirmed", 0) + archived.get("pending.confirmed", 0)
 
-    lang_counts = {"si": 0, "ta": 0, "en": 0}
-    for chat in sessions:
-        lang = chat.language if chat.language in lang_counts else "en"
-        lang_counts[lang] += 1
+    lang_counts = {
+        "si": archived.get("session.lang.si", 0),
+        "ta": archived.get("session.lang.ta", 0),
+        "en": archived.get("session.lang.en", 0),
+    }
+    for lang, count in lang_rows:
+        key = str(lang) if lang in lang_counts else "en"
+        lang_counts[key] += int(count)
     total_chats = sum(lang_counts.values())
     si_ta_chats = lang_counts["si"] + lang_counts["ta"]
 
-    reminded_tasks = [task for task in tasks if (task.detail or {}).get("reminded_at")]
-    reminders_sent = len(reminded_tasks)
+    reminded = [
+        (state, waiting)
+        for state, waiting, detail in reminder_rows
+        if isinstance(detail, dict) and detail.get("reminded_at")
+    ]
+    reminders_sent = len(reminded) + archived.get("reminded.sent", 0)
     reminders_answered = sum(
-        1 for task in reminded_tasks if task.waiting_on != "citizen" and task.state != "expired"
-    )
+        1 for state, waiting in reminded if waiting != "citizen" and state != "expired"
+    ) + archived.get("reminded.answered", 0)
 
     return {
         "min_count": MIN_PUBLIC_COUNT,
@@ -195,7 +264,7 @@ async def compute_impact(session: AsyncSession) -> dict[str, Any]:
             "total_chats": suppress(total_chats),
             "sinhala_tamil_chats": suppress(si_ta_chats),
             "sinhala_tamil_share": _ratio(si_ta_chats, total_chats),
-            "by_language": {lang: suppress(count) for lang, count in lang_counts.items()},
+            "by_language": _suppress_group(lang_counts, total_chats >= MIN_PUBLIC_COUNT),
         },
         "reminders": {
             "sent": suppress(reminders_sent),

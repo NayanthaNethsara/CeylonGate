@@ -1155,6 +1155,12 @@ export const en = {
   "admin.oversight.recordDetail": "{target} · {date} · {units} units · {channel}",
   "admin.oversight.loadingRecords": "Loading bookings…",
   "admin.oversight.noRecords": "No bookings or permits issued yet.",
+  "admin.oversight.assistedReviews": "Flagged counter sessions",
+  "admin.oversight.assistedReviewsDesc":
+    "In-person assisted sessions where the officer verified the citizen's NIC without SMS OTP",
+  "admin.oversight.assistedReceipts": "{count} receipt(s)",
+  "admin.oversight.loadingAssistedReviews": "Loading flagged counter sessions…",
+  "admin.oversight.noAssistedReviews": "No in-person NIC fallback sessions recorded.",
   "admin.oversight.refusedCalls": "Refused calls",
   "admin.oversight.refusedCount": "{count} refused in this period",
   "admin.oversight.noRefusedCalls": "No refused calls recorded.",

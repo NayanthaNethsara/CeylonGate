@@ -272,3 +272,5 @@ async def test_pdpa_citizen_data_export(gateway: Gateway) -> None:
     assert all(chat["session_id"] != other_session.id for chat in data["chats"])
     assert data["assistant_memory"]["trip_facts"][0]["summary"] == "Kandy->Ella"
     assert any(entry["action"] == "railways.book_seats" for entry in data["activity_log"])
+    assert data["limits"] == {"notifications": 500, "activity_log": 500}
+    assert data["truncated"] == {"notifications": False, "activity_log": False}

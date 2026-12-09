@@ -172,3 +172,68 @@ async def test_impact_reports_totals_and_medians_above_threshold(gateway: Gatewa
     assert data["languages"]["sinhala_tamil_share"] == 0.7
     assert data["languages"]["by_language"] == {"si": 5, "ta": None, "en": None}
     assert data["reminders"] == {"sent": 6, "answered": 5, "rate": 0.8333}
+
+
+async def test_impact_secondary_suppression_and_retention_preservation(gateway: Gateway) -> None:
+    from cg_portal.retention import purge
+
+    # Seed old rows eligible for retention purge, plus a single small language cohort (en=2).
+    old = utcnow() - timedelta(days=120)
+    async with portal_database().session() as session:
+        for idx in range(6):
+            session.add(
+                CitizenTask(
+                    id=new_id("creq"),
+                    user_ref=OWNER,
+                    kind="park_closure",
+                    external_ref=f"old_cls_{idx}",
+                    title="Old closure",
+                    detail={},
+                    state="resolved",
+                    waiting_on="none",
+                    created_at=old - timedelta(minutes=15),
+                    updated_at=old,
+                    closed_at=old,
+                )
+            )
+        for idx, lang in enumerate(["si"] * 6 + ["ta"] * 5 + ["en"] * 2):
+            session.add(
+                CitizenSession(
+                    id=new_id("cses"),
+                    user_ref=OWNER,
+                    language=lang,
+                    sealed_vault="",
+                    summary="",
+                    created_at=old,
+                    last_seen_at=old,
+                    expires_at=old + timedelta(days=30),
+                )
+            )
+            session.add(
+                CitizenPendingAction(
+                    id=new_id("pbk"),
+                    session_id=f"cses_{idx}",
+                    user_ref=OWNER,
+                    tool="wildlife.refund",
+                    sealed_args="",
+                    summary="Refund",
+                    status="confirmed" if idx < 5 else "withdrawn",
+                )
+            )
+        await session.commit()
+
+    auditor = await gateway.staff("d.silva@ceylongate.gov.lk")
+    before = (await gateway.portal.get("/auditor/impact", headers=auditor)).json()
+    assert before["office_trips_avoided"]["total"] == 6
+    assert before["languages"]["total_chats"] == 13
+    # Secondary suppression hides both `en` (<5) and `ta` (smallest visible) so `en` stays hidden.
+    assert before["languages"]["by_language"] == {"si": 6, "ta": None, "en": None}
+
+    async with portal_database().session() as session:
+        purged = await purge(session)
+        assert purged["chats"] == 13 and purged["requests"] == 6
+
+    after = (await gateway.portal.get("/auditor/impact", headers=auditor)).json()
+    assert after["office_trips_avoided"]["total"] == 6
+    assert after["languages"]["total_chats"] == 13
+    assert after["languages"]["by_language"] == {"si": 6, "ta": None, "en": None}

@@ -7,6 +7,7 @@ from cg_common.signing import canonical_body, detached_signature
 from cg_common.telemetry import current_trace_id
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_gateway.db import get_database
 from cg_gateway.models import Partner, WebhookDelivery
 from cg_gateway.repositories import WebhookRepository
 
@@ -107,6 +108,46 @@ async def deliver_signed(
     if commit:
         await repo.commit()
     return delivery
+
+
+def enqueue_signed(
+    session: AsyncSession,
+    partner: Partner,
+    event_type: str,
+    payload: dict[str, Any],
+) -> WebhookDelivery:
+    """Stage a pending webhook delivery in the active transaction for post-commit dispatch."""
+    now = datetime.now(UTC)
+    delivery = WebhookDelivery(
+        id=new_id("whd"),
+        partner_id=partner.id,
+        event_type=event_type,
+        payload=dict(payload),
+        status="retrying",
+        attempt=0,
+        max_attempts=4,
+        next_retry_at=now,
+        delivered_at=now,
+        trace_id=current_trace_id(),
+    )
+    WebhookRepository(session).add_delivery(delivery)
+    return delivery
+
+
+async def deliver_queued(delivery_id: str) -> None:
+    """Attempt initial delivery after the enqueueing transaction commits."""
+    async with get_database().session() as session:
+        delivery = await session.get(WebhookDelivery, delivery_id)
+        if delivery is None or delivery.attempt > 0:
+            return
+        partner = await session.get(Partner, delivery.partner_id)
+        if partner is None or not partner.webhook_url:
+            delivery.status = "failed"
+            delivery.next_retry_at = None
+            delivery.last_error = "No webhook URL configured"
+            await session.commit()
+            return
+        await retry_delivery(session, delivery, partner)
 
 
 async def retry_delivery(

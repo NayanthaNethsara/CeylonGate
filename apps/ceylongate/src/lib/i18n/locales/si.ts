@@ -1124,6 +1124,12 @@ export const si = {
   "admin.oversight.recordDetail": "{target} · {date} · ඒකක {units} · {channel}",
   "admin.oversight.loadingRecords": "වෙන්කිරීම් පූරණය වෙමින්…",
   "admin.oversight.noRecords": "තවම වෙන්කිරීම් හෝ අවසරපත් නිකුත් කර නැත.",
+  "admin.oversight.assistedReviews": "සලකුණු කළ කවුන්ටර සැසි",
+  "admin.oversight.assistedReviewsDesc":
+    "SMS කේතය වෙනුවට නිලධාරියා විසින් හැඳුනුම්පත පුද්ගලිකව පරීක්ෂා කළ කවුන්ටර සැසි",
+  "admin.oversight.assistedReceipts": "රිසිට්පත් {count}",
+  "admin.oversight.loadingAssistedReviews": "සලකුණු කළ කවුන්ටර සැසි පූරණය වෙමින්…",
+  "admin.oversight.noAssistedReviews": "හැඳුනුම්පත් පරීක්ෂා කළ කවුන්ටර සැසි සටහන් වී නැත.",
   "admin.oversight.refusedCalls": "ප්‍රතික්ෂේප කළ ඇමතුම්",
   "admin.oversight.refusedCount": "මෙම කාලසීමාවේදී {count}ක් ප්‍රතික්ෂේප විය",
   "admin.oversight.noRefusedCalls": "ප්‍රතික්ෂේප කළ ඇමතුම් සටහන් වී නැත.",
@@ -1288,8 +1294,7 @@ export const si = {
   "staff.assist.startButton": "සැසිය අරඹන්න",
   "staff.assist.starting": "අරඹමින්…",
   "staff.assist.otpTitle": "SMS තහවුරු කිරීමේ කේතය ඇතුළත් කරන්න",
-  "staff.assist.otpDesc":
-    "ලියාපදිංචි දුරකථනයට ලැබුණු ඉලක්කම් 6 කේතය පුරවැසියාගෙන් අසා ඇතුළත් කරන්න.",
+  "staff.assist.otpDesc": "ලියාපදිංචි දුරකථනයට ලැබුණු ඉලක්කම් 6 කේතය පුරවැසියාගෙන් අසා ඇතුළත් කරන්න.",
   "staff.assist.otpLabel": "ඉලක්කම් 6 කේතය",
   "staff.assist.verifyButton": "තහවුරු කර කවුන්ටරය අරඹන්න",
   "staff.assist.verifying": "තහවුරු කරමින්…",

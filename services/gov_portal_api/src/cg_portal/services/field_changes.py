@@ -1,6 +1,5 @@
 """What a field update is made of, shared by the officer assistant and the publishing service."""
 
-import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -11,9 +10,8 @@ from pydantic import BaseModel, Field, model_validator
 from cg_portal.access import Grant
 from cg_portal.clients import gateway
 
-SINHALA = re.compile(r"[඀-෿]")
-TAMIL = re.compile(r"[஀-௿]")
 STOPPING = ("close_block", "cancel_run", "delay_run")
+
 # The changes each department publishes.
 ACTIONS: dict[str, tuple[str, ...]] = {
     "wildlife": ("close_block", "open_block"),
@@ -26,15 +24,6 @@ ACTIONS: dict[str, tuple[str, ...]] = {
         "generate_runs",
     ),
 }
-
-
-def detect_language(text: str) -> Literal["si", "ta", "en"]:
-    """The officer's language, read from the script they typed in. Romanised text is "en"."""
-    if SINHALA.search(text):
-        return "si"
-    if TAMIL.search(text):
-        return "ta"
-    return "en"
 
 
 class ParsedChange(BaseModel):

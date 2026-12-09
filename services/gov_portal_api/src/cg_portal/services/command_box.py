@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_portal.access import Grant
 from cg_portal.clients import gateway
 from cg_portal.demand import HORIZON_DAYS
+from cg_portal.language import detect_language
 from cg_portal.models import StateChange
 from cg_portal.repositories import StateChangeRepository
 from cg_portal.services.field_changes import (
@@ -22,7 +23,6 @@ from cg_portal.services.field_changes import (
     ParsedChanges,
     check_changes,
     compute_effects,
-    detect_language,
 )
 
 NOT_UNDERSTOOD = "I could not understand this. Please rephrase."

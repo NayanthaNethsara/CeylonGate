@@ -19,7 +19,9 @@ import type {
   DataLogPage,
 } from "@/lib/api/citizen";
 import type { ParkBlock } from "@/lib/api/staff";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ApiError, PORTAL_URL } from "@/lib/api/client";
+import { extractApiError, formatHttpFallback } from "@/lib/errors";
 import { useAccessToken, useAction, useApi, useApiPages, useIdToken } from "./core";
 
 export const useCitizenTurn = () =>
@@ -240,6 +242,44 @@ export const useForgetCitizenAssistant = () =>
     () => ({ path: "/citizen/memory", method: "DELETE" }),
     ["citizen-sessions", "citizen-session", "citizen-requests"],
   );
+export function useDownloadCitizenExport() {
+  const token = useAccessToken();
+  const idToken = useIdToken();
+  return useMutation({
+    mutationFn: async () => {
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (idToken) headers["X-CG-Id-Token"] = idToken;
+      let response: Response;
+      try {
+        response = await fetch(`${PORTAL_URL}/citizen/export`, { headers });
+      } catch {
+        throw new ApiError(0, "UNREACHABLE", formatHttpFallback(0));
+      }
+      const text = await response.text();
+      if (!response.ok) {
+        let payload: unknown = null;
+        try {
+          payload = text ? JSON.parse(text) : null;
+        } catch {
+          payload = null;
+        }
+        const resolved = extractApiError(payload, text, response.status);
+        throw new ApiError(response.status, resolved.code, resolved.message);
+      }
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const day = new Date().toISOString().slice(0, 10);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `ceylongate-my-data-${day}.json`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    },
+  });
+}
 export const useDataLog = (actor: DataLogActorFilter = "all") =>
   useApiPages<DataLogPage>(
     ["data-log", actor],

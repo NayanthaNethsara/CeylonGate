@@ -1,12 +1,25 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from cg_common.ids import user_ref
 from fastapi import APIRouter, Query
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from cg_portal.access import CurrentCitizen, citizen
+from cg_portal.citizen_ai.requests import request_view
 from cg_portal.clients import gateway
+from cg_portal.db import Session
+from cg_portal.models import (
+    CitizenMemory,
+    CitizenMessage,
+    CitizenNotification,
+    CitizenSession,
+    CitizenTask,
+)
+from cg_portal.routers.citizen.common import list_citizen_bookings
 
 router = APIRouter()
 
@@ -123,6 +136,34 @@ def _reference(details: dict[str, Any]) -> str | None:
     return None
 
 
+def _format_data_log_entries(
+    rows: list[dict[str, Any]], consents: list[dict[str, Any]]
+) -> list[DataLogEntry]:
+    # Business names come from the citizen's own consents, so no partner
+    # directory lookup is needed and only businesses they dealt with are named.
+    partner_names = {c["partner_id"]: c["partner_name"] for c in consents if c.get("partner_id")}
+    entries = []
+    for row in rows:
+        kind = ACTOR_KINDS.get(row["actor_type"], "system")
+        outcome = str(row["outcome"])
+        refused = outcome.startswith("refused")
+        entries.append(
+            DataLogEntry(
+                seq=row["seq"],
+                ts=row["ts"],
+                action=row["action"],
+                what=PLAIN_ACTIONS.get(row["action"], row["action"]),
+                outcome="refused" if refused else "done",
+                refusal_code=outcome.split(":", 1)[1] if refused and ":" in outcome else None,
+                actor_kind=kind,
+                actor_name=partner_names.get(row["actor_id"]) if kind == "business" else None,
+                department=_department(row["action"]),
+                reference=_reference(row.get("details") or {}),
+            )
+        )
+    return entries
+
+
 @router.get("/data-log", response_model=DataLogPage)
 async def data_log(
     nic: CurrentCitizen,
@@ -141,33 +182,122 @@ async def data_log(
     if actor != "all":
         params["actor_types"] = ",".join(ACTOR_FILTERS[actor])
     rows = await gateway("GET", "/internal/audit", params=params)
-    # Business names come from the citizen's own consents, so no partner
-    # directory lookup is needed and only businesses they dealt with are named.
     consents = await gateway("GET", "/internal/consents", params={"user_ref": owner})
-    partner_names = {c["partner_id"]: c["partner_name"] for c in consents if c.get("partner_id")}
 
     page = rows[:limit]
-    entries = []
-    for row in page:
-        kind = ACTOR_KINDS.get(row["actor_type"], "system")
-        outcome = str(row["outcome"])
-        refused = outcome.startswith("refused")
-        entries.append(
-            DataLogEntry(
-                seq=row["seq"],
-                ts=row["ts"],
-                action=row["action"],
-                what=PLAIN_ACTIONS.get(row["action"], row["action"]),
-                outcome="refused" if refused else "done",
-                refusal_code=outcome.split(":", 1)[1] if refused and ":" in outcome else None,
-                actor_kind=kind,
-                actor_name=partner_names.get(row["actor_id"]) if kind == "business" else None,
-                department=_department(row["action"]),
-                reference=_reference(row.get("details") or {}),
-            )
-        )
+    entries = _format_data_log_entries(page, consents)
     has_more = len(rows) > limit
     return DataLogPage(entries=entries, next_before=page[-1]["seq"] if has_more and page else None)
+
+
+@router.get("/export")
+async def export_my_data(nic: CurrentCitizen, session: Session) -> JSONResponse:
+    """Right of access export under Sri Lanka PDPA No. 9 of 2022."""
+    owner = user_ref(nic)
+    profile = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
+    bookings = await list_citizen_bookings(nic)
+    consents_list = await gateway("GET", "/internal/consents", params={"user_ref": owner})
+    audit_rows = await gateway(
+        "GET",
+        "/internal/audit",
+        params={
+            "on_behalf_of": owner,
+            "limit": 500,
+            "exclude_actions": ",".join(NOT_PERSONAL_ACTIONS),
+        },
+    )
+    tasks = list(
+        await session.scalars(
+            select(CitizenTask)
+            .where(CitizenTask.user_ref == owner)
+            .order_by(CitizenTask.created_at.desc())
+        )
+    )
+    notifications = list(
+        await session.scalars(
+            select(CitizenNotification)
+            .where(CitizenNotification.user_ref == owner)
+            .order_by(CitizenNotification.created_at.desc())
+            .limit(500)
+        )
+    )
+    sessions = list(
+        await session.scalars(
+            select(CitizenSession)
+            .where(CitizenSession.user_ref == owner)
+            .order_by(CitizenSession.created_at.desc())
+        )
+    )
+    messages_by_session: dict[str, list[dict[str, Any]]] = {row.id: [] for row in sessions}
+    if sessions:
+        msgs = await session.scalars(
+            select(CitizenMessage)
+            .where(CitizenMessage.session_id.in_(list(messages_by_session)))
+            .order_by(CitizenMessage.id.asc())
+        )
+        for msg in msgs:
+            messages_by_session[msg.session_id].append(
+                {
+                    "id": msg.id,
+                    "role": msg.role,
+                    "content": msg.content,
+                    "tool_trace": msg.tool_trace,
+                    "created_at": msg.created_at,
+                }
+            )
+    memory = await session.get(CitizenMemory, owner)
+    payload = {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "schema_version": "1.0",
+        "legal_basis": "Personal Data Protection Act No. 9 of 2022 (Sri Lanka) - Right of Access",
+        "profile": profile,
+        "bookings": bookings,
+        "consents": consents_list,
+        "requests": [request_view(task) for task in tasks],
+        "notifications": [
+            {
+                "id": item.id,
+                "channel": item.channel,
+                "recipient_label": item.recipient_label,
+                "subject": item.subject,
+                "body": item.body,
+                "event_type": item.event_type,
+                "ref_id": item.ref_id,
+                "created_at": item.created_at,
+            }
+            for item in notifications
+        ],
+        "chats": [
+            {
+                "session_id": row.id,
+                "language": row.language,
+                "summary": row.summary,
+                "created_at": row.created_at,
+                "last_seen_at": row.last_seen_at,
+                "expires_at": row.expires_at,
+                "messages": messages_by_session.get(row.id, []),
+            }
+            for row in sessions
+        ],
+        "assistant_memory": (
+            {
+                "preferred_language": memory.preferred_language,
+                "companion_aliases": memory.companion_aliases,
+                "trip_facts": memory.trip_facts,
+                "updated_at": memory.updated_at,
+            }
+            if memory is not None
+            else None
+        ),
+        "activity_log": [
+            entry.model_dump(mode="json")
+            for entry in _format_data_log_entries(audit_rows, consents_list)
+        ],
+    }
+    return JSONResponse(
+        content=jsonable_encoder(payload),
+        headers={"Content-Disposition": 'attachment; filename="ceylongate-my-data.json"'},
+    )
 
 
 @router.get("/consents")

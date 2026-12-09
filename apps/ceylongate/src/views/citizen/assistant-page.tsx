@@ -40,7 +40,9 @@ export function AssistantPage() {
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | undefined>(() => {
     if (typeof window === "undefined") return undefined;
-    return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
+    // A link to a chat (from "Your requests") opens that chat; otherwise the last one open.
+    const linked = new URLSearchParams(window.location.search).get("chat");
+    return linked ?? window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);

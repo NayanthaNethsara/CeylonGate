@@ -63,7 +63,7 @@ export function RequestsCard() {
               </p>
               {row.waiting_on === "citizen" && (
                 <Link
-                  to="/citizen/assistant"
+                  to={row.chat_id ? `/citizen/assistant?chat=${row.chat_id}` : "/citizen/assistant"}
                   className={buttonVariants({
                     variant: "outline",
                     size: "sm",

@@ -1,4 +1,5 @@
 x-gov-env: &gov-env
+  AI_STACK: ${AI_STACK:-google}
   DATABASE_URL: postgresql+asyncpg://${GOV_POSTGRES_USER:-ceylongate}:${GOV_POSTGRES_PASSWORD:-ceylongate_dev}@postgres-gov:5432/${GOV_POSTGRES_DB:-ceylongate}
   CACHE_URL: redis://redis:6379/0
   SANDBOXES_URL: http://sandboxes:8010

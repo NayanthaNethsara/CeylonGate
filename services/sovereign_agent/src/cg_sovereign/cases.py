@@ -16,6 +16,7 @@ from cg_sovereign.clients import (
     traveller_records,
     wildlife_slots,
 )
+from cg_sovereign.events import publish_case_update
 from cg_sovereign.models import Case, PendingQuery
 from cg_sovereign.policy import (
     TravellerFacts,
@@ -400,6 +401,7 @@ async def officer_decide(
         choice != case.recommendation for choice in officer_decisions
     )
     _finish_if_decided(session, case, officer_id)
+    publish_case_update(session, case)
     await session.commit()
     return case
 
@@ -419,6 +421,7 @@ async def officer_request_info(
         )
     )
     move(session, case, "input_required", officer_id, "Officer asked for more information")
+    publish_case_update(session, case)
     await session.commit()
     return case
 
@@ -453,5 +456,6 @@ async def warden_decide(
         move(session, case, "input_required", officer_id, f"Warden offered {start_time}")
     else:
         move(session, case, "rejected", officer_id, "Warden rejected the request")
+    publish_case_update(session, case)
     await session.commit()
     return case

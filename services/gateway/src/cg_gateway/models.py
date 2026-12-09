@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
+from cg_common.outbox import OutboxMixin, ProcessedEventMixin
 from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -215,3 +216,15 @@ class PolicyValue(Base):
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OutboxEvent(OutboxMixin, Base):
+    """Events waiting to be published to Redis Streams (`cg_common.outbox`)."""
+
+    __tablename__ = "outbox"
+
+
+class ProcessedEvent(ProcessedEventMixin, Base):
+    """Stream events this service has handled, so a repeat is skipped (`cg_common.streams`)."""
+
+    __tablename__ = "processed_events"

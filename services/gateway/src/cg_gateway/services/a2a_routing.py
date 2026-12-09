@@ -164,6 +164,8 @@ async def sync_route(
     route: A2ARoute,
     state: str,
     message: str | None,
+    *,
+    commit: bool = True,
 ) -> None:
     """Persist A2A route state, record completion fees, and publish SSE events."""
     route.status = state
@@ -173,7 +175,10 @@ async def sync_route(
     billable = state == "completed" and not route.billed and not route.partner_id.startswith("usr_")
     if billable:
         route.billed = True
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     if billable:
         await record_fee(
             session,
@@ -181,6 +186,7 @@ async def sync_route(
             channel="partner",
             action=SKILL_ACTIONS[route.skill],
             ref_id=route.task_id,
+            commit=commit,
         )
     await publish_event(
         "case.updated",

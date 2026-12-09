@@ -429,3 +429,68 @@ async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gate
             for item in audit_row.details["missing_in_gateway"]
         )
         assert booked["pnr"] in audit_row.details["status_healed"]
+
+
+async def test_case_update_handler_shares_consumer_transaction(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import A2ARoute, AuditEntry
+    from cg_gateway.services.case_updates import handle_case_update
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    gateway_engine = get_database().engine
+    commits = 0
+    original_commit = AsyncSession.commit
+
+    async def counting_commit(self: AsyncSession) -> None:
+        nonlocal commits
+        if self.bind is gateway_engine:
+            commits += 1
+        await original_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", counting_commit)
+
+    async with get_database().session() as session:
+        session.add(
+            A2ARoute(
+                task_id="tsk_tx_check",
+                partner_id="usr_tx_check",
+                consent_id=None,
+                skill="group_permit_request",
+                status="working",
+                push_url=None,
+            )
+        )
+        await session.commit()
+
+    commits = 0
+    async with get_database().session() as session:
+        await handle_case_update(
+            session,
+            {
+                "event_id": "evt_tx_check",
+                "type": "case.updated",
+                "data": {
+                    "task_id": "tsk_tx_check",
+                    "partner_id": "usr_tx_check",
+                    "skill": "group_permit_request",
+                    "case_id": "case_tx_check",
+                    "state": "completed",
+                    "status_message": "Approved",
+                },
+            },
+        )
+        assert commits == 0
+        await session.rollback()
+
+    async with get_database().session() as session:
+        route = await session.get(A2ARoute, "tsk_tx_check")
+        assert route is not None and route.status == "working"
+        audit_row = await session.scalar(
+            select(AuditEntry).where(
+                AuditEntry.action == "a2a.task_updated", AuditEntry.resource == "tsk_tx_check"
+            )
+        )
+        assert audit_row is None

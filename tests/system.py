@@ -120,8 +120,13 @@ async def deliver_events() -> int:
         total += moved
 
 
-def as_officer(staff_id: str, *, office: str | None = None) -> Actor:
-    return Actor(kind="officer", id=staff_id, role="test", office=office)
+def as_officer(staff_id: str, *, office: str | None = None, department: str | None = None) -> Actor:
+    return Actor(kind="officer", id=staff_id, role="test", office=office, department=department)
+
+
+def as_supervisor(staff_id: str = "stf_wickramasinghe") -> Actor:
+    """A railway supervisor: train and carriage changes need the railways department."""
+    return Actor(kind="officer", id=staff_id, role="railways_supervisor", department="railways")
 
 
 def as_warden(staff_id: str = "stf_perera") -> Actor:

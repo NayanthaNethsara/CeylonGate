@@ -1,6 +1,15 @@
 from typing import Any
 
-from tests.system import RUN, SLOT, Gateway, acting_as, as_citizen, as_officer, close_block
+from tests.system import (
+    RUN,
+    SLOT,
+    Gateway,
+    acting_as,
+    as_citizen,
+    as_officer,
+    as_supervisor,
+    close_block,
+)
 
 NIC = "903450342V"
 
@@ -76,7 +85,7 @@ async def test_a_cancelled_train_offers_a_refund_and_help(gateway: Gateway) -> N
             "to_date": "2026-12-05",
             "reason": "Track repairs",
         },
-        actor=as_officer("stf_railways"),
+        actor=as_supervisor("stf_railways"),
     )
     assert cancelled.status_code == 200, cancelled.text
     assert await gateway.deliver_events() > 0

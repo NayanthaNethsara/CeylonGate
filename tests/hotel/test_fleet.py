@@ -8,7 +8,7 @@ from cg_hotel import fleet, gateway_client, watcher
 from cg_hotel.ride import RideRequest, parse_rules
 from fastmcp.utilities.tests import StreamingASGITransport
 
-from tests.system import Gateway, as_officer, guest_token
+from tests.system import Gateway, as_supervisor, guest_token
 
 TODAY = date(2026, 11, 26)
 DAY = date(2026, 12, 5)
@@ -261,7 +261,7 @@ async def test_fleet_ride_follows_a_government_train_delay(gateway: Gateway) -> 
                     "delay_minutes": 30,
                     "reason": "Signal fault",
                 },
-                actor=as_officer("stf_wickramasinghe"),
+                actor=as_supervisor(),
             )
             assert delayed.status_code == 200, delayed.text
             await fleet.apply_event(

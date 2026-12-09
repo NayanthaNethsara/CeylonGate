@@ -279,3 +279,40 @@ async def test_wso2_mode_blocks_local_credential_create_and_rotate_but_allows_re
     )
     assert revoked.status_code == 200
     assert revoked.json()["revoked_at"] is not None
+
+
+async def test_officers_change_only_their_own_departments_services(gateway: Gateway) -> None:
+    """The gateway checks the department itself, so a portal bug cannot let a warden cancel a
+    train or a supervisor close a park block."""
+    from tests.system import RUN, as_supervisor, as_warden
+
+    day = "2026-12-05"
+    cancel = {
+        "service": "railways",
+        "action": "cancel_run",
+        "target": "1005",
+        "from_date": day,
+        "to_date": day,
+        "reason": "Test",
+    }
+    warden_cancels = await gateway.internal(
+        "POST", "/internal/state-changes", json=cancel, actor=as_warden()
+    )
+    assert warden_cancels.status_code == 403
+    warden_adds = await gateway.internal(
+        "POST", "/internal/capacity", json={"run_id": RUN, "seats": 60}, actor=as_warden()
+    )
+    assert warden_adds.status_code == 403
+    warden_fares = await gateway.internal(
+        "PATCH",
+        "/internal/railways/trains/1005",
+        json={"fares_lkr": {"second": 1}},
+        actor=as_warden(),
+    )
+    assert warden_fares.status_code == 403
+
+    close = cancel | {"service": "wildlife", "action": "close_block", "target": "yala-b1"}
+    supervisor_closes = await gateway.internal(
+        "POST", "/internal/state-changes", json=close, actor=as_supervisor()
+    )
+    assert supervisor_closes.status_code == 403

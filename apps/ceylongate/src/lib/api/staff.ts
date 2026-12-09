@@ -294,7 +294,7 @@ export type RailBookingRow = {
 /** A case that now waits on this officer (`GET /me/notifications`). */
 export type StaffNotification = {
   id: string;
-  kind: "new" | "answered";
+  kind: "new" | "answered" | "escalated" | "overdue";
   title: string;
   body: string;
   case_id: string | null;

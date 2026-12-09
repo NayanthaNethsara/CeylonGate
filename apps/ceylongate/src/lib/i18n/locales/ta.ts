@@ -132,6 +132,7 @@ export const ta = {
   "audit.wildlife.book_permit": "சஃபாரி அனுமதி வழங்கப்பட்டது",
   "audit.wildlife.cancel_permit": "சஃபாரி அனுமதி ரத்து செய்யப்பட்டது",
   "audit.wildlife.reschedule_permit": "சஃபாரி அனுமதியின் தேதி மாற்றப்பட்டது",
+  "audit.wildlife.request_closure_refund": "மூடலுக்கான பணத்திரும்பக் கோரப்பட்டது",
   "audit.wildlife.get_permit": "சஃபாரி அனுமதி பார்க்கப்பட்டது",
   "audit.wildlife.group_permit_request": "குழு சஃபாரி கோரப்பட்டது",
   "audit.wildlife.group_permit_requests": "உங்கள் குழு சஃபாரி கோரிக்கைகள் பார்க்கப்பட்டன",

@@ -15,5 +15,6 @@ partner:
   railways.rebook_booking: 0
   wildlife.cancel_permit: 0
   wildlife.reschedule_permit: 0
+  wildlife.request_closure_refund: 0
 sandbox: 0
 citizen: 0

@@ -202,3 +202,15 @@ async def cancel_permit(
 ) -> dict[str, Any]:
     """Cancel a safari permit you booked for the guest."""
     return await _run("wildlife.cancel_permit", {"permit_no": permit_no})
+
+
+@mcp.tool(name="wildlife.request_closure_refund")
+async def request_closure_refund(
+    permit_no: Annotated[str, Field(description="permit_no returned by wildlife.book_permit")],
+    reason: Annotated[
+        str, Field(description="Short reason, e.g. the closure notice", max_length=300)
+    ] = "Block closed on the permit date",
+) -> dict[str, Any]:
+    """Ask for a refund on a permit you booked whose block a warden closed on its date. A warden
+    decides; the result arrives as a signed refund.decided webhook."""
+    return await _run("wildlife.request_closure_refund", {"permit_no": permit_no, "reason": reason})

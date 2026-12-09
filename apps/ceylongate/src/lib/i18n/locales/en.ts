@@ -131,6 +131,7 @@ export const en = {
   "audit.wildlife.book_permit": "Issued a safari permit",
   "audit.wildlife.cancel_permit": "Cancelled a safari permit",
   "audit.wildlife.reschedule_permit": "Rescheduled a safari permit",
+  "audit.wildlife.request_closure_refund": "Asked for a closure refund",
   "audit.wildlife.get_permit": "Viewed a safari permit",
   "audit.wildlife.group_permit_request": "Requested a group safari",
   "audit.wildlife.group_permit_requests": "Viewed your group safari requests",

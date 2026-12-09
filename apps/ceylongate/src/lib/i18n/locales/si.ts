@@ -126,6 +126,7 @@ export const si = {
   "audit.wildlife.book_permit": "සෆාරි අවසරපත්‍රයක් නිකුත් කළා",
   "audit.wildlife.cancel_permit": "සෆාරි අවසරපත්‍රයක් අවලංගු කළා",
   "audit.wildlife.reschedule_permit": "සෆාරි අවසරපත්‍රයක දිනය වෙනස් කළා",
+  "audit.wildlife.request_closure_refund": "වැසීම සඳහා මුදල් ආපසු ඉල්ලා ඇත",
   "audit.wildlife.get_permit": "සෆාරි අවසරපත්‍රයක් බැලුවා",
   "audit.wildlife.group_permit_request": "කණ්ඩායම් සෆාරියක් ඉල්ලුවා",
   "audit.wildlife.group_permit_requests": "ඔබේ කණ්ඩායම් සෆාරි ඉල්ලීම් බැලුවා",

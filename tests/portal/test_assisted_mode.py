@@ -138,6 +138,10 @@ async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
     ended = await gateway.portal.post(f"/staff/assist/sessions/{assist['id']}/end", headers=warden)
     assert ended.status_code == 200
     assert ended.json()["status"] == "ended"
+    # The citizen's conversation is not served once the session has ended.
+    assert ended.json()["chat"] is None
+    reread = await gateway.portal.get(f"/staff/assist/sessions/{assist['id']}", headers=warden)
+    assert reread.json()["chat"] is None
 
 
 async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_and_rbac(
@@ -288,3 +292,104 @@ async def test_assisted_otp_lockout_rate_limit_and_audit_rollback(
             )
         )
         assert rows == []
+
+
+async def test_one_citizen_at_a_time_resumes_after_reload_and_tells_the_citizen(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_portal.routers import assist as assist_router
+
+    warden = await gateway.staff(WARDEN_EMAIL)
+    citizen = await gateway.citizen(NIC)
+    nothing = await gateway.portal.get("/staff/assist/sessions/current", headers=warden)
+    assert nothing.status_code == 200 and nothing.json() is None
+
+    started = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={
+                "nic": NIC,
+                "verification_method": "nic_in_person",
+                "in_person_reason": "Phone battery is dead",
+            },
+            headers=warden,
+        )
+    ).json()
+
+    # A page reload finds the open session again.
+    current = (await gateway.portal.get("/staff/assist/sessions/current", headers=warden)).json()
+    assert current["id"] == started["id"] and current["status"] == "active"
+
+    # No second citizen while this one is open.
+    second = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={
+            "nic": "198845601234",
+            "verification_method": "nic_in_person",
+            "in_person_reason": "No mobile phone",
+        },
+        headers=warden,
+    )
+    assert second.status_code == 409
+    assert "Nimal Perera" in second.json()["error"]["message"]
+
+    # The citizen hears about a session opened without their SMS code.
+    await gateway.deliver_events()
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert any(item["event_type"] == "assisted.started" for item in notices)
+
+    # The citizen's language comes from what they say, not the officer's screen.
+    heard: list[str] = []
+
+    async def fake_turn(_nic, _message, language, session_id, **_kwargs):
+        heard.append(language)
+        return "ok", session_id or "chat_1", [], []
+
+    monkeypatch.setattr(assist_router, "citizen_turn", fake_turn)
+    for message in ("යාල අවසර පත්‍රයක් ඕනේ", "Trains to Ella tomorrow"):
+        turn = await gateway.portal.post(
+            f"/staff/assist/sessions/{started['id']}/turn",
+            json={"message": message, "language": "ta"},
+            headers=warden,
+        )
+        assert turn.status_code == 200, turn.text
+    assert heard == ["si", "en"]
+
+    ended = await gateway.portal.post(f"/staff/assist/sessions/{started['id']}/end", headers=warden)
+    assert ended.json()["status"] == "ended"
+    await gateway.deliver_events()
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert any(item["event_type"] == "assisted.ended" for item in notices)
+    after = await gateway.portal.get("/staff/assist/sessions/current", headers=warden)
+    assert after.json() is None
+
+
+async def test_demo_counter_code_works_only_in_development(gateway: Gateway, monkeypatch) -> None:
+    from cg_common.config import get_settings
+
+    warden = await gateway.staff(WARDEN_EMAIL)
+    monkeypatch.setattr(get_settings(), "assisted_demo_otp", "000000")
+
+    monkeypatch.setattr(get_settings(), "app_env", "production")
+    real = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={"nic": NIC, "verification_method": "sms_otp"},
+            headers=warden,
+        )
+    ).json()
+    assert real["demo_code"] is None
+
+    monkeypatch.setattr(get_settings(), "app_env", "development")
+    demo = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={"nic": NIC, "verification_method": "sms_otp"},
+            headers=warden,
+        )
+    ).json()
+    assert demo["demo_code"] == "000000"
+    verified = await gateway.portal.post(
+        f"/staff/assist/sessions/{demo['id']}/verify", json={"code": "000000"}, headers=warden
+    )
+    assert verified.status_code == 200 and verified.json()["demo_code"] is None

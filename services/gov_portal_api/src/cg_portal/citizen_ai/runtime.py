@@ -32,6 +32,7 @@ from cg_portal.citizen_ai.requests import (
     GROUP_PERMIT,
     REFUND,
     apply_update,
+    counter_officer,
     format_requests,
     list_requests,
     note_text,
@@ -283,6 +284,7 @@ async def submit_group_safari_request(
                 "date": on_date,
                 "jeeps": jeeps,
                 "start_time": clean_start,
+                **counter_officer(assisted_by),
             },
             state=str(parsed.get("state") or "working"),
             status_message=parsed.get("message") or resolved_summary,
@@ -403,7 +405,7 @@ async def _dispatch_confirmed(
             json=args,
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
-        await open_refund_request(owner_ref, result, session_id=session_id)
+        await open_refund_request(owner_ref, result, session_id=session_id, assisted_by=assisted_by)
         await queue_notification(
             owner_ref,
             "refund.requested",
@@ -474,7 +476,11 @@ async def _language(owner_ref: str) -> str:
 
 
 async def open_refund_request(
-    owner_ref: str, refund: dict[str, Any], *, session_id: str | None = None
+    owner_ref: str,
+    refund: dict[str, Any],
+    *,
+    session_id: str | None = None,
+    assisted_by: str | None = None,
 ) -> None:
     """Record a closure refund the gateway accepted, so the citizen and the assistant can follow
     it until the warden decides."""
@@ -486,7 +492,11 @@ async def open_refund_request(
         kind=REFUND,
         external_ref=str(refund["refund_id"]),
         title=f"Closure refund for permit {permit_no}",
-        detail={"permit_no": permit_no, "reason": refund.get("reason", "")},
+        detail={
+            "permit_no": permit_no,
+            "reason": refund.get("reason", ""),
+            **counter_officer(assisted_by),
+        },
         state=str(refund.get("status") or "pending"),
         session_id=session_id,
         language=await _language(owner_ref),

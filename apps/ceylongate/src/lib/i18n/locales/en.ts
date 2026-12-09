@@ -481,6 +481,8 @@ export const en = {
   "privacy.loadingConsents": "Loading partner consents…",
   "privacy.emptyConsents": "You have not granted consent to any business.",
   "privacy.notificationsTitle": "Service notifications",
+  "privacy.channelEmail": "Email",
+  "privacy.channelSms": "SMS",
   "privacy.forget.title": "Assistant chats and memory",
   "privacy.forget.description":
     "Chats are kept for 30 days after you last use them. The assistant also remembers your companions and recent trips. You can delete all of it now. Requests still with a warden stay, so their reply reaches you.",

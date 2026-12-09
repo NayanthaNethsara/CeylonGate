@@ -4,6 +4,7 @@ import {
   CogIcon,
   LandmarkIcon,
   MailIcon,
+  SmartphoneIcon,
   UserIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -390,10 +391,17 @@ export function PrivacyPage() {
                     <li key={item.id} className="flex flex-col gap-1 py-3 text-sm first:pt-0">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          <MailIcon
-                            className="size-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
+                          {item.channel === "sms" ? (
+                            <SmartphoneIcon
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              aria-label={t("privacy.channelSms")}
+                            />
+                          ) : (
+                            <MailIcon
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              aria-label={t("privacy.channelEmail")}
+                            />
+                          )}
                           {item.subject}
                         </span>
                         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">

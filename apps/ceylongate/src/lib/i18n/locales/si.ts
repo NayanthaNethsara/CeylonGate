@@ -465,6 +465,8 @@ export const si = {
   "privacy.loadingConsents": "හවුල්කරු අවසර පූරණය වෙමින්…",
   "privacy.emptyConsents": "ඔබ කිසිදු ආයතනයකට අවසර ලබා දී නොමැත.",
   "privacy.notificationsTitle": "සේවා නිවේදන",
+  "privacy.channelEmail": "ඊමේල්",
+  "privacy.channelSms": "කෙටි පණිවිඩය",
   "privacy.forget.title": "සහායක සංවාද සහ මතකය",
   "privacy.forget.description":
     "සංවාද ඔබ අවසන් වරට භාවිත කළ දින සිට දින 30ක් තබා ගනී. සහායකයා ඔබගේ සහචරයින් සහ මෑත ගමන් ද මතක තබා ගනී. ඔබට ඒ සියල්ල දැන් මකා දැමිය හැක. වනජීවී පාලක වෙත ඇති ඉල්ලීම් ඉතිරි වේ, එවිට ඔවුන්ගේ පිළිතුර ඔබට ලැබේ.",

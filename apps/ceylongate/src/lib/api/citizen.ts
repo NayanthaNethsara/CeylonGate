@@ -164,6 +164,7 @@ export type CitizenSessionView = {
 
 export type CitizenNotification = {
   id: string;
+  channel: "email" | "sms";
   recipient_label: string;
   subject: string;
   body: string;

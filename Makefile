@@ -1,4 +1,4 @@
-.PHONY: sync infra-up infra-down migrate migration seed scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test format lint build-web clean clean-build up up-gov rebuild logs down
+.PHONY: sync infra-up infra-down migrate migration seed scenario verify-audit tokens internal-keys dev-sandboxes dev-gateway dev-sovereign dev-portal dev-hotel-agent dev-ceylongate dev-cinnamon health test evals format lint build-web clean clean-build up up-gov rebuild logs down
 
 sync:
 	uv sync --all-packages
@@ -61,15 +61,18 @@ health:
 test:
 	uv run pytest
 
+evals:
+	uv run python -m evals.run_evals
+
 format:
-	uv run ruff check --fix packages services tests scripts
-	uv run ruff format packages services tests scripts
+	uv run ruff check --fix packages services tests scripts evals
+	uv run ruff format packages services tests scripts evals
 	pnpm --dir apps/ceylongate format
 	pnpm --dir apps/cinnamon-concierge format
 
 lint:
-	uv run ruff check packages services tests scripts
-	uv run ruff format --check packages services tests scripts
+	uv run ruff check packages services tests scripts evals
+	uv run ruff format --check packages services tests scripts evals
 	pnpm --dir apps/ceylongate lint
 	pnpm --dir apps/ceylongate format:check
 	pnpm --dir apps/cinnamon-concierge lint

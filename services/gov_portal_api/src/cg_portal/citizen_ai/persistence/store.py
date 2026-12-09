@@ -2,11 +2,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import new_id, user_ref
 from cg_common.sealing import seal, unseal
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai.privacy.vault import PiiVault
 from cg_portal.db import get_database
@@ -15,8 +15,10 @@ from cg_portal.models import (
     CitizenMessage,
     CitizenPendingAction,
     CitizenSession,
+    CitizenTask,
     utcnow,
 )
+from cg_portal.policies import read_value
 
 MAX_TRIP_FACTS = 10
 
@@ -33,14 +35,20 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
+async def _chat_lifetime(db: AsyncSession) -> timedelta:
+    """A chat can be continued, and is kept, this long after its last use (policy
+    `retention.chat_days`); the retention job deletes it after that."""
+    return timedelta(days=float(await read_value(db, "retention.chat_days")))
+
+
 async def get_or_create_session(
     nic: str, language: str, session_id: str | None
 ) -> tuple[CitizenSession, PiiVault]:
     """Load an active DB session (if valid and owned by the citizen) or create a fresh one."""
     owner_ref = user_ref(nic)
     now = utcnow()
-    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
     async with get_database().session() as db:
+        ttl = await _chat_lifetime(db)
         if session_id:
             row = await db.get(CitizenSession, session_id)
             if (
@@ -80,11 +88,11 @@ async def save_session_state(
 ) -> None:
     """Persist encrypted vault and optional rolling summary onto the session row."""
     now = utcnow()
-    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
     async with get_database().session() as db:
         row = await db.get(CitizenSession, session_id)
         if row is None:
             return
+        ttl = await _chat_lifetime(db)
         row.sealed_vault = vault.seal_to_str()
         row.language = language
         row.last_seen_at = now
@@ -381,4 +389,29 @@ async def record_trip_fact(owner_ref: str, fact: dict[str, Any]) -> None:
         facts.insert(0, {**fact, "recorded_at": utcnow().isoformat()})
         memory.trip_facts = facts[:MAX_TRIP_FACTS]
         memory.updated_at = utcnow()
+        await db.commit()
+
+
+async def forget_citizen(owner_ref: str) -> None:
+    """Delete what the assistant keeps about a citizen: every chat, saved companions, trip facts,
+    and closed requests. Open requests stay, so a reply from an officer still reaches them, but
+    they no longer point at a chat."""
+    async with get_database().session() as db:
+        sessions = select(CitizenSession.id).where(CitizenSession.user_ref == owner_ref)
+        await db.execute(delete(CitizenMessage).where(CitizenMessage.session_id.in_(sessions)))
+        await db.execute(
+            delete(CitizenPendingAction).where(CitizenPendingAction.user_ref == owner_ref)
+        )
+        await db.execute(delete(CitizenSession).where(CitizenSession.user_ref == owner_ref))
+        await db.execute(delete(CitizenMemory).where(CitizenMemory.user_ref == owner_ref))
+        await db.execute(
+            delete(CitizenTask).where(
+                CitizenTask.user_ref == owner_ref, CitizenTask.closed_at.is_not(None)
+            )
+        )
+        await db.execute(
+            update(CitizenTask)
+            .where(CitizenTask.user_ref == owner_ref)
+            .values(origin_session_id=None)
+        )
         await db.commit()

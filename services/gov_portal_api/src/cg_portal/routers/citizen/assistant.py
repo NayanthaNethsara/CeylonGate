@@ -15,6 +15,7 @@ from cg_portal.citizen_ai import (
 from cg_portal.citizen_ai.notifications import list_mock_emails
 from cg_portal.citizen_ai.persistence import (
     delete_session,
+    forget_citizen,
     get_session_view,
     list_sessions,
 )
@@ -116,3 +117,9 @@ async def requests(nic: CurrentCitizen) -> list[dict[str, Any]]:
 @router.post("/requests/read", status_code=204)
 async def read_requests(nic: CurrentCitizen) -> None:
     await mark_read(user_ref(nic))
+
+
+@router.delete("/memory", status_code=204)
+async def forget(nic: CurrentCitizen) -> None:
+    """Delete every chat and what the assistant remembers about the citizen."""
+    await forget_citizen(user_ref(nic))

@@ -86,7 +86,6 @@ class Settings(BaseSettings):
     model_armor_project: str = ""
     model_armor_location: str = "us-central1"
     model_armor_template_id: str = ""
-    citizen_session_ttl_seconds: int = 1800
     citizen_max_tool_calls_per_turn: int = 10
     citizen_max_loop_iterations: int = 2
     citizen_recent_message_window: int = 6

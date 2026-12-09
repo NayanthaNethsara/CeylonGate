@@ -88,3 +88,8 @@ async def apply_due_changes(session: AsyncSession, today: date | None = None) ->
 
 def current_value(row: PolicyValue | None, key: str) -> Any:
     return row.value.get("v") if row else POLICIES[key].default
+
+
+async def read_value(session: AsyncSession, key: str) -> Any:
+    """The value in force for a key, or its default if none is stored."""
+    return current_value(await session.get(PolicyValue, key), key)

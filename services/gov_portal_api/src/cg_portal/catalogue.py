@@ -56,7 +56,8 @@ PERMISSIONS: list[tuple[str, str, str, str | None]] = [
 @dataclass(frozen=True)
 class PolicyKey:
     label: str
-    target: Literal["gateway", "sovereign"]
+    # "portal" values are read here and never pushed to an enforcer.
+    target: Literal["gateway", "sovereign", "portal"]
     remote_key: str
     department: str
     unit: str
@@ -128,6 +129,25 @@ POLICIES: dict[str, PolicyKey] = {
         "immigration",
         "days",
         30,
+    ),
+    "retention.chat_days": PolicyKey(
+        "Citizen chats kept after last use", "portal", "retention.chat_days", "platform", "days", 30
+    ),
+    "retention.closed_request_days": PolicyKey(
+        "Closed citizen requests kept",
+        "portal",
+        "retention.closed_request_days",
+        "platform",
+        "days",
+        90,
+    ),
+    "retention.notification_days": PolicyKey(
+        "Citizen emails and messages kept",
+        "portal",
+        "retention.notification_days",
+        "platform",
+        "days",
+        90,
     ),
 }
 

@@ -82,8 +82,10 @@ async def test_a_warden_decision_reaches_a_citizen_whose_portal_was_down(
 ) -> None:
     """The portal is not reading when the warden decides; the update waits in the stream and
     reaches the citizen once, however often it is delivered."""
-    from cg_portal.citizen_ai.notifications import list_mock_emails
+    from cg_portal.citizen_ai.notifications import list_notifications
+    from cg_portal.db import get_database as portal_database
     from cg_portal.jobs import consumers as portal_consumers
+    from cg_portal.models import OutboxEvent as PortalOutbox
     from cg_sovereign.db import get_database as sovereign_database
     from cg_sovereign.models import OutboxEvent as SovereignOutbox
 
@@ -118,21 +120,29 @@ async def test_a_warden_decision_reaches_a_citizen_whose_portal_was_down(
 
     from cg_common.ids import user_ref
 
-    def updates(emails: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [email for email in emails if email["event_type"] == "a2a.updated"]
+    def updates(sent: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [item for item in sent if item["event_type"] == "a2a.updated"]
 
-    assert updates(await list_mock_emails(user_ref(nic))) == []
+    assert updates(await list_notifications(user_ref(nic))) == []
 
     # The portal comes back; the same update is also delivered a second time.
     redis = get_cache().client()
     entry = (await redis.xrange("cg.tasks"))[0]
     await redis.xadd("cg.tasks", entry[1])
-    assert await portal_consumers()[0].process_once() == 2
-    emails = updates(await list_mock_emails(user_ref(nic)))
-    assert len(emails) == 1 and emails[0]["ref_id"] == task_id and "07:30" in emails[0]["body"]
-    from cg_portal.db import get_database as portal_database
+    tasks, notifier = portal_consumers()
+    assert await tasks.process_once() == 2
+    async with portal_database().session() as session:
+        await relay(session, PortalOutbox, "gov-portal-api")
+    await notifier.process_once()
+    sent = updates(await list_notifications(user_ref(nic)))
+    assert {item["channel"] for item in sent} == {"email", "sms"}
+    assert all(item["ref_id"] == task_id and "07:30" in item["body"] for item in sent)
     from cg_portal.models import ProcessedEvent as PortalProcessed
 
     async with portal_database().session() as session:
-        handled = await session.scalar(select(func.count()).select_from(PortalProcessed))
+        handled = await session.scalar(
+            select(func.count())
+            .select_from(PortalProcessed)
+            .where(PortalProcessed.consumer == "portal-tasks")
+        )
     assert handled == 1

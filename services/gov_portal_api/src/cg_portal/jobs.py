@@ -3,13 +3,15 @@ from typing import Any
 
 from cg_common.errors import CGError
 from cg_common.jobs import Job
+from cg_common.outbox import relay_job
 from cg_common.streams import Consumer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai import handle_a2a_async_update, handle_refund_decided
+from cg_portal.citizen_ai.notifications import NOTIFY_STREAM, deliver
 from cg_portal.db import get_database
 from cg_portal.demand import scan
-from cg_portal.models import ProcessedEvent
+from cg_portal.models import OutboxEvent, ProcessedEvent
 from cg_portal.policies import apply_due_changes, push_values
 from cg_portal.retention import purge
 
@@ -47,16 +49,21 @@ JOBS = (
     Job("portal.demand", DEMAND_INTERVAL_SECONDS, scan_demand),
     Job("portal.policies", POLICY_INTERVAL_SECONDS, apply_policies),
     Job("portal.retention", RETENTION_INTERVAL_SECONDS, purge_expired),
+    relay_job("portal.outbox", OutboxEvent, "gov-portal-api"),
 )
 
 
-async def citizen_task_update(_session: AsyncSession, event: dict[str, Any]) -> None:
+async def citizen_task_update(session: AsyncSession, event: dict[str, Any]) -> None:
     """Someone in government moved a citizen's request: update it, note it in their chat, and
     email them."""
     data = event["data"]
     if event["type"] == "refund.decided":
         await handle_refund_decided(
-            data["user_ref"], data["refund_id"], data["permit_no"], data["status"]
+            data["user_ref"],
+            data["refund_id"],
+            data["permit_no"],
+            data["status"],
+            session=session,
         )
         return
     await handle_a2a_async_update(
@@ -66,6 +73,7 @@ async def citizen_task_update(_session: AsyncSession, event: dict[str, Any]) -> 
         data["case_id"],
         data["state"],
         data.get("status_message"),
+        session=session,
     )
 
 
@@ -76,6 +84,13 @@ def consumers() -> tuple[Consumer, ...]:
             group="portal-tasks",
             stream=TASKS_STREAM,
             handler=citizen_task_update,
+            database=get_database,
+            processed=ProcessedEvent,
+        ),
+        Consumer(
+            group="portal-notifier",
+            stream=NOTIFY_STREAM,
+            handler=deliver,
             database=get_database,
             processed=ProcessedEvent,
         ),

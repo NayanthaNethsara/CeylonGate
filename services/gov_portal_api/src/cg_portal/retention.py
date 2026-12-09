@@ -3,7 +3,7 @@
 - A chat is deleted `retention.chat_days` after its last use, unless a request sent from it is
   still open or closed less than that long ago: the citizen can still read how it went.
 - A closed request is deleted `retention.closed_request_days` after it closed.
-- An email or message to a citizen is deleted `retention.notification_days` after it was sent.
+- An email or SMS to a citizen is deleted `retention.notification_days` after it was sent.
 """
 
 from datetime import datetime, timedelta
@@ -12,8 +12,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.models import (
-    CitizenEmailOutbox,
     CitizenMessage,
+    CitizenNotification,
     CitizenPendingAction,
     CitizenSession,
     CitizenTask,
@@ -62,10 +62,10 @@ async def purge(session: AsyncSession, now: datetime | None = None) -> dict[str,
             CitizenTask.closed_at.is_not(None), CitizenTask.closed_at < request_cutoff
         )
     )
-    emails = await session.execute(
-        delete(CitizenEmailOutbox).where(CitizenEmailOutbox.created_at < notification_cutoff)
+    sent = await session.execute(
+        delete(CitizenNotification).where(CitizenNotification.created_at < notification_cutoff)
     )
     counts["requests"] = requests.rowcount or 0
-    counts["emails"] = emails.rowcount or 0
+    counts["messages"] = sent.rowcount or 0
     await session.commit()
     return counts

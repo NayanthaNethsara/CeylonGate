@@ -12,6 +12,7 @@ from google.adk.events import Event
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import citizen
 from cg_portal.citizen_ai.guardrails import (
@@ -23,7 +24,7 @@ from cg_portal.citizen_ai.guardrails import (
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
 from cg_portal.citizen_ai.model import get_model
 from cg_portal.citizen_ai.nodes import build_citizen_workflow
-from cg_portal.citizen_ai.notifications import send_mock_email
+from cg_portal.citizen_ai.notifications import add_notification, queue_notification
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
 from cg_portal.citizen_ai.requests import (
@@ -42,7 +43,7 @@ from cg_portal.citizen_ai.tools import (
     parse_a2a_task,
 )
 from cg_portal.clients import gateway, sovereign
-from cg_portal.models import CitizenMessage
+from cg_portal.models import CitizenMessage, CitizenTask
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +272,7 @@ async def submit_group_safari_request(
             session_id=session_id,
             language=await _language(owner_ref),
         )
-    await send_mock_email(
+    await queue_notification(
         owner_ref,
         "a2a.submitted",
         "Group safari request sent to Wildlife Warden",
@@ -331,7 +332,7 @@ async def reply_group_safari_request(
         detail=detail,
         from_citizen=True,
     )
-    await send_mock_email(
+    await queue_notification(
         owner_ref,
         "a2a.updated",
         f"Group safari request {parsed.get('state')}",
@@ -373,7 +374,7 @@ async def _dispatch_confirmed(
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
         await open_refund_request(owner_ref, result, session_id=session_id)
-        await send_mock_email(
+        await queue_notification(
             owner_ref,
             "refund.requested",
             "Wildlife closure refund recorded",
@@ -390,7 +391,7 @@ async def _dispatch_confirmed(
             actor=citizen(nic),
         )
         await store.record_trip_fact(owner_ref, {"type": "consent_withdrawn", "summary": summary})
-        await send_mock_email(
+        await queue_notification(
             owner_ref,
             "consent.withdrawn",
             "Business permission withdrawn",
@@ -402,7 +403,7 @@ async def _dispatch_confirmed(
     result = await call_gateway_mcp_tool(nic, tool, args)
     await store.record_trip_fact(owner_ref, {"type": tool, "summary": summary})
     ref_id = result.get("pnr") or result.get("permit_no") or result.get("booking_id")
-    await send_mock_email(
+    await queue_notification(
         owner_ref,
         "booking.confirmed",
         f"CeylonGate update: {tool}",
@@ -448,6 +449,23 @@ async def open_refund_request(
     )
 
 
+async def _notify_update(
+    session: AsyncSession | None,
+    owner_ref: str,
+    event_type: str,
+    subject: str,
+    text: str,
+    ref_id: str,
+    task: CitizenTask | None,
+) -> None:
+    """Email every update; text as well when the citizen must act or the request is decided."""
+    sms = text if task is not None and task.waiting_on in ("citizen", "none") else None
+    if session is None:
+        await queue_notification(owner_ref, event_type, subject, text, ref_id=ref_id, sms=sms)
+    else:
+        add_notification(session, owner_ref, event_type, subject, text, ref_id=ref_id, sms=sms)
+
+
 async def handle_a2a_async_update(
     owner_ref: str,
     task_id: str,
@@ -455,9 +473,12 @@ async def handle_a2a_async_update(
     case_id: str,
     state: str,
     status_message: str | None,
+    *,
+    session: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """A government agent moved a citizen's task: update the request, note it in the citizen's
-    chat, and email them."""
+    chat, and message them. Given the stream consumer's `session`, the message is queued in the
+    transaction that marks the event handled, so a redelivered event sends nothing twice."""
     detail: dict[str, Any] = {}
     try:
         case = await sovereign("GET", f"/internal/cases/{case_id}")
@@ -480,32 +501,36 @@ async def handle_a2a_async_update(
     text = (note_text(task) if task else None) or " · ".join(
         part for part in (f"Government update for {skill} ({state})", status_message) if part
     )
-    email = await send_mock_email(
+    await _notify_update(
+        session,
         owner_ref,
         "a2a.updated",
         f"Government update: {skill} ({state})",
         text,
-        ref_id=task_id,
+        task_id,
+        task,
     )
-    return {
-        "updated": task is not None,
-        "task_id": task_id,
-        "state": state,
-        "email_id": email["id"],
-    }
+    return {"updated": task is not None, "task_id": task_id, "state": state}
 
 
 async def handle_refund_decided(
-    owner_ref: str, refund_id: str, permit_no: str, status: str
+    owner_ref: str,
+    refund_id: str,
+    permit_no: str,
+    status: str,
+    *,
+    session: AsyncSession | None = None,
 ) -> dict[str, Any]:
-    """The warden decided a closure refund: update the request, note it in chat, and email."""
+    """The warden decided a closure refund: update the request, note it in chat, and message."""
     task = await apply_update(kind=REFUND, external_ref=refund_id, state=status)
     text = (note_text(task) if task else None) or f"Refund for permit {permit_no}: {status}"
-    email = await send_mock_email(
+    await _notify_update(
+        session,
         owner_ref,
         "refund.decided",
         f"Wildlife closure refund {status}",
         text,
-        ref_id=refund_id,
+        refund_id,
+        task,
     )
-    return {"updated": task is not None, "refund_id": refund_id, "email_id": email["id"]}
+    return {"updated": task is not None, "refund_id": refund_id}

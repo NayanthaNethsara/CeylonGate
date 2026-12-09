@@ -1,3 +1,15 @@
-from cg_portal.citizen_ai.notifications.email import list_mock_emails, send_mock_email
+from cg_portal.citizen_ai.notifications.queue import (
+    NOTIFY_STREAM,
+    add_notification,
+    deliver,
+    list_notifications,
+    queue_notification,
+)
 
-__all__ = ["list_mock_emails", "send_mock_email"]
+__all__ = [
+    "NOTIFY_STREAM",
+    "add_notification",
+    "deliver",
+    "list_notifications",
+    "queue_notification",
+]

@@ -604,6 +604,7 @@ export const ta = {
   "staff.nav.policies": "சேவைகள் & கொள்கைகள்",
   "staff.nav.oversight": "மேற்பார்வை",
   "staff.nav.assist_citizen": "குடிமகனுக்கு உதவு",
+  "staff.nav.my_activity": "எனது செயல்பாடுகள்",
 
   "staff.roles.warden": "வனவிலங்குக் காப்பாளர்",
   "staff.roles.immigration_officer": "குடிவரவு அதிகாரி",
@@ -653,6 +654,14 @@ export const ta = {
   "staff.work.refundsApprovedBody":
     "தேர்ந்தெடுக்கப்பட்ட அனைத்து மூடல் பணம் திரும்பப் பெறுதல்களும் அங்கீகரிக்கப்பட்டு பதிவு செய்யப்பட்டன.",
   "staff.work.permitItem": "{refundId} · அனுமதி {permitNo}",
+  "staff.work.rejectRefund": "நிராகரி",
+  "staff.work.rejectReasonLabel": "இந்தப் பணத்திருப்பம் ஏன் நிராகரிக்கப்படுகிறது?",
+  "staff.work.rejectReasonPlaceholder": "அனுமதி வைத்திருப்பவர் இந்தக் காரணத்தைப் பார்ப்பார்.",
+  "staff.work.confirmReject": "பணத்திருப்பத்தை நிராகரி",
+  "staff.work.rejecting": "நிராகரிக்கப்படுகிறது…",
+  "staff.work.refundRejectedTitle": "பணத்திருப்பம் நிராகரிக்கப்பட்டது",
+  "staff.work.refundRejectedBody":
+    "முடிவும் உங்கள் காரணமும் பதிவு செய்யப்பட்டு, அனுமதி வைத்திருப்பவருக்குத் தெரிவிக்கப்பட்டது.",
   "staff.work.parkStatusNow": "தற்போதைய பூங்கா நிலை",
   "staff.work.trainStatusNow": "தற்போதைய ரயில் நிலை",
   "staff.work.loadingParkStatus": "பூங்கா நிலை ஏற்றப்படுகிறது…",
@@ -1368,4 +1377,14 @@ export const ta = {
   "staff.assist.printReceipts": "ரசீதை அச்சிடு",
   "staff.assist.receiptMeta": "ரசீது {id} · அதிகாரி {officer} · {time}",
   "staff.assist.sessionEnded": "இந்த முகப்பு அமர்வு முடிந்துவிட்டது ({status}).",
+  "staff.activity.title": "எனது செயல்பாடுகள்",
+  "staff.activity.description": "நீங்கள் செய்த ஒவ்வொரு மாற்றமும், தணிக்கைப் பதிவில் உங்கள் பெயரில் பதிவானபடி.",
+  "staff.activity.listTitle": "உங்கள் பதிவான செயல்கள்",
+  "staff.activity.colWhen": "எப்போது",
+  "staff.activity.colAction": "செயல்",
+  "staff.activity.colRecord": "பதிவு",
+  "staff.activity.colDetails": "விவரங்கள்",
+  "staff.activity.colResult": "முடிவு",
+  "staff.activity.loading": "உங்கள் செயல்பாடுகள் ஏற்றப்படுகின்றன…",
+  "staff.activity.empty": "இதுவரை பதிவான செயல்கள் இல்லை.",
 } satisfies Record<TranslationKey, string>;

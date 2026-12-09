@@ -171,7 +171,8 @@ async def change_block_status(
     date_to: Day | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]:
-    """Close a park block for a date window, or open it again. Affected permits are returned."""
+    """Close a block of your park for a date window, or open it again. Affected permits are
+    returned."""
     change = StateChangeIn(
         service="wildlife",
         action=action,
@@ -194,9 +195,18 @@ async def list_refunds(
 
 
 @mcp.tool(name="wildlife.decide_refund")
-async def decide_refund(refund_id: str, status: Literal["approved", "rejected"]) -> dict[str, Any]:
-    """Approve or reject a refund request; the decision is recorded under the officer's name."""
+async def decide_refund(
+    refund_id: str,
+    status: Literal["approved", "rejected"],
+    note: Annotated[
+        str | None, Field(description="Why, told to the permit holder; needed to reject")
+    ] = None,
+) -> dict[str, Any]:
+    """Approve or reject a refund request for your park; the decision is recorded under the
+    officer's name and the permit holder is told."""
     return await _change(
         "wildlife",
-        lambda session, officer: operations.decide_refund(session, officer, refund_id, status),
+        lambda session, officer: operations.decide_refund(
+            session, officer, refund_id, status, note
+        ),
     )

@@ -82,6 +82,7 @@ async def citizen_task_update(session: AsyncSession, event: dict[str, Any]) -> N
             data["refund_id"],
             data["permit_no"],
             data["status"],
+            note=data.get("note"),
             session=session,
         )
         return

@@ -5,6 +5,8 @@ import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Item,
   ItemActions,
@@ -25,6 +27,7 @@ import {
   useMe,
   useParkStatus,
   useRefunds,
+  useRejectRefunds,
   useTasks,
   useTrainStatus,
 } from "@/lib/queries";
@@ -55,6 +58,24 @@ export function MyWorkPage() {
   const trains = useTrainStatus(isRailways);
   const refunds = useRefunds(isWarden);
   const approveRefunds = useApproveRefunds();
+  const rejectRefunds = useRejectRefunds();
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [rejectNote, setRejectNote] = useState("");
+  const rejectNoteValid = rejectNote.trim().length >= 5;
+
+  function startReject(refundId: string) {
+    setRejecting(refundId);
+    setRejectNote("");
+    rejectRefunds.reset();
+  }
+
+  function submitReject(refundId: string) {
+    if (!rejectNoteValid) return;
+    rejectRefunds.mutate(
+      { refund_ids: [refundId], note: rejectNote.trim() },
+      { onSuccess: () => setRejecting(null) },
+    );
+  }
   const markDone = useMarkTaskDone();
 
   const openTasks = tasks.data ?? [];
@@ -144,58 +165,124 @@ export function MyWorkPage() {
         )}
       </SectionCard>
 
-      {isWarden && (pendingRefunds.length > 0 || approveRefunds.isSuccess) && (
-        <SectionCard
-          title={t("staff.work.refundsTitle")}
-          description={t("staff.work.refundsDescription")}
-          action={
-            pendingRefunds.length > 0 && (
-              <Button
-                type="button"
-                disabled={approveRefunds.isPending}
-                onClick={() =>
-                  approveRefunds.mutate({
-                    refund_ids: pendingRefunds.map((item) => item.refund_id),
-                  })
-                }
-              >
-                {approveRefunds.isPending
-                  ? t("staff.work.approving")
-                  : t("staff.work.approveAllRefunds")}
-              </Button>
-            )
-          }
-        >
-          <div id="refunds" className="flex flex-col gap-3">
-            {approveRefunds.error && (
-              <Alert variant="destructive">
-                <AlertDescription>{localizeApiError(approveRefunds.error)}</AlertDescription>
-              </Alert>
-            )}
-            {approveRefunds.isSuccess && (
-              <Alert role="status">
-                <AlertTitle>{t("staff.work.refundsApprovedTitle")}</AlertTitle>
-                <AlertDescription>{t("staff.work.refundsApprovedBody")}</AlertDescription>
-              </Alert>
-            )}
-            <ItemGroup className="gap-2">
-              {pendingRefunds.map((refund) => (
-                <Item key={refund.refund_id} variant="outline" size="sm">
-                  <ItemContent>
-                    <ItemTitle>
-                      {t("staff.work.permitItem", {
-                        refundId: refund.refund_id,
-                        permitNo: refund.permit_no,
-                      })}
-                    </ItemTitle>
-                    <ItemDescription>{refund.reason}</ItemDescription>
-                  </ItemContent>
-                </Item>
-              ))}
-            </ItemGroup>
-          </div>
-        </SectionCard>
-      )}
+      {isWarden &&
+        (pendingRefunds.length > 0 || approveRefunds.isSuccess || rejectRefunds.isSuccess) && (
+          <SectionCard
+            title={t("staff.work.refundsTitle")}
+            description={t("staff.work.refundsDescription")}
+            action={
+              pendingRefunds.length > 0 && (
+                <Button
+                  type="button"
+                  disabled={approveRefunds.isPending}
+                  onClick={() =>
+                    approveRefunds.mutate({
+                      refund_ids: pendingRefunds.map((item) => item.refund_id),
+                    })
+                  }
+                >
+                  {approveRefunds.isPending
+                    ? t("staff.work.approving")
+                    : t("staff.work.approveAllRefunds")}
+                </Button>
+              )
+            }
+          >
+            <div id="refunds" className="flex flex-col gap-3">
+              {approveRefunds.error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{localizeApiError(approveRefunds.error)}</AlertDescription>
+                </Alert>
+              )}
+              {approveRefunds.isSuccess && (
+                <Alert role="status">
+                  <AlertTitle>{t("staff.work.refundsApprovedTitle")}</AlertTitle>
+                  <AlertDescription>{t("staff.work.refundsApprovedBody")}</AlertDescription>
+                </Alert>
+              )}
+              {rejectRefunds.isSuccess && (
+                <Alert role="status">
+                  <AlertTitle>{t("staff.work.refundRejectedTitle")}</AlertTitle>
+                  <AlertDescription>{t("staff.work.refundRejectedBody")}</AlertDescription>
+                </Alert>
+              )}
+              <ItemGroup className="gap-2">
+                {pendingRefunds.map((refund) => (
+                  <Item key={refund.refund_id} variant="outline" size="sm">
+                    <ItemContent>
+                      <ItemTitle>
+                        {t("staff.work.permitItem", {
+                          refundId: refund.refund_id,
+                          permitNo: refund.permit_no,
+                        })}
+                      </ItemTitle>
+                      <ItemDescription>{refund.reason}</ItemDescription>
+                      {rejecting === refund.refund_id && (
+                        <form
+                          className="mt-2 flex flex-col gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            submitReject(refund.refund_id);
+                          }}
+                        >
+                          <Field data-invalid={rejectNote.length > 0 && !rejectNoteValid}>
+                            <FieldLabel htmlFor={`reject-${refund.refund_id}`}>
+                              {t("staff.work.rejectReasonLabel")}
+                            </FieldLabel>
+                            <Textarea
+                              id={`reject-${refund.refund_id}`}
+                              value={rejectNote}
+                              onChange={(event) => setRejectNote(event.target.value)}
+                              placeholder={t("staff.work.rejectReasonPlaceholder")}
+                              maxLength={500}
+                              required
+                              aria-invalid={rejectNote.length > 0 && !rejectNoteValid}
+                            />
+                            {rejectRefunds.error && (
+                              <FieldError>{localizeApiError(rejectRefunds.error)}</FieldError>
+                            )}
+                          </Field>
+                          <div className="flex gap-2">
+                            <Button
+                              type="submit"
+                              variant="destructive"
+                              size="sm"
+                              disabled={!rejectNoteValid || rejectRefunds.isPending}
+                            >
+                              {rejectRefunds.isPending
+                                ? t("staff.work.rejecting")
+                                : t("staff.work.confirmReject")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setRejecting(null)}
+                            >
+                              {t("staff.park.cancel")}
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </ItemContent>
+                    {rejecting !== refund.refund_id && (
+                      <ItemActions>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => startReject(refund.refund_id)}
+                        >
+                          {t("staff.work.rejectRefund")}
+                        </Button>
+                      </ItemActions>
+                    )}
+                  </Item>
+                ))}
+              </ItemGroup>
+            </div>
+          </SectionCard>
+        )}
 
       <div className="grid gap-4 md:grid-cols-2">
         {isWildlife && (

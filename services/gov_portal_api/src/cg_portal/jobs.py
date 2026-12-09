@@ -6,7 +6,7 @@ from cg_common.jobs import Job
 from cg_common.streams import Consumer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cg_portal.citizen_ai import handle_a2a_async_update
+from cg_portal.citizen_ai import handle_a2a_async_update, handle_refund_decided
 from cg_portal.db import get_database
 from cg_portal.demand import scan
 from cg_portal.models import ProcessedEvent
@@ -42,8 +42,14 @@ JOBS = (
 
 
 async def citizen_task_update(_session: AsyncSession, event: dict[str, Any]) -> None:
-    """A government agent moved a citizen's task: note it in their chat and memory, and email."""
+    """Someone in government moved a citizen's request: update it, note it in their chat, and
+    email them."""
     data = event["data"]
+    if event["type"] == "refund.decided":
+        await handle_refund_decided(
+            data["user_ref"], data["refund_id"], data["permit_no"], data["status"]
+        )
+        return
     await handle_a2a_async_update(
         data["user_ref"],
         data["task_id"],

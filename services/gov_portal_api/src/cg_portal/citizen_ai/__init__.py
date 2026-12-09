@@ -4,6 +4,8 @@ from cg_portal.citizen_ai.runtime import (
     citizen_turn,
     confirm_booking,
     handle_a2a_async_update,
+    handle_refund_decided,
+    open_refund_request,
     reply_group_safari_request,
     submit_group_safari_request,
 )
@@ -16,6 +18,8 @@ __all__ = [
     "citizen_turn",
     "confirm_booking",
     "handle_a2a_async_update",
+    "handle_refund_decided",
+    "open_refund_request",
     "reply_group_safari_request",
     "submit_group_safari_request",
     "transcribe_citizen_audio",

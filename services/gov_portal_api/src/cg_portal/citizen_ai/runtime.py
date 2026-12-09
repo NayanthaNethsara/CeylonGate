@@ -26,6 +26,15 @@ from cg_portal.citizen_ai.nodes import build_citizen_workflow
 from cg_portal.citizen_ai.notifications import send_mock_email
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
+from cg_portal.citizen_ai.requests import (
+    GROUP_PERMIT,
+    REFUND,
+    apply_update,
+    format_requests,
+    list_requests,
+    note_text,
+    open_request,
+)
 from cg_portal.citizen_ai.tools import (
     ToolContext,
     call_citizen_a2a,
@@ -134,7 +143,12 @@ async def citizen_turn(
     summary_block, recent_messages = await compact_session_context(
         session_row, vault, settings.citizen_recent_message_window
     )
-    memory_block = format_shared_memory(memory)
+    # Read fresh every turn, so the assistant answers from the current record, never from
+    # what an earlier turn said.
+    requests_block = format_requests(await list_requests(owner_ref))
+    memory_block = "\n".join(
+        part for part in (format_shared_memory(memory), requests_block) if part
+    )
     prior_messages = recent_messages[:-1] if recent_messages else []
     adk_sessions = await _adk_session_for_turn(owner_ref, session_row.id, prior_messages)
 
@@ -240,21 +254,22 @@ async def submit_group_safari_request(
     parsed = parse_a2a_task(rpc)
     if parsed.get("error"):
         raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A request failed"))
-    await store.upsert_active_request(
-        owner_ref,
-        {
-            "task_id": parsed.get("task_id"),
-            "skill": "group_permit_request",
-            "state": parsed.get("state"),
-            "status_message": parsed.get("message") or resolved_summary,
-            "start_time": clean_start,
-        },
-    )
-    if session_id:
-        await store.append_message(
-            session_id,
-            "system",
-            f"Submitted group safari request ({parsed.get('state')}): {resolved_summary}",
+    if parsed.get("task_id"):
+        await open_request(
+            owner_ref=owner_ref,
+            kind=GROUP_PERMIT,
+            external_ref=str(parsed["task_id"]),
+            title=f"Group safari: {jeeps} jeep(s) at {clean_block} on {on_date}",
+            detail={
+                "block": clean_block,
+                "date": on_date,
+                "jeeps": jeeps,
+                "start_time": clean_start,
+            },
+            state=str(parsed.get("state") or "working"),
+            status_message=parsed.get("message") or resolved_summary,
+            session_id=session_id,
+            language=await _language(owner_ref),
         )
     await send_mock_email(
         owner_ref,
@@ -303,23 +318,19 @@ async def reply_group_safari_request(
     if parsed.get("error"):
         raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A reply failed"))
     outcome = parsed.get("outcome") or {}
-    await store.upsert_active_request(
-        owner_ref,
-        {
-            "task_id": clean_task,
-            "skill": "group_permit_request",
-            "state": parsed.get("state"),
-            "status_message": parsed.get("message") or resolved_summary,
-            "start_time": outcome.get("start_time"),
-            "permit_nos": outcome.get("permit_nos", []),
-        },
+    detail: dict[str, Any] = {"accepted": bool(accept)}
+    if outcome.get("start_time"):
+        detail["start_time"] = outcome["start_time"]
+    if outcome.get("permit_nos"):
+        detail["permit_nos"] = list(outcome["permit_nos"])
+    await apply_update(
+        kind=GROUP_PERMIT,
+        external_ref=clean_task,
+        state=str(parsed.get("state") or "working"),
+        status_message=parsed.get("message") or resolved_summary,
+        detail=detail,
+        from_citizen=True,
     )
-    if session_id:
-        await store.append_message(
-            session_id,
-            "system",
-            f"Group safari decision confirmed ({parsed.get('state')}): {resolved_summary}",
-        )
     await send_mock_email(
         owner_ref,
         "a2a.updated",
@@ -361,6 +372,7 @@ async def _dispatch_confirmed(
             json=args,
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
+        await open_refund_request(owner_ref, result, session_id=session_id)
         await send_mock_email(
             owner_ref,
             "refund.requested",
@@ -411,6 +423,31 @@ async def cancel_booking(nic: str, session_id: str, booking_id: str) -> None:
     await store.pop_pending_action(nic, session_id, booking_id, "cancelled")
 
 
+async def _language(owner_ref: str) -> str:
+    memory = await store.get_or_create_memory(owner_ref)
+    return memory.preferred_language or "en"
+
+
+async def open_refund_request(
+    owner_ref: str, refund: dict[str, Any], *, session_id: str | None = None
+) -> None:
+    """Record a closure refund the gateway accepted, so the citizen and the assistant can follow
+    it until the warden decides."""
+    if not refund.get("refund_id"):
+        return
+    permit_no = str(refund.get("permit_no", ""))
+    await open_request(
+        owner_ref=owner_ref,
+        kind=REFUND,
+        external_ref=str(refund["refund_id"]),
+        title=f"Closure refund for permit {permit_no}",
+        detail={"permit_no": permit_no, "reason": refund.get("reason", "")},
+        state=str(refund.get("status") or "pending"),
+        session_id=session_id,
+        language=await _language(owner_ref),
+    )
+
+
 async def handle_a2a_async_update(
     owner_ref: str,
     task_id: str,
@@ -419,44 +456,56 @@ async def handle_a2a_async_update(
     state: str,
     status_message: str | None,
 ) -> dict[str, Any]:
-    """Update shared memory, session context, and mock email on async A2A events."""
-    entry: dict[str, Any] = {
-        "task_id": task_id,
-        "skill": skill,
-        "case_id": case_id,
-        "state": state,
-        "status_message": status_message or "",
-    }
+    """A government agent moved a citizen's task: update the request, note it in the citizen's
+    chat, and email them."""
+    detail: dict[str, Any] = {}
     try:
-        detail = await sovereign("GET", f"/internal/cases/{case_id}")
-        if isinstance(detail, dict):
-            req = detail.get("request") or {}
+        case = await sovereign("GET", f"/internal/cases/{case_id}")
+        if isinstance(case, dict):
+            req = case.get("request") or {}
             if req.get("offered_start") or req.get("preferred_start"):
-                entry["start_time"] = req.get("offered_start") or req.get("preferred_start")
+                detail["start_time"] = req.get("offered_start") or req.get("preferred_start")
             if req.get("permit_nos"):
-                entry["permit_nos"] = req.get("permit_nos")
+                detail["permit_nos"] = req.get("permit_nos")
     except Exception:
-        pass
+        logger.warning("case %s detail unavailable; updating without it", case_id)
 
-    await store.upsert_active_request(owner_ref, entry)
-    session_row = await store.latest_session_for_user(owner_ref)
-    note_parts = [f"Government update for {skill} ({state})"]
-    if status_message:
-        note_parts.append(status_message)
-    if entry.get("start_time"):
-        note_parts.append(f"Start time: {entry['start_time']}")
-    if entry.get("permit_nos"):
-        note_parts.append(f"Permits: {', '.join(entry['permit_nos'])}")
-    update_text = " · ".join(note_parts)
-
-    if session_row is not None:
-        await store.append_message(session_row.id, "system", update_text)
-
+    task = await apply_update(
+        kind=GROUP_PERMIT,
+        external_ref=task_id,
+        state=state,
+        status_message=status_message or "",
+        detail=detail,
+    )
+    text = (note_text(task) if task else None) or " · ".join(
+        part for part in (f"Government update for {skill} ({state})", status_message) if part
+    )
     email = await send_mock_email(
         owner_ref,
         "a2a.updated",
         f"Government update: {skill} ({state})",
-        update_text,
+        text,
         ref_id=task_id,
     )
-    return {"updated": True, "task_id": task_id, "state": state, "email_id": email["id"]}
+    return {
+        "updated": task is not None,
+        "task_id": task_id,
+        "state": state,
+        "email_id": email["id"],
+    }
+
+
+async def handle_refund_decided(
+    owner_ref: str, refund_id: str, permit_no: str, status: str
+) -> dict[str, Any]:
+    """The warden decided a closure refund: update the request, note it in chat, and email."""
+    task = await apply_update(kind=REFUND, external_ref=refund_id, state=status)
+    text = (note_text(task) if task else None) or f"Refund for permit {permit_no}: {status}"
+    email = await send_mock_email(
+        owner_ref,
+        "refund.decided",
+        f"Wildlife closure refund {status}",
+        text,
+        ref_id=refund_id,
+    )
+    return {"updated": task is not None, "refund_id": refund_id, "email_id": email["id"]}

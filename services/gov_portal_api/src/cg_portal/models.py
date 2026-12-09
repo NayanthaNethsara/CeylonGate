@@ -2,7 +2,17 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from cg_common.outbox import ProcessedEventMixin
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "portal"
@@ -167,9 +177,33 @@ class CitizenMemory(Base):
     user_ref: Mapped[str] = mapped_column(String(40), primary_key=True)
     preferred_language: Mapped[str] = mapped_column(String(4), default="en")
     companion_aliases: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
-    active_requests: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     trip_facts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CitizenTask(Base):
+    """A citizen request that waits on someone: a group safari permit or a closure refund.
+
+    The record the assistant and the "My requests" list read, kept current by the events the
+    gateway sends when an officer acts (`cg_portal.citizen_ai.requests`)."""
+
+    __tablename__ = "citizen_tasks"
+    __table_args__ = (UniqueConstraint("kind", "external_ref"), {"schema": SCHEMA})
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    external_ref: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    state: Mapped[str] = mapped_column(String(24))
+    waiting_on: Mapped[str] = mapped_column(String(12))
+    status_message: Mapped[str] = mapped_column(Text, default="")
+    origin_session_id: Mapped[str | None] = mapped_column(String(64), default=None, index=True)
+    language: Mapped[str] = mapped_column(String(4), default="en")
+    unread: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class CitizenEmailOutbox(Base):

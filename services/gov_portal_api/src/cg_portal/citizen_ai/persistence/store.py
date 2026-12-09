@@ -18,7 +18,6 @@ from cg_portal.models import (
     utcnow,
 )
 
-MAX_ACTIVE_REQUESTS = 10
 MAX_TRIP_FACTS = 10
 
 
@@ -118,15 +117,15 @@ async def append_message(
 
 
 async def load_messages(session_id: str, limit: int = 100) -> list[CitizenMessage]:
-    """Load persisted messages for a session in chronological order."""
+    """Load a session's latest messages, oldest first."""
     async with get_database().session() as db:
         rows = await db.scalars(
             select(CitizenMessage)
             .where(CitizenMessage.session_id == session_id)
-            .order_by(CitizenMessage.id.asc())
+            .order_by(CitizenMessage.id.desc())
             .limit(limit)
         )
-        return list(rows)
+        return list(reversed(list(rows)))
 
 
 async def create_pending_action(
@@ -334,7 +333,6 @@ async def get_or_create_memory(owner_ref: str, preferred_language: str = "en") -
                 user_ref=owner_ref,
                 preferred_language=preferred_language,
                 companion_aliases=[],
-                active_requests=[],
                 trip_facts=[],
             )
             db.add(memory)
@@ -368,33 +366,6 @@ async def update_memory_language(owner_ref: str, preferred_language: str) -> Non
             db.add(memory)
         else:
             memory.preferred_language = preferred_language
-        memory.updated_at = utcnow()
-        await db.commit()
-
-
-async def upsert_active_request(owner_ref: str, entry: dict[str, Any]) -> None:
-    """Insert or update an active long-running A2A request in shared memory."""
-    task_id = entry.get("task_id")
-    if not task_id:
-        return
-    async with get_database().session() as db:
-        memory = await db.get(CitizenMemory, owner_ref)
-        if memory is None:
-            memory = CitizenMemory(user_ref=owner_ref)
-            db.add(memory)
-        existing = [
-            item for item in (memory.active_requests or []) if item.get("task_id") != task_id
-        ]
-        merged = {
-            **next(
-                (item for item in (memory.active_requests or []) if item.get("task_id") == task_id),
-                {},
-            ),
-            **entry,
-            "updated_at": utcnow().isoformat(),
-        }
-        existing.insert(0, merged)
-        memory.active_requests = existing[:MAX_ACTIVE_REQUESTS]
         memory.updated_at = utcnow()
         await db.commit()
 

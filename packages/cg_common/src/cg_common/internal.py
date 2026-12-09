@@ -58,6 +58,7 @@ class Actor(BaseModel):
     role: str | None = None
     department: str | None = None
     office: str | None = None
+    assisted_by: str | None = None
 
     @property
     def user_ref(self) -> str:
@@ -115,6 +116,7 @@ def sign_actor(actor: Actor) -> str:
         "role": actor.role,
         "department": actor.department,
         "office": actor.office,
+        "assisted_by": actor.assisted_by,
         "iat": now,
         "exp": now + IDENTITY_LIFETIME_SECONDS,
     }

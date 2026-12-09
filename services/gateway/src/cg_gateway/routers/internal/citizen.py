@@ -22,6 +22,7 @@ async def citizen_tool(tool: str, body: CitizenToolIn, citizen: ActingCitizen) -
         kind="user",
         subject=nic,
         user_ref=citizen.user_ref,
+        assisted_by=citizen.assisted_by,
         scopes=set(),
         channel="citizen",
     )

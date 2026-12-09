@@ -25,6 +25,8 @@ def _audit_details(ctx: CallContext, extra: dict[str, Any] | None = None) -> dic
         details["travellers"] = len(ctx.traveller_refs)
     if ctx.principal and ctx.principal.agent_client_id:
         details["agent"] = ctx.principal.agent_client_id
+    if ctx.principal and ctx.principal.assisted_by:
+        details["assisted_by"] = ctx.principal.assisted_by
     return {**details, **(extra or {})}
 
 

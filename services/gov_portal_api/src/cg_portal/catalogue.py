@@ -10,6 +10,7 @@ Permission = Literal[
     "approve_policy_change",
     "manage_partners",
     "read_audit",
+    "assist_citizen",
 ]
 
 ROLES = {
@@ -48,6 +49,9 @@ PERMISSIONS: list[tuple[str, str, str, str | None]] = [
     ("warden", "read_audit", "own_actions", None),
     ("immigration_officer", "read_audit", "own_actions", None),
     ("railways_supervisor", "read_audit", "own_actions", None),
+    ("warden", "assist_citizen", "own_department", None),
+    ("immigration_officer", "assist_citizen", "own_department", None),
+    ("railways_supervisor", "assist_citizen", "own_department", None),
     ("dept_admin", "read_audit", "own_department", None),
     ("auditor", "read_audit", "all", None),
 ]

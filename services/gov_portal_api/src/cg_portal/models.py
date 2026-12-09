@@ -252,3 +252,26 @@ class ProcessedEvent(ProcessedEventMixin, Base):
     """Stream events this service has handled, so a repeat is skipped (`cg_common.streams`)."""
 
     __tablename__ = "processed_events"
+
+
+class AssistedSession(Base):
+    """Counter-desk session where an officer assists a citizen in person."""
+
+    __tablename__ = "assisted_sessions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    staff_id: Mapped[str] = mapped_column(String(40), index=True)
+    citizen_nic_sealed: Mapped[str] = mapped_column(Text)
+    citizen_user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    citizen_name: Mapped[str] = mapped_column(String(120))
+    verification_method: Mapped[str] = mapped_column(String(16))
+    otp_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    in_person_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending_otp")
+    chat_session_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    receipts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

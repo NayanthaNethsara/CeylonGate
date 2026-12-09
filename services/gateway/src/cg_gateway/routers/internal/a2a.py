@@ -33,17 +33,26 @@ async def _citizen_route(session: Session, task_id: str, owner_id: str) -> A2ARo
 
 
 async def _audit_citizen(
-    session: Session, owner_id: str, action: str, resource: str, skill: str
+    session: Session,
+    owner_id: str,
+    action: str,
+    resource: str,
+    skill: str,
+    *,
+    assisted_by: str | None = None,
 ) -> None:
+    details: dict[str, Any] = {"skill": skill}
+    if assisted_by:
+        details["assisted_by"] = assisted_by
     await append_audit(
         session,
-        actor_type="citizen",
-        actor_id=owner_id,
+        actor_type="officer" if assisted_by else "citizen",
+        actor_id=assisted_by or owner_id,
         on_behalf_of=owner_id,
         action=action,
         resource=resource,
         outcome="allowed",
-        details={"skill": skill},
+        details=details,
     )
 
 
@@ -62,7 +71,14 @@ async def citizen_a2a(
         if task_id:
             route = await _citizen_route(session, str(task_id), owner_id)
             forwarded = await relay_to_route(session, route, rpc)
-            await _audit_citizen(session, owner_id, "a2a.reply", str(task_id), route.skill)
+            await _audit_citizen(
+                session,
+                owner_id,
+                "a2a.reply",
+                str(task_id),
+                route.skill,
+                assisted_by=citizen.assisted_by,
+            )
             return forwarded
         skill = str(data_part(message).get("skill", ""))
         if skill not in CITIZEN_SKILLS:
@@ -83,13 +99,27 @@ async def citizen_a2a(
             push_url=None,
         )
         resource = task["id"] if task else skill
-        await _audit_citizen(session, owner_id, SKILL_ACTIONS[skill], resource, skill)
+        await _audit_citizen(
+            session,
+            owner_id,
+            SKILL_ACTIONS[skill],
+            resource,
+            skill,
+            assisted_by=citizen.assisted_by,
+        )
         return forwarded
     if method == "GetTask":
         task_id = str(params.get("id", ""))
         route = await _citizen_route(session, task_id, owner_id)
         forwarded = await relay_to_route(session, route, rpc)
-        await _audit_citizen(session, owner_id, "a2a.get_task", task_id, route.skill)
+        await _audit_citizen(
+            session,
+            owner_id,
+            "a2a.get_task",
+            task_id,
+            route.skill,
+            assisted_by=citizen.assisted_by,
+        )
         return forwarded
     raise CGError("VALIDATION_ERROR", f"Method {method} is not offered")
 

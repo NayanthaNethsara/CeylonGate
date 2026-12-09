@@ -127,5 +127,7 @@ class CallContext:
         if self.principal is None:
             return "unknown", "anonymous"
         if self.channel == "citizen":
+            if self.principal.assisted_by:
+                return "officer", self.principal.assisted_by
             return "user", self.principal.user_ref or self.principal.subject
         return "partner_agent", self.principal.partner_id or self.principal.subject

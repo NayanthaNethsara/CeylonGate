@@ -24,14 +24,26 @@ A2A_STATE_LABELS = {
 }
 
 
-async def call_gateway_mcp_tool(nic: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+async def call_gateway_mcp_tool(
+    nic: str, tool: str, args: dict[str, Any], *, assisted_by: str | None = None
+) -> dict[str, Any]:
     return await gateway(
-        "POST", f"/internal/citizen/tools/{tool}", actor=citizen(nic), json={"args": args}
+        "POST",
+        f"/internal/citizen/tools/{tool}",
+        actor=citizen(nic, assisted_by=assisted_by),
+        json={"args": args},
     )
 
 
-async def call_citizen_a2a(nic: str, rpc: dict[str, Any]) -> dict[str, Any]:
-    return await gateway("POST", "/internal/citizen/a2a", actor=citizen(nic), json={"rpc": rpc})
+async def call_citizen_a2a(
+    nic: str, rpc: dict[str, Any], *, assisted_by: str | None = None
+) -> dict[str, Any]:
+    return await gateway(
+        "POST",
+        "/internal/citizen/a2a",
+        actor=citizen(nic, assisted_by=assisted_by),
+        json={"rpc": rpc},
+    )
 
 
 def parse_a2a_task(rpc: dict[str, Any]) -> dict[str, Any]:
@@ -76,6 +88,7 @@ class ToolContext:
     session_id: str
     language: str
     vault: PiiVault
+    assisted_by: str | None = None
     trace: list[dict[str, str]] = field(default_factory=list)
     pending: list[PendingBooking] = field(default_factory=list)
     tool_calls_count: int = 0
@@ -87,7 +100,7 @@ class ToolContext:
     async def call_mcp(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         self.trace.append({"name": tool, "kind": "mcp_tool"})
         try:
-            return await call_gateway_mcp_tool(self.nic, tool, args)
+            return await call_gateway_mcp_tool(self.nic, tool, args, assisted_by=self.assisted_by)
         except CGError as error:
             self.trace[-1]["status"] = "error"
             return {"error": error.code, "message": error.message}
@@ -104,7 +117,9 @@ class ToolContext:
     ) -> dict[str, Any] | list[Any]:
         self.trace.append({"name": name, "kind": kind})
         try:
-            return await gateway(method, path, actor=citizen(self.nic), **kwargs)
+            return await gateway(
+                method, path, actor=citizen(self.nic, assisted_by=self.assisted_by), **kwargs
+            )
         except CGError as error:
             self.trace[-1]["status"] = "error"
             return {"error": error.code, "message": error.message}
@@ -119,7 +134,9 @@ class ToolContext:
     async def call_a2a(self, trace_name: str, rpc: dict[str, Any]) -> dict[str, Any]:
         self.trace.append({"name": trace_name, "kind": "a2a"})
         try:
-            return parse_a2a_task(await call_citizen_a2a(self.nic, rpc))
+            return parse_a2a_task(
+                await call_citizen_a2a(self.nic, rpc, assisted_by=self.assisted_by)
+            )
         except CGError as error:
             self.trace[-1]["status"] = "error"
             return {"error": error.code, "message": error.message}

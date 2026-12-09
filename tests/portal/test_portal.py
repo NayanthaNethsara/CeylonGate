@@ -16,6 +16,7 @@ async def test_me_and_menus_follow_role(gateway: Gateway) -> None:
     assert "command_box" in me["tools"] and "park_ops" in me["tools"]
     assert "partners" not in me["tools"]
     assert {grant["permission"] for grant in me["permissions"]} == {
+        "assist_citizen",
         "publish_field_update",
         "decide_case",
         "read_audit",

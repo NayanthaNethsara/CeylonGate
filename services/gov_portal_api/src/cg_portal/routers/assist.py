@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 from cg_common.errors import CGError
 from cg_common.ids import new_id, user_ref
+from cg_common.internal import Actor
 from cg_common.sealing import seal, unseal
 from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter, Depends
@@ -54,7 +55,7 @@ def _hash_otp(session_id: str, code: str) -> str:
 
 async def _record_gateway_audit(
     *,
-    staff_id: str,
+    actor: Actor,
     owner_ref: str,
     action: str,
     resource: str,
@@ -63,13 +64,11 @@ async def _record_gateway_audit(
     await gateway(
         "POST",
         "/internal/audit",
+        actor=actor,
         json={
-            "actor_type": "officer",
-            "actor_id": staff_id,
-            "on_behalf_of": owner_ref,
             "action": action,
             "resource": resource,
-            "outcome": "allowed",
+            "on_behalf_of": owner_ref,
             "details": details,
         },
     )
@@ -204,7 +203,7 @@ async def start_assisted_session(
     session.add(row)
     await session.commit()
     await _record_gateway_audit(
-        staff_id=grant.staff.id,
+        actor=grant.actor,
         owner_ref=owner_ref,
         action="assisted.session_started",
         resource=assist_id,
@@ -239,7 +238,7 @@ async def verify_assisted_otp(
     row.expires_at = now + timedelta(minutes=ASSISTED_SESSION_MINUTES)
     await session.commit()
     await _record_gateway_audit(
-        staff_id=grant.staff.id,
+        actor=grant.actor,
         owner_ref=row.citizen_user_ref,
         action="assisted.session_started",
         resource=row.id,
@@ -356,7 +355,7 @@ async def end_assisted_session(
         row.ended_at = utcnow()
         await session.commit()
         await _record_gateway_audit(
-            staff_id=grant.staff.id,
+            actor=grant.actor,
             owner_ref=row.citizen_user_ref,
             action="assisted.session_ended",
             resource=row.id,

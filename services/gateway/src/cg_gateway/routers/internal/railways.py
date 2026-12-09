@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Any
 
-from cg_common.web import ActingOfficer
+from cg_common.web import RailwaysOfficer
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
@@ -95,7 +95,7 @@ async def catalogue() -> list[dict[str, Any]]:
 
 @router.post("/trains", status_code=201)
 async def create_train(
-    body: TrainCreateIn, officer: ActingOfficer, session: Session
+    body: TrainCreateIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     created = await railways.create_train(body.model_dump(mode="json", exclude_none=True))
     await record_action(
@@ -112,7 +112,7 @@ async def create_train(
 
 @router.patch("/trains/{train_no}")
 async def update_train(
-    train_no: str, body: TrainUpdateIn, officer: ActingOfficer, session: Session
+    train_no: str, body: TrainUpdateIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     changes = body.model_dump(mode="json", exclude_none=True)
     updated = await railways.update_train(train_no, changes)
@@ -129,7 +129,7 @@ async def update_train(
 
 
 @router.delete("/trains/{train_no}")
-async def retire_train(train_no: str, officer: ActingOfficer, session: Session) -> dict[str, Any]:
+async def retire_train(train_no: str, officer: RailwaysOfficer, session: Session) -> dict[str, Any]:
     retired = await railways.retire_train(train_no)
     await record_action(
         session,
@@ -144,7 +144,7 @@ async def retire_train(train_no: str, officer: ActingOfficer, session: Session) 
 
 @router.post("/runs/generate")
 async def generate_runs(
-    body: RunGenerateIn, officer: ActingOfficer, session: Session
+    body: RunGenerateIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     result = await railways.generate_runs(body.date_from, body.date_to, body.train_no)
     target = body.train_no or "all"
@@ -162,7 +162,7 @@ async def generate_runs(
 
 @router.patch("/runs/{run_id}")
 async def update_run(
-    run_id: str, body: RunUpdateIn, officer: ActingOfficer, session: Session
+    run_id: str, body: RunUpdateIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     changes = body.model_dump(mode="json", exclude_none=True)
     updated = await railways.update_run(run_id, changes)
@@ -190,7 +190,7 @@ async def bookings(
 
 @router.post("/bookings", status_code=201)
 async def counter_booking(
-    body: CounterBookingIn, officer: ActingOfficer, session: Session
+    body: CounterBookingIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     travellers = [f"{body.passenger_ref}-{idx + 1}" for idx in range(body.seats)]
     created = await railways.book(body.run_id, travellers, "counter")
@@ -207,7 +207,7 @@ async def counter_booking(
 
 
 @router.post("/bookings/{pnr}/check-in")
-async def check_in(pnr: str, officer: ActingOfficer, session: Session) -> dict[str, Any]:
+async def check_in(pnr: str, officer: RailwaysOfficer, session: Session) -> dict[str, Any]:
     checked = await railways.check_in(pnr)
     await record_action(
         session,
@@ -221,7 +221,7 @@ async def check_in(pnr: str, officer: ActingOfficer, session: Session) -> dict[s
 
 
 @router.post("/bookings/{pnr}/cancel")
-async def cancel_booking(pnr: str, officer: ActingOfficer, session: Session) -> dict[str, Any]:
+async def cancel_booking(pnr: str, officer: RailwaysOfficer, session: Session) -> dict[str, Any]:
     result = await railways.cancel(pnr)
     for row in await AuditRepository(session).list_bookings_by_ref("railways", pnr):
         row.status = "cancelled"

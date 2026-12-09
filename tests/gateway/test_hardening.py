@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM, consent_for
-from tests.system import RUN, Gateway, as_citizen, as_officer, guest_token
+from tests.system import RUN, Gateway, as_citizen, as_officer, as_supervisor, guest_token
 
 
 async def _set_credential(**values) -> None:
@@ -184,7 +184,7 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "to_date": "2026-12-05",
             "reason": "Landslide",
         },
-        actor=as_officer("stf_wickramasinghe"),
+        actor=as_supervisor(),
     )
     assert published.status_code == 200, published.text
     runs = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
@@ -205,7 +205,7 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "action": "close_block",
             "target": "yala-b1",
         },
-        actor=as_officer("stf_wickramasinghe"),
+        actor=as_supervisor(),
     )
     assert mixed.status_code == 422
 

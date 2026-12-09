@@ -10,6 +10,7 @@ from cg_common.errors import CGError
 from cg_common.internal import Actor
 from cg_common.outbox import add_event
 from cg_common.parks import park_office
+from cg_common.web import require_officer_department
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -114,6 +115,7 @@ async def change_state(
     """Close or open a park block, or cancel, delay or restore a train."""
     if change.action not in ACTIONS_BY_SERVICE[change.service]:
         raise CGError("VALIDATION_ERROR", f"{change.action} is not a {change.service} change")
+    require_officer_department(officer, change.service)
     if change.service == "wildlife":
         require_park_office(officer, change.target)
     result = await _apply(change)
@@ -150,6 +152,7 @@ async def change_state(
 async def add_carriage(
     session: AsyncSession, officer: Actor, run_id: str, seats: int
 ) -> dict[str, Any]:
+    require_officer_department(officer, "railways")
     run = await railways.add_carriage(run_id, seats)
     await record_action(
         session,

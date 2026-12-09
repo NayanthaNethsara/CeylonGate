@@ -138,3 +138,17 @@ CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 ActingActor = Annotated[Actor, Depends(acting_actor)]
 ActingOfficer = Annotated[Actor, Depends(acting_officer)]
 ActingCitizen = Annotated[Actor, Depends(acting_citizen)]
+
+
+def require_officer_department(officer: Actor, department: str) -> None:
+    """An officer acts only for their own department, whatever the caller let through."""
+    if officer.department != department:
+        raise CGError("FORBIDDEN", f"Only {department} officers may do this")
+
+
+async def railways_officer(officer: ActingOfficer) -> Actor:
+    require_officer_department(officer, "railways")
+    return officer
+
+
+RailwaysOfficer = Annotated[Actor, Depends(railways_officer)]

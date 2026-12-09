@@ -67,6 +67,7 @@ class _EventHub:
         self.task: asyncio.Task[None] | None = None
 
     async def _pump(self, ready: asyncio.Event) -> None:
+        current = asyncio.current_task()
         try:
             async for event in self.cache.subscribe(EVENTS_CHANNEL, ready=ready):
                 for inbox in list(self.inboxes):
@@ -76,8 +77,9 @@ class _EventHub:
         except Exception:
             logger.warning("event subscription ended", exc_info=True)
         finally:
-            for inbox in list(self.inboxes):
-                inbox.close()
+            if self.task is current:
+                for inbox in list(self.inboxes):
+                    inbox.close()
             ready.set()
 
     @asynccontextmanager

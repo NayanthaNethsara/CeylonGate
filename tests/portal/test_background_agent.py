@@ -34,7 +34,7 @@ async def test_a_park_closure_waits_in_chat_as_ready_choices(gateway: Gateway) -
     assert await gateway.deliver_events() > 0
 
     closure = (await requests_by_kind(gateway, citizen))["park_closure"]
-    assert closure["waiting_on"] == "citizen" and closure["unread"] is False
+    assert closure["waiting_on"] == "citizen" and closure["unread"] is True
     assert closure["detail"]["permit_no"] == booking["sandbox_ref"]
     chat = await latest_chat(gateway, citizen)
     assert any("Flooded track" in msg["content"] for msg in chat["messages"])
@@ -109,6 +109,9 @@ async def test_a_counter_offer_waits_as_accept_or_decline(gateway: Gateway) -> N
     assert await gateway.deliver_events() > 0
 
     chat = await latest_chat(gateway, citizen)
+    permit_before_accept = (await requests_by_kind(gateway, citizen))["group_permit"]
+    assert permit_before_accept["chat_id"] == chat["session_id"]
+    assert any(msg["role"] == "system" and "07:30" in msg["content"] for msg in chat["messages"])
     choices = {item["summary"].split()[0]: item for item in chat["pending"]}
     assert set(choices) == {"Accept", "Decline"}
     assert all("07:30" in item["summary"] for item in choices.values())

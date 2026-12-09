@@ -25,6 +25,7 @@ from cg_portal.citizen_ai.requests import (
     list_requests,
     note_text,
     open_request,
+    post_chat_note,
     sms_text,
 )
 from cg_portal.clients import gateway
@@ -131,6 +132,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
         state="input-required",
         session_id=chat_id,
         language=language,
+        unread=True,
     )
     add_notification(
         session,
@@ -150,6 +152,7 @@ async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
         return
     if (task.detail or {}).get("choices"):
         return
+    had_session = bool(task.origin_session_id)
     start = (task.detail or {}).get("start_time") or "the offered time"
     chat_id = task.origin_session_id or await store.chat_for_background(
         owner_ref, task.language, task.title
@@ -164,13 +167,20 @@ async def prepare_counter_offer(owner_ref: str, task: CitizenTask) -> None:
         )
         for accept in (True, False)
     ]
-    await apply_update(
+    updated = await apply_update(
         kind=task.kind,
         external_ref=task.external_ref,
         state=task.state,
         detail={"choices": [choice.id for choice in choices]},
         from_citizen=True,
+        session_id=chat_id,
     )
+    if not had_session and updated is not None:
+        text = note_text(updated)
+        if text:
+            existing = await store.load_messages(chat_id)
+            if not any(msg.role == "system" and msg.content == text for msg in existing):
+                await post_chat_note(updated, text)
 
 
 async def settle_booking(owner_ref: str, booking: str | None) -> None:

@@ -274,6 +274,7 @@ async def open_request(
     status_message: str = "",
     session_id: str | None = None,
     language: str = "en",
+    unread: bool = False,
 ) -> CitizenTask:
     """Record a request the citizen just sent; note it in the chat it was sent from."""
     now = utcnow()
@@ -299,6 +300,7 @@ async def open_request(
         task.status_message = status_message
         task.origin_session_id = session_id or task.origin_session_id
         task.language = language
+        task.unread = task.unread or unread
         task.updated_at = now
         task.closed_at = now if state in CLOSED_STATES else None
         await db.commit()
@@ -316,6 +318,7 @@ async def apply_update(
     status_message: str = "",
     detail: dict[str, Any] | None = None,
     from_citizen: bool = False,
+    session_id: str | None = None,
 ) -> CitizenTask | None:
     """Apply a change to a request. A change an officer made is marked unread and noted in the
     citizen's chat; the same state arriving again changes nothing."""
@@ -329,7 +332,8 @@ async def apply_update(
         if task is None:
             return None
         new_detail = {**(task.detail or {}), **(detail or {})}
-        if task.state == state and task.detail == new_detail:
+        session_change = bool(session_id and not task.origin_session_id)
+        if task.state == state and task.detail == new_detail and not session_change:
             return task
         changed_state = task.state != state
         left_citizen = task.waiting_on == "citizen" and waiting_on(state) != "citizen"
@@ -337,6 +341,8 @@ async def apply_update(
         task.waiting_on = waiting_on(state)
         task.detail = new_detail
         task.status_message = status_message or task.status_message
+        if session_change:
+            task.origin_session_id = session_id
         task.updated_at = now
         task.closed_at = (task.closed_at or now) if state in CLOSED_STATES else None
         task.unread = task.unread or not from_citizen

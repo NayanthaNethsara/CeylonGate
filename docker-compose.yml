@@ -214,6 +214,8 @@ services:
         condition: service_completed_successfully
       postgres-gov:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - gov-net
 

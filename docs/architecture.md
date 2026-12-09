@@ -89,11 +89,10 @@ flowchart LR
   | Gateway | `/internal/*` | portal |
   | Gateway | `/internal/mcp` (officer MCP tools) | portal, with a signed officer identity |
   | Gateway | `/internal/wildlife/slots`, `/internal/wildlife/parks/{park}/status` | portal, sovereign agent |
-  | Gateway | `/internal/a2a/updates`, `/internal/immigration/*`, `/internal/wildlife/group-requests/*` | sovereign agent |
+  | Gateway | `/internal/immigration/*`, `/internal/wildlife/group-requests/*` | sovereign agent |
   | Sovereign agent | `/internal/*` | portal |
   | Sovereign agent | `/a2a` | gateway |
   | Sandboxes | all routes | gateway |
-  | Portal | `/internal/citizen/a2a-update` | gateway |
 
 - **Ministry systems.** Only the gateway calls them, through `cg_gateway/ministries/` (one module per ministry with typed functions). The portal reaches them through typed gateway routes, and the sovereign agent reads traveller records, issues ETAs and files group safari requests through sovereign-only gateway routes (`routers/internal/cases.py`). Every write is audited at the gateway (`services/actions.record_action`); writes the sovereign agent makes are recorded as `sovereign-agent`, with the case and the deciding officer in the details. Moving a ministry from its sandbox to its real API means replacing its adapter module.
 - **Officer MCP.** An officer's AI client connects to the portal's `POST /mcp/officer` with their staff sign-in. The portal checks the operations permission (`publish_field_update`) and forwards the request to the gateway's `/internal/mcp` with the officer's signed identity. The gateway gives railway tools only to railways officers and wildlife tools only to wildlife officers, and runs changes through the same code as the staff screens (`services/operations.py`), so they are audited under the officer's name.
@@ -158,7 +157,7 @@ submitted -> working -> input_required <-> working -> awaiting_officer -> comple
 - **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief (if the model is down the case still goes to the officer, with a timeline note, and the brief is added in the background once the model is back); the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
 - **Group safari permit.** Always goes to the warden, with an AI brief. The warden approves, rejects or counter-offers a start time; a counter-offer goes back to the requester as `input_required`.
 
-Every state change calls the gateway's `/internal/a2a/updates`, which syncs the route, bills on completion, sends a signed webhook to the partner (with retries) or, for citizens, notifies the portal so the assistant and mock email reflect it.
+Every officer decision or question writes a `case.updated` event to the sovereign agent's outbox in the same transaction (stream `cg.cases`, see 5.9). The gateway's `gateway-cases` consumer syncs the route, bills on completion, and sends a signed webhook to the partner (with retries) or, for citizens, writes `task.updated` to `cg.tasks`, which the portal's `portal-tasks` consumer turns into a chat note, a memory update and a mock email.
 
 ### 5.3 Citizen assistant
 
@@ -198,6 +197,21 @@ Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, .
 
 - **Partners** read `GET /events` on the gateway. The token must be in the `Authorization` header (never the URL, which ends up in logs), and the same checks as MCP apply: an approved partner and a live agent key. A partner sees public operational events (`state.changed`, `service.paused`, `service.resumed`) and events carrying its own `partner_id`; the stream ends if the partner is revoked.
 - **Staff** read `GET /events` on the portal (browsers cannot set headers on `EventSource`, so the token is a query parameter). Each event type has a visibility rule in `cg_portal/event_access.py`: bookings go to their own ministry, cases to the officers who decide that kind of case, capacity suggestions to railways supervisors, partner, credential and traffic events to platform admins, policy events to those who propose or approve policy, and staff events to staff managers. Auditors with platform-wide audit access see everything except staff management. An event type without a rule is hidden from everyone; a test fails if a published event has no rule.
+
+### 5.9 Service-to-service events (outbox and Redis Streams)
+
+Updates that must reach another service, even when it is down, go through a transactional outbox and Redis Streams; the Redis channel in 5.8 only feeds live dashboards.
+
+1. A service records the event with `cg_common.outbox.add_event` in the same transaction as the change, in its own `outbox` table (`sov.outbox`, `gw.outbox`). The event exists if and only if the change commits.
+2. The service's relay job (`<service>.outbox`, every second, one copy per tick) publishes unpublished rows with `XADD` and marks them published. Streams keep about 10,000 entries; the outbox is the record.
+3. Consumers (`cg_common.streams.Consumer`) read through a consumer group, so every copy of a service shares the work. An event is acknowledged after its handler commits. Events a crashed copy held are claimed again after 60 seconds; an event that fails 5 times moves to `cg.dead`. Each handled event is recorded in the consumer's `processed_events` table, so a repeat is skipped.
+
+| Stream | Producer | Event | Consumer group | Does |
+|---|---|---|---|---|
+| `cg.cases` | sovereign agent | `case.updated` | `gateway-cases` | sync the A2A route, bill, partner webhook or `task.updated` for a citizen, audit |
+| `cg.tasks` | gateway | `task.updated` | `portal-tasks` | chat note, citizen memory, mock email |
+
+Delivery is at least once. Handlers that commit more than once (the audit append commits) can repeat their earlier writes if a copy crashes mid-event; route sync is idempotent, and the citizen event commits together with the audit row. Tests run the relays and consumers with `Gateway.deliver_events()` in `tests/system.py`.
 
 ## 6. Errors
 

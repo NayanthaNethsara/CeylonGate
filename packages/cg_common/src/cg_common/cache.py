@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -37,7 +38,9 @@ class Cache(Protocol):
     async def revocation_set(self, partner_id: str, revoked: bool) -> None: ...
     async def publish(self, channel: str, event: dict[str, Any]) -> dict[str, Any]: ...
     async def recent(self, channel: str, after: int = 0) -> list[dict[str, Any]]: ...
-    def subscribe(self, channel: str) -> AsyncIterator[dict[str, Any]]: ...
+    def subscribe(
+        self, channel: str, ready: asyncio.Event | None = None
+    ) -> AsyncIterator[dict[str, Any]]: ...
 
 
 class RedisCache:
@@ -84,9 +87,15 @@ class RedisCache:
         events = [json.loads(row) for row in reversed(rows)]
         return [event for event in events if event["id"] > after]
 
-    async def subscribe(self, channel: str) -> AsyncIterator[dict[str, Any]]:
+    async def subscribe(
+        self, channel: str, ready: asyncio.Event | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Yield events published on the channel. `ready` is set once the subscription is
+        sent, so a caller can read the replay buffer afterwards without missing events."""
         pubsub = self._redis.pubsub()
         await pubsub.subscribe(channel)
+        if ready is not None:
+            ready.set()
         try:
             async for message in pubsub.listen():
                 if message.get("type") == "message":

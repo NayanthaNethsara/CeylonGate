@@ -11,6 +11,7 @@ from cg_portal.clients import gateway
 from cg_portal.db import Session
 from cg_portal.services.command_box import (
     ConfirmIn,
+    ConversationSummary,
     InterpretIn,
     ManualBlockStatusIn,
     StateChangeOut,
@@ -19,7 +20,9 @@ from cg_portal.services.command_box import (
     build_train_statuses,
     cancel_draft,
     confirm_draft,
+    get_conversation,
     interpret_command,
+    list_conversations,
     list_history,
 )
 
@@ -45,6 +48,20 @@ async def confirm(
 @router.post("/{change_id}/cancel", response_model=StateChangeOut)
 async def cancel(change_id: str, grant: Publish, session: Session) -> StateChangeOut:
     return await cancel_draft(session, change_id, grant)
+
+
+@router.get("/conversations", response_model=list[ConversationSummary])
+async def conversations(grant: Publish, session: Session) -> list[ConversationSummary]:
+    """The officer's own field-update conversations, latest first."""
+    return await list_conversations(session, grant)
+
+
+@router.get("/conversations/{conversation_id}", response_model=list[StateChangeOut])
+async def conversation(
+    conversation_id: str, grant: Publish, session: Session
+) -> list[StateChangeOut]:
+    """Every message of one conversation with what the assistant drafted for it."""
+    return await get_conversation(session, conversation_id, grant, today=clock.today())
 
 
 @router.get("/history", response_model=list[StateChangeOut])

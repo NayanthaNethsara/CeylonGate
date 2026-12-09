@@ -39,7 +39,8 @@ export function CitizenNotificationsButton() {
   const acknowledge = useAcknowledgeCitizenAlert();
 
   const unread = (alerts.data ?? []).filter((item) => !item.acknowledged);
-  const updates = (notifications.data ?? []).slice(0, 8);
+  // An SMS repeats an email's update, so the panel lists each update once, by its email.
+  const updates = (notifications.data ?? []).filter((item) => item.channel === "email").slice(0, 8);
   const totalCount = unread.length;
   const hasUrgent = unread.some((item) => item.severity === "urgent");
   const isEmpty = unread.length === 0 && updates.length === 0;

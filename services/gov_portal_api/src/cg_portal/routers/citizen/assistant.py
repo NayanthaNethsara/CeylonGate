@@ -13,7 +13,12 @@ from cg_portal.citizen_ai import (
     transcribe_citizen_audio,
 )
 from cg_portal.citizen_ai.notifications import list_mock_emails
-from cg_portal.citizen_ai.persistence import delete_session, get_session_view, list_sessions
+from cg_portal.citizen_ai.persistence import (
+    delete_session,
+    get_session_view,
+    list_sessions,
+)
+from cg_portal.citizen_ai.requests import list_requests, mark_read, request_view
 
 router = APIRouter()
 
@@ -100,3 +105,14 @@ async def remove_session(session_id: str, nic: CurrentCitizen) -> None:
 @router.get("/notifications")
 async def notifications(nic: CurrentCitizen) -> list[dict[str, Any]]:
     return await list_mock_emails(user_ref(nic))
+
+
+@router.get("/requests")
+async def requests(nic: CurrentCitizen) -> list[dict[str, Any]]:
+    """Requests waiting on an officer or on the citizen, and those closed recently."""
+    return [request_view(task) for task in await list_requests(user_ref(nic))]
+
+
+@router.post("/requests/read", status_code=204)
+async def read_requests(nic: CurrentCitizen) -> None:
+    await mark_read(user_ref(nic))

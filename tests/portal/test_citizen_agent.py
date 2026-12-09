@@ -1,7 +1,6 @@
 from typing import Any
 
 from cg_common.config import get_settings
-from cg_common.ids import user_ref
 from cg_portal import citizen_ai
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.privacy import PiiVault
@@ -290,14 +289,13 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
     assert decided.status_code == 200, decided.text
     assert await gateway.deliver_events() > 0
 
-    # Verify async update landed in scoped shared memory, active chat session, and mock email!
-    memory = await store.get_or_create_memory(user_ref(nic))
-    assert any(
-        req.get("task_id") == task_id
-        and req.get("state") == "input-required"
-        and req.get("start_time") == "07:30"
-        for req in memory.active_requests
-    )
+    # The update reached the citizen's request, the chat it came from, and their email.
+    requests = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    request = next(item for item in requests if item["ref"] == task_id)
+    assert request["state"] == "input-required"
+    assert request["waiting_on"] == "citizen"
+    assert request["detail"]["start_time"] == "07:30"
+    assert request["unread"] is True
     restored = (
         await gateway.portal.get(f"/citizen/sessions/{session_row.id}", headers=citizen)
     ).json()

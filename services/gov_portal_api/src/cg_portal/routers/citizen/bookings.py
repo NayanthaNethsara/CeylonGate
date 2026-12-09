@@ -1,10 +1,12 @@
 from typing import Any
 
 from cg_common.errors import CGError
+from cg_common.ids import user_ref
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from cg_portal.access import CurrentCitizen, citizen
+from cg_portal.citizen_ai import open_refund_request
 from cg_portal.clients import gateway
 from cg_portal.routers.citizen.common import (
     call_citizen_tool,
@@ -70,9 +72,11 @@ async def decline_alternative(booking_id: str, nic: CurrentCitizen) -> dict[str,
     booking = await get_owned_booking(nic, booking_id)
     if booking["service"] != "wildlife":
         raise CGError("VALIDATION_ERROR", "Only safari permits can be refunded after a closure")
-    return await gateway(
+    refund = await gateway(
         "POST",
         "/internal/wildlife/refunds",
         actor=citizen(nic),
         json={"permit_no": booking["sandbox_ref"], "reason": "Declined the alternative block"},
     )
+    await open_refund_request(user_ref(nic), refund)
+    return refund

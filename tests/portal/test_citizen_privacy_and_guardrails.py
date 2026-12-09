@@ -139,16 +139,6 @@ async def test_context_summarization_and_scoped_shared_memory(gateway: Gateway) 
     assert "Turn 0" in summary
     assert "Turn 3" in summary
 
-    await store.upsert_active_request(
-        owner,
-        {
-            "task_id": "tsk_shared_1",
-            "skill": "group_permit_request",
-            "state": "completed",
-            "start_time": "07:30",
-            "permit_nos": ["WLP-1", "WLP-2"],
-        },
-    )
     await store.record_trip_fact(owner, {"type": "railways.book_seats", "summary": "Kandy->Ella"})
 
     # New session does NOT copy old raw transcripts, only scoped memory
@@ -158,8 +148,6 @@ async def test_context_summarization_and_scoped_shared_memory(gateway: Gateway) 
 
     memory = await store.get_or_create_memory(owner)
     formatted = format_shared_memory(memory)
-    assert "tsk_shared_1" in formatted
-    assert "WLP-1,WLP-2" in formatted
     assert "Kandy->Ella" in formatted
 
 

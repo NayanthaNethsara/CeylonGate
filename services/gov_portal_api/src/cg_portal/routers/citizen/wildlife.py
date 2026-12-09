@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cg_portal.access import CurrentCitizen, citizen
 from cg_portal.citizen_ai import reply_group_safari_request, submit_group_safari_request
-from cg_portal.citizen_ai.persistence import get_or_create_memory
+from cg_portal.citizen_ai.requests import GROUP_PERMIT, requests_by_ref
 from cg_portal.citizen_ai.tools.context import A2A_STATE_LABELS, call_citizen_a2a, parse_a2a_task
 from cg_portal.clients import gateway
 from cg_portal.routers.citizen.common import build_citizen_travellers, call_citizen_tool
@@ -81,23 +81,21 @@ class GroupSafariReplyIn(BaseModel):
 async def list_group_safari_requests(nic: CurrentCitizen) -> list[dict[str, Any]]:
     owner_ref = user_ref(nic)
     tasks = await gateway("GET", "/internal/citizen/a2a/tasks", actor=citizen(nic))
-    memory = await get_or_create_memory(owner_ref)
-    mem_by_task = {
-        str(item["task_id"]): item
-        for item in (memory.active_requests or [])
-        if isinstance(item, dict) and item.get("task_id")
-    }
+    known = await requests_by_ref(owner_ref, GROUP_PERMIT)
     results: list[dict[str, Any]] = []
     for task in tasks if isinstance(tasks, list) else []:
         if task.get("skill") != "group_permit_request":
             continue
         task_id = str(task.get("task_id", ""))
-        mem_entry = mem_by_task.get(task_id, {})
-        raw_state = str(task.get("status") or mem_entry.get("state") or "")
+        record = known.get(task_id)
+        detail = (record.detail if record else None) or {}
+        raw_state = str(task.get("status") or (record.state if record else "") or "")
         state = A2A_STATE_LABELS.get(raw_state, raw_state.lower() or "working")
-        start_time = mem_entry.get("start_time")
-        permit_nos = list(mem_entry.get("permit_nos") or [])
-        status_message = str(task.get("status_message") or mem_entry.get("status_message") or "")
+        start_time = detail.get("start_time")
+        permit_nos = list(detail.get("permit_nos") or [])
+        status_message = str(
+            task.get("status_message") or (record.status_message if record else "") or ""
+        )
         if state == "input-required" and not start_time and task_id:
             live = parse_a2a_task(
                 await call_citizen_a2a(

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
-import { Loader2Icon } from "lucide-react";
+import { ExternalLink, Loader2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -16,18 +16,7 @@ import {
   type LoginAudience,
   type StoredAuth,
 } from "@/lib/auth";
-import { formatAuthError, formatAuthStepMessage } from "@/lib/errors";
-
-const paramLabels: Record<string, string> = {
-  username: "Username, NIC number or official email",
-  password: "Password",
-  token: "6-digit code from your authenticator app",
-  otpcode: "Code sent to your phone or email",
-};
-
-function labelFor(param: AuthParam): string {
-  return paramLabels[param.param.toLowerCase()] ?? param.displayName ?? param.param;
-}
+import { useI18n } from "@/lib/i18n/context";
 
 function isConfidential(param: AuthParam): boolean {
   return Boolean(param.confidential ?? param.isConfidential);
@@ -71,11 +60,26 @@ export function NativeSignIn({
   destination: string;
   onSignedIn: (auth: StoredAuth) => void;
 }) {
+  const { t, localizeAuthError, localizeAuthStepMessage } = useI18n();
   const [step, setStep] = useState<AuthStep | null>(null);
   const [selected, setSelected] = useState<Authenticator | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  function labelFor(param: AuthParam): string {
+    const key = param.param.toLowerCase();
+    if (key === "username") {
+      if (audience === "citizen") return t("login.field.nic");
+      if (audience === "staff") return t("login.field.officer");
+      if (audience === "partner") return t("login.field.partnerEmail");
+      return t("login.native.paramUsername");
+    }
+    if (key === "password") return t("login.field.password");
+    if (key === "token") return t("login.field.totp");
+    if (key === "otpcode") return t("login.native.paramOtp");
+    return param.displayName ?? param.param;
+  }
 
   function apply(result: FlowResult) {
     if (result.status === "done") {
@@ -102,7 +106,7 @@ export function NativeSignIn({
     try {
       apply(await action());
     } catch (err) {
-      setError(formatAuthError(err));
+      setError(localizeAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -130,7 +134,7 @@ export function NativeSignIn({
         return submitAuthenticator(fresh.step, authenticatorId, submittedValues);
       }
       apply(fresh);
-      throw new Error("Your sign-in session refreshed. Please continue.");
+      throw new Error(t("errors.auth.session_expired"));
     }
   }
 
@@ -149,14 +153,14 @@ export function NativeSignIn({
       .then((result) => !cancelled && applyInitialStep(result))
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(formatAuthError(err, "Could not reach the government identity server."));
+          setError(localizeAuthError(err, "errors.auth.network_error"));
         }
       })
       .finally(() => !cancelled && setBusy(false));
     return () => {
       cancelled = true;
     };
-  }, [audience]);
+  }, [audience, localizeAuthError]);
 
   function choose(authenticator: Authenticator) {
     if (!step) return;
@@ -183,7 +187,7 @@ export function NativeSignIn({
     step?.messages.filter((message) => message.message || message.messageId) ?? [];
   const formattedMessages = rawMessages.reduce<{ key: string; type: string; text: string }[]>(
     (acc, message) => {
-      const text = formatAuthStepMessage(message);
+      const text = localizeAuthStepMessage(message);
       if (!acc.some((item) => item.text === text && item.type === message.type)) {
         acc.push({ key: message.messageId ?? message.message ?? text, type: message.type, text });
       }
@@ -193,7 +197,7 @@ export function NativeSignIn({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {error && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
@@ -207,7 +211,7 @@ export function NativeSignIn({
                   onClick={restartFlow}
                   className="font-medium underline underline-offset-4"
                 >
-                  Try again
+                  {t("common.tryAgain")}
                 </button>
               </>
             )}
@@ -225,15 +229,18 @@ export function NativeSignIn({
       ))}
 
       {busy && !step && (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-          Connecting to the government identity server…
+        <p
+          role="status"
+          className="flex items-center gap-3 border border-dashed border-border px-4 py-5 text-sm text-muted-foreground"
+        >
+          <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          {t("login.native.connecting")}
         </p>
       )}
 
       {step && step.stepType === "MULTI_OPTIONS_PROMPT" && !selected && (
         <FieldGroup className="gap-2">
-          <FieldDescription>Choose how to continue</FieldDescription>
+          <FieldDescription>{t("login.native.chooseWay")}</FieldDescription>
           {step.authenticators.map((authenticator) => (
             <Button
               key={authenticator.authenticatorId}
@@ -242,7 +249,7 @@ export function NativeSignIn({
               disabled={busy}
               onClick={() => choose(authenticator)}
             >
-              {authenticator.authenticator ?? authenticator.idp ?? "Continue"}
+              {authenticator.authenticator ?? authenticator.idp ?? t("common.continue")}
             </Button>
           ))}
         </FieldGroup>
@@ -250,7 +257,7 @@ export function NativeSignIn({
 
       {step && selected && (
         <form onSubmit={submit}>
-          <FieldGroup className="gap-3.5">
+          <FieldGroup className="gap-5">
             {sortedParams(selected).map((param, index) => (
               <Field key={`${selected.authenticatorId}-${param.param}`}>
                 <FieldLabel htmlFor={`auth-${param.param}`}>{labelFor(param)}</FieldLabel>
@@ -271,23 +278,20 @@ export function NativeSignIn({
                 />
               </Field>
             ))}
-            <Field>
-              <Button type="submit" size="lg" disabled={busy}>
+            <Field className="pt-1">
+              <Button type="submit" size="lg" className="w-full" disabled={busy}>
                 {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
                 {selected.authenticator && step.stepType === "MULTI_OPTIONS_PROMPT"
-                  ? `Continue with ${selected.authenticator}`
-                  : "Continue"}
+                  ? t("login.native.continueWith", { name: selected.authenticator })
+                  : t("common.continue")}
               </Button>
               {(selected.authenticator === "TOTP" ||
                 selected.requiredParams?.includes("token")) && (
-                <FieldDescription>
-                  Enter the 6-digit code from your authenticator app. First-time enrollment can be
-                  set up on the identity server sign-in page below.
-                </FieldDescription>
+                <FieldDescription>{t("login.native.totpHint")}</FieldDescription>
               )}
               {step.stepType === "MULTI_OPTIONS_PROMPT" && (
                 <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
-                  Choose another way
+                  {t("login.native.chooseAnother")}
                 </Button>
               )}
             </Field>
@@ -295,17 +299,17 @@ export function NativeSignIn({
         </form>
       )}
 
-      <Button
+      <button
         type="button"
-        variant="link"
-        className="self-start"
+        className="inline-flex items-center gap-1.5 self-start text-left text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
         onClick={() => {
           rememberReturnTo(destination);
           void startRedirectLogin(audience);
         }}
       >
-        Use the identity server sign-in page instead
-      </Button>
+        {t("login.native.useRedirect")}
+        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+      </button>
     </div>
   );
 }

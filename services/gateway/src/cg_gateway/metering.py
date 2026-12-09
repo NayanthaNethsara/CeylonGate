@@ -14,6 +14,7 @@ async def record_fee(
     action: str,
     ref_id: str | None,
     billable: bool = True,
+    commit: bool = True,
 ) -> MeterEvent:
     fee = 0
     if channel == "partner" and billable:
@@ -29,5 +30,6 @@ async def record_fee(
         trace_id=current_trace_id(),
     )
     session.add(event)
-    await session.commit()
+    if commit:
+        await session.commit()
     return event

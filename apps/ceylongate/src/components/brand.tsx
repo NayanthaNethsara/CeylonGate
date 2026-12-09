@@ -9,13 +9,36 @@ export function IdentityStrip() {
   );
 }
 
-export function Brand({ name = "Ceylone Gate", to = "/" }: { name?: string; to?: string }) {
+export function Brand({ name = "CeylonGate", to = "/" }: { name?: string; to?: string }) {
   return (
     <Link to={to} className="inline-flex items-baseline text-foreground hover:text-foreground">
       <span className="font-display text-[22px] leading-none font-semibold tracking-[-0.02em]">
         {name}
       </span>
     </Link>
+  );
+}
+
+/**
+ * Renders text with every "CeylonGate" in the logo font, so the product name
+ * always reads as our own mark, even in the middle of a sentence.
+ */
+export function BrandText({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(/(CeylonGate)/).map((part, index) =>
+        part === "CeylonGate" ? (
+          <span
+            key={index}
+            className="font-display text-[1.06em] font-semibold tracking-[-0.01em] normal-case"
+          >
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
 

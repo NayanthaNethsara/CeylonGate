@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
 import { GovernmentLine } from "@/components/brand";
 import { navFor } from "@/components/gov-nav";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { Persona, Portal } from "@/components/portal-layout";
 import { SignOutButton } from "@/components/sign-out-button";
+import { useI18n } from "@/lib/i18n/context";
 import { useMe, usePortalEvents } from "@/lib/queries";
+import { StaffInboxButton } from "@/views/staff/staff-inbox-button";
 
 export function StaffPortal({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+  const { t } = useI18n();
   const me = useMe().data;
   const staff = me?.staff;
   usePortalEvents(Boolean(staff));
@@ -13,17 +17,19 @@ export function StaffPortal({ actions, children }: { actions?: ReactNode; childr
   return (
     <Portal
       nav={{
-        label: "Your tools",
-        items: navFor(me?.kind === "staff" ? me.tools : []),
-        note: "You see the tools your role allows. Roles are set by your department admin.",
+        label: t("staff.nav.toolsGroup"),
+        items: navFor(me?.kind === "staff" ? me.tools : [], t),
+        note: t("staff.nav.toolsNote"),
       }}
-      subtitle={<GovernmentLine prefix="Officer workspace" />}
+      subtitle={<GovernmentLine prefix={t("staff.nav.officerWorkspace")} />}
       actions={
         <>
           {actions}
+          <StaffInboxButton enabled={Boolean(staff)} />
+          <LanguageSwitcher />
           <Persona
             role={staff?.role_label}
-            name={staff ? `${staff.name} · ${staff.office}` : "Signing in…"}
+            name={staff ? `${staff.name} · ${staff.office}` : t("staff.nav.signingIn")}
           />
           <SignOutButton />
         </>

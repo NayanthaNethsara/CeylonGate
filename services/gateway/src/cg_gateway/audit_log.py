@@ -42,6 +42,7 @@ async def append_audit(
     outcome: str,
     on_behalf_of: str | None = None,
     details: dict[str, Any] | None = None,
+    commit: bool = True,
 ) -> AuditEntry:
     async with _append_lock:
         if session.bind and session.bind.dialect.name == "postgresql":
@@ -64,7 +65,10 @@ async def append_audit(
         )
         entry.row_hash = row_hash(entry.prev_hash, entry_dict(entry))
         session.add(entry)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return entry
 
 

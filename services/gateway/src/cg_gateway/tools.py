@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 
 from cg_common.errors import CGError
@@ -69,8 +70,20 @@ def _booking_owner(ctx: CallContext) -> str:
     return ctx.traveller_refs[0]
 
 
+def _sandbox_idempotency_key(ctx: CallContext) -> str | None:
+    if not ctx.idempotency_key:
+        return None
+    scope = ctx.partner_id or _booking_owner(ctx)
+    return f"{scope}:{ctx.idempotency_key}"
+
+
 async def book_seats(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
-    result = await railways.book(ctx.params["run_id"], ctx.traveller_ids, ctx.channel)
+    result = await railways.book(
+        ctx.params["run_id"],
+        ctx.traveller_ids,
+        ctx.channel,
+        idempotency_key=_sandbox_idempotency_key(ctx),
+    )
     booking = Booking(
         id=new_id("bkg"),
         service="railways",
@@ -86,7 +99,6 @@ async def book_seats(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
         trace_id=current_trace_id(),
     )
     session.add(booking)
-    await session.commit()
     return {
         "ref": booking.id,
         "booking_id": booking.id,
@@ -136,7 +148,7 @@ async def cancel_booking(session: AsyncSession, ctx: CallContext) -> dict[str, A
     booking = await _owned_booking(
         session, ctx, await session.get(Booking, str(ctx.params["booking_id"]))
     )
-    return await _cancel(session, booking)
+    return await _cancel(booking)
 
 
 async def rebook_booking(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
@@ -146,7 +158,8 @@ async def rebook_booking(session: AsyncSession, ctx: CallContext) -> dict[str, A
     new_run_id = str(ctx.params["new_run_id"])
     detail = await railways.rebook(booking.sandbox_ref, new_run_id)
     booking.target = new_run_id
-    await session.commit()
+    if detail.get("date"):
+        booking.service_date = date.fromisoformat(str(detail["date"]))
     return {
         "ref": booking.id,
         "booking_id": booking.id,
@@ -159,13 +172,12 @@ async def rebook_booking(session: AsyncSession, ctx: CallContext) -> dict[str, A
     }
 
 
-async def _cancel(session: AsyncSession, booking: Booking) -> dict[str, Any]:
+async def _cancel(booking: Booking) -> dict[str, Any]:
     if booking.service == "railways":
         await railways.cancel(booking.sandbox_ref)
     else:
         await wildlife.cancel_permit(booking.sandbox_ref)
     booking.status = "cancelled"
-    await session.commit()
     return {"ref": booking.id, "booking_id": booking.id, "status": "cancelled"}
 
 
@@ -202,7 +214,13 @@ async def search_slots(_session: AsyncSession, ctx: CallContext) -> dict[str, An
 
 async def book_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]:
     pax = int(ctx.params.get("pax") or len(ctx.traveller_ids))
-    result = await wildlife.issue_permit(ctx.params["slot_id"], pax, ctx.traveller_ids, ctx.channel)
+    result = await wildlife.issue_permit(
+        ctx.params["slot_id"],
+        pax,
+        ctx.traveller_ids,
+        ctx.channel,
+        idempotency_key=_sandbox_idempotency_key(ctx),
+    )
     booking = Booking(
         id=new_id("bkg"),
         service="wildlife",
@@ -218,7 +236,6 @@ async def book_permit(session: AsyncSession, ctx: CallContext) -> dict[str, Any]
         trace_id=current_trace_id(),
     )
     session.add(booking)
-    await session.commit()
     return {
         "ref": booking.id,
         "booking_id": booking.id,
@@ -249,7 +266,8 @@ async def reschedule_permit(session: AsyncSession, ctx: CallContext) -> dict[str
     new_slot_id = str(ctx.params["new_slot_id"])
     detail = await wildlife.reschedule_permit(booking.sandbox_ref, new_slot_id)
     booking.target = new_slot_id
-    await session.commit()
+    if detail.get("date"):
+        booking.service_date = date.fromisoformat(str(detail["date"]))
     return {"ref": booking.id, "booking_id": booking.id, **detail, "status": "rescheduled"}
 
 
@@ -257,7 +275,7 @@ async def cancel_permit(session: AsyncSession, ctx: CallContext) -> dict[str, An
     booking = await session.scalar(
         select(Booking).where(Booking.sandbox_ref == str(ctx.params["permit_no"]))
     )
-    return await _cancel(session, await _owned_booking(session, ctx, booking))
+    return await _cancel(await _owned_booking(session, ctx, booking))
 
 
 async def simulate(_session: AsyncSession, ctx: CallContext) -> dict[str, Any]:

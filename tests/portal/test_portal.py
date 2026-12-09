@@ -16,6 +16,7 @@ async def test_me_and_menus_follow_role(gateway: Gateway) -> None:
     assert "command_box" in me["tools"] and "park_ops" in me["tools"]
     assert "partners" not in me["tools"]
     assert {grant["permission"] for grant in me["permissions"]} == {
+        "assist_citizen",
         "publish_field_update",
         "decide_case",
         "read_audit",
@@ -255,8 +256,23 @@ async def test_citizen_account_and_data_log(gateway: Gateway) -> None:
     )
     bookings = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()
     assert bookings[0]["service"] == "wildlife" and bookings[0]["channel"] == "citizen"
-    log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()
-    assert log[0]["what"] == "Wildlife issued your safari permit"
+    log = (await gateway.portal.get("/citizen/data-log", headers=citizen)).json()["entries"]
+    assert log[0]["what"] == "Issued a safari permit"
+    assert log[0]["department"] == "wildlife"
+    assert all(entry["action"] != "wildlife.search_slots" for entry in log)
+    first = (await gateway.portal.get("/citizen/data-log?limit=1", headers=citizen)).json()
+    assert len(first["entries"]) == 1
+    if len(log) > 1:
+        older = (
+            await gateway.portal.get(
+                f"/citizen/data-log?limit=1&before={first['next_before']}", headers=citizen
+            )
+        ).json()
+        assert older["entries"][0]["seq"] < first["entries"][0]["seq"]
+    by_business = (
+        await gateway.portal.get("/citizen/data-log?actor=business", headers=citizen)
+    ).json()
+    assert all(entry["actor_kind"] == "business" for entry in by_business["entries"])
     assert (await gateway.portal.get("/citizen/consents", headers=citizen)).json() == []
     reply = (
         await gateway.portal.post("/citizen/turn", headers=citizen, json={"message": "hi"})
@@ -274,10 +290,18 @@ async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
     )
     booking = (await gateway.portal.get("/citizen/bookings", headers=citizen)).json()[0]
     await close_block(gateway)
+    assert await gateway.deliver_events() > 0
     declined = await gateway.portal.post(
         f"/citizen/bookings/{booking['id']}/decline-alternative", headers=citizen
     )
     assert declined.status_code == 200, declined.text
+    requests = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    by_kind = {item["kind"]: item for item in requests}
+    opened = by_kind["refund"]
+    assert opened["ref"] == declined.json()["refund_id"]
+    # Asking for the refund on the bookings page settles the closure the assistant prepared.
+    assert by_kind["park_closure"]["state"] == "resolved"
+    assert opened["waiting_on"] == "officer" and opened["unread"] is False
 
     warden = await gateway.staff(WARDEN)
     pending = (await gateway.portal.get("/workbench/refunds", headers=warden)).json()
@@ -289,6 +313,22 @@ async def test_citizen_refund_reaches_the_warden(gateway: Gateway) -> None:
     entry = (await gateway.internal("GET", "/internal/audit?limit=1")).json()[0]
     assert entry["action"] == "wildlife.refund.approved"
     assert entry["actor_id"] == "stf_perera"
+
+    # The citizen hears about it without asking: the request, an email, and the unread mark.
+    assert await gateway.deliver_events() > 0
+    decided = next(
+        item
+        for item in (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+        if item["kind"] == "refund"
+    )
+    assert decided["state"] == "approved" and decided["waiting_on"] == "none"
+    assert decided["unread"] is True and decided["closed_at"] is not None
+    emails = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert any(email["event_type"] == "refund.decided" for email in emails)
+    read = await gateway.portal.post("/citizen/requests/read", headers=citizen)
+    assert read.status_code == 204
+    seen = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    assert all(item["unread"] is False for item in seen)
 
 
 async def test_auditor_sees_metrics_and_chain(gateway: Gateway) -> None:

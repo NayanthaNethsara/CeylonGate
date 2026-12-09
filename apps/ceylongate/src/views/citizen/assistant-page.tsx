@@ -1,202 +1,100 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
-import {
-  ArrowUpIcon,
-  Loader2Icon,
-  MessageSquareIcon,
-  MicIcon,
-  PlusIcon,
-  SparklesIcon,
-  Trash2Icon,
-  Volume2Icon,
-} from "lucide-react";
-import { SANDBOX_NOTICE } from "@/components/portal-layout";
-import { Eyebrow, Note } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  ApiError,
-  type CitizenSessionMessage,
-  type CitizenSessionView,
-  type ConfirmedBooking,
-  type PendingBooking,
-  type ProtocolTraceItem,
-} from "@/lib/api";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useVoiceRecorder, type RecordedAudio } from "@/hooks/use-voice-recorder";
+import { ApiError, type CitizenSessionMessage, type PendingBooking } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/context";
+import { LOCALE_META, type Locale } from "@/lib/i18n/types";
 import {
   useAccessToken,
   useCancelPending,
-  useCitizenParkStatus,
   useCitizenSession,
+  useCitizenSessionCache,
   useCitizenSessions,
   useCitizenTurn,
   useConfirmPending,
   useDeleteCitizenSession,
+  useSpeakCitizenVoice,
+  useTranscribeCitizenVoice,
 } from "@/lib/queries";
-import { cn } from "@/lib/utils";
-import { CitizenLayout, type CitizenLanguage } from "@/views/citizen/citizen-layout";
+import { AssistantComposer } from "@/views/citizen/assistant/composer";
+import { ChatHistoryPanel } from "@/views/citizen/assistant/history-panel";
+import { MessageList } from "@/views/citizen/assistant/message-list";
+import { PendingPlanCard } from "@/views/citizen/assistant/pending-plan-card";
+import { SessionToolbar } from "@/views/citizen/assistant/session-toolbar";
+import { messagesToEntries, type PlanOutcome } from "@/views/citizen/assistant/types";
+import { CitizenLayout } from "@/views/citizen/citizen-layout";
 
 const SESSION_STORAGE_KEY = "cg_citizen_session_id";
-
-type ChatEntry =
-  | { kind: "turn"; question: string; reply: string; trace: ProtocolTraceItem[] }
-  | { kind: "system"; content: string };
-
-function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[] {
-  const result: ChatEntry[] = [];
-  let pendingQuestion: string | null = null;
-  for (const msg of messages) {
-    if (msg.role === "user") {
-      if (pendingQuestion !== null) {
-        result.push({ kind: "turn", question: pendingQuestion, reply: "", trace: [] });
-      }
-      pendingQuestion = msg.content;
-    } else if (msg.role === "assistant") {
-      result.push({
-        kind: "turn",
-        question: pendingQuestion ?? "",
-        reply: msg.content,
-        trace: msg.tool_trace ?? [],
-      });
-      pendingQuestion = null;
-    } else if (msg.role === "system") {
-      result.push({ kind: "system", content: msg.content });
-    }
-  }
-  return result;
-}
-
-type PlanOutcome =
-  | { id: string; summary: string; kind: "booked"; result: ConfirmedBooking }
-  | { id: string; summary: string; kind: "gone"; message: string };
-
-const TRACE_LABELS: Record<ProtocolTraceItem["kind"], string> = {
-  a2a: "A2A",
-  mcp_resource: "MCP",
-  mcp_tool: "MCP",
-  proposal: "Prepared",
-};
-
-function bookingReference(result: ConfirmedBooking): string {
-  const permits = result.outcome?.permit_nos;
-  const reference = result.pnr
-    ? `PNR ${result.pnr}`
-    : result.permit_no
-      ? `Permit ${result.permit_no}`
-      : permits && permits.length > 0
-        ? `Permits ${permits.join(", ")}`
-        : result.task_id
-          ? `Warden review · ${result.state ?? "working"}`
-          : "Booked";
-  return result.fee_lkr === undefined ? reference : `${reference} · Fee LKR ${result.fee_lkr}`;
-}
-
-type SpeechRecognitionResultEvent = {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-};
-
-type BrowserSpeechRecognition = {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-};
-
-const SPEECH_LANG: Record<CitizenLanguage, string> = {
-  si: "si-LK",
-  ta: "ta-IN",
-  en: "en-US",
-};
-
-const STARTERS: { language: CitizenLanguage; label: string; prompt: string }[] = [
-  {
-    language: "si",
-    label: "සිංහල · ඇල්ල සහ යාල",
-    prompt: "ලබන සති අන්තයේ අපි 4 දෙනාට මහනුවර සිට ඇල්ලට දුම්රිය ආසන සහ යාල සෆාරියක් බලන්න.",
-  },
-  {
-    language: "ta",
-    label: "தமிழ் · எல்லா & யால",
-    prompt: "அடுத்த வாரம் கண்டி முதல் எல்லா ரயில் மற்றும் யால சஃபாரி கிடைக்குமா?",
-  },
-  {
-    language: "en",
-    label: "English · Train & Yala",
-    prompt:
-      "Find Kandy to Ella train seats for 4 citizens tomorrow and check which Yala blocks are open.",
-  },
-  {
-    language: "en",
-    label: "English · Group Safari (A2A)",
-    prompt: "Request 3 safari jeeps at Yala Block 1 next Sunday for a family group.",
-  },
-];
-
-const INPUT_COPY: Record<
-  CitizenLanguage,
-  { idle: string; listening: string; placeholder: string; send: string }
-> = {
-  en: {
-    idle: "Speak or type your request",
-    listening: "Listening…",
-    placeholder: "e.g. Check Kandy to Ella trains tomorrow or Yala block status",
-    send: "Send",
-  },
-  si: {
-    idle: "කතා කරන්න, නැත්නම් ලියන්න",
-    listening: "අහගෙන ඉන්නවා…",
-    placeholder: "උදා: හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන බලන්න",
-    send: "යවන්න",
-  },
-  ta: {
-    idle: "பேசவும் அல்லது தட்டச்சு செய்யவும்",
-    listening: "கேட்கிறேன்…",
-    placeholder: "எ.கா: நாளை கண்டி முதல் எல்லா ரயில்களை பார்க்கவும்",
-    send: "அனுப்பு",
-  },
-};
+const SIDEBAR_STORAGE_KEY = "cg_assistant_sidebar";
 
 export function AssistantPage() {
-  const queryClient = useQueryClient();
-  const [languageOverride, setLanguageOverride] = useState<CitizenLanguage | null>(null);
-  const [listening, setListening] = useState(false);
+  const { locale, setLocale, t, localizeApiError } = useI18n();
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const [draft, setDraft] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "closed";
+  });
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | undefined>(() => {
     if (typeof window === "undefined") return undefined;
-    return window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
+    // A link to a chat (from "Your requests") opens that chat; otherwise the last one open.
+    const linked = new URLSearchParams(window.location.search).get("chat");
+    return linked ?? window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? undefined;
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
-  const parkStatus = useCitizenParkStatus();
+  const transcribeVoice = useTranscribeCitizenVoice();
+  const speakVoice = useSpeakCitizenVoice();
   const sessions = useCitizenSessions();
   const sessionQuery = useCitizenSession(sessionId);
   const confirmPending = useConfirmPending();
   const cancelPending = useCancelPending();
   const deleteSession = useDeleteCitizenSession();
+  const sessionCache = useCitizenSessionCache();
+
+  function transcribeAudio(audio: RecordedAudio | null) {
+    if (!audio) {
+      setSpeechNote(t("assistant.voiceCaptureFailed"));
+      return;
+    }
+    transcribeVoice.mutate(
+      { audio_base64: audio.audioBase64, mime_type: audio.mimeType, language: locale },
+      {
+        onSuccess: (result) => {
+          const text = result.transcript.trim();
+          if (!text) {
+            setSpeechNote(t("assistant.voiceEmpty"));
+            return;
+          }
+          setSpeechNote(null);
+          setDraft((prev) => (prev ? `${prev} ${text}` : text));
+        },
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 503) {
+            setSpeechNote(t("assistant.voiceUnavailable"));
+            return;
+          }
+          setSpeechNote(localizeApiError(error));
+        },
+      },
+    );
+  }
+
+  const {
+    isSupported: voiceSupported,
+    isRecording,
+    elapsedSeconds,
+    startRecording,
+    stopRecording,
+  } = useVoiceRecorder(transcribeAudio);
 
   const isSessionNotFound =
     sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404;
@@ -204,11 +102,21 @@ export function AssistantPage() {
   const activeSession = isSessionNotFound ? undefined : sessionQuery.data;
   const entries = activeSession ? messagesToEntries(activeSession.messages) : [];
   const pending = activeSession?.pending ?? [];
-  const language: CitizenLanguage = languageOverride ?? activeSession?.language ?? "en";
 
-  const closedBlocks = (parkStatus.data ?? []).filter((block) => block.status === "closed");
-  const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
-  const inputCopy = INPUT_COPY[language];
+  const sessionList = sessions.data ?? [];
+  const activeTitle = sessionList.find((item) => item.session_id === activeSessionId)?.title;
+  const latestEntry = [...entries]
+    .reverse()
+    .find(
+      (item) =>
+        (item.kind === "turn" && Boolean(item.reply)) ||
+        (item.kind === "system" && Boolean(item.content)),
+    );
+  const latestReply = latestEntry
+    ? latestEntry.kind === "turn"
+      ? latestEntry.reply
+      : latestEntry.content
+    : "";
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -219,10 +127,17 @@ export function AssistantPage() {
     }
   }, [activeSessionId]);
 
+  // Keep the newest message in view. Scrolls only the thread pane, never the page.
+  useEffect(() => {
+    const pane = scrollRef.current;
+    if (pane) pane.scrollTo({ top: pane.scrollHeight });
+  }, [entries.length, pendingQuestion, outcomes.length, pending.length]);
+
   function resetChat() {
     setSessionId(undefined);
     setOutcomes([]);
-    setLanguageOverride(null);
+    setPendingQuestion(null);
+    setMobileHistoryOpen(false);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     }
@@ -231,7 +146,8 @@ export function AssistantPage() {
   function selectSession(id: string) {
     setSessionId(id);
     setOutcomes([]);
-    setLanguageOverride(null);
+    setPendingQuestion(null);
+    setMobileHistoryOpen(false);
   }
 
   function handleDeleteSession(id: string) {
@@ -247,11 +163,14 @@ export function AssistantPage() {
     );
   }
 
-  function submitMessage(raw: string) {
+  function submitMessage(raw: string, languageOverride?: Locale) {
     const message = raw.trim();
+    const targetLanguage = languageOverride ?? locale;
     if (!message || !token || turnMutation.isPending) return;
+    setPendingQuestion(message);
+    setDraft("");
     turnMutation.mutate(
-      { message, language, session_id: activeSessionId },
+      { message, language: targetLanguage, session_id: activeSessionId },
       {
         onSuccess: (reply) => {
           const now = new Date().toISOString();
@@ -269,21 +188,20 @@ export function AssistantPage() {
             tool_trace: reply.tool_trace ?? [],
             created_at: now,
           };
-          queryClient.setQueryData<CitizenSessionView>(
-            ["citizen-session", reply.session_id],
-            (previous) => ({
-              session_id: reply.session_id,
-              language,
-              summary: previous?.summary ?? "",
-              messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
-              pending: reply.pending ?? [],
-            }),
-          );
+          sessionCache.update(reply.session_id, (previous) => ({
+            session_id: reply.session_id,
+            language: targetLanguage,
+            summary: previous?.summary ?? "",
+            messages: [...(previous?.messages ?? []), newUserMsg, newAssistantMsg],
+            pending: reply.pending ?? [],
+          }));
           setSessionId(reply.session_id);
-          setDraft("");
-          void queryClient.invalidateQueries({
-            queryKey: ["citizen-session", reply.session_id],
-          });
+          setPendingQuestion(null);
+          void sessionCache.refresh(reply.session_id);
+        },
+        onError: () => {
+          setPendingQuestion(null);
+          setDraft(message);
         },
       },
     );
@@ -291,15 +209,10 @@ export function AssistantPage() {
 
   function settlePending(booking: PendingBooking, outcome?: PlanOutcome) {
     if (activeSessionId) {
-      queryClient.setQueryData<CitizenSessionView>(
-        ["citizen-session", activeSessionId],
-        (previous) =>
-          previous
-            ? {
-                ...previous,
-                pending: previous.pending.filter((item) => item.id !== booking.id),
-              }
-            : previous,
+      sessionCache.update(activeSessionId, (previous) =>
+        previous
+          ? { ...previous, pending: previous.pending.filter((item) => item.id !== booking.id) }
+          : previous,
       );
     }
     if (outcome) setOutcomes((current) => [...current, outcome]);
@@ -307,7 +220,12 @@ export function AssistantPage() {
 
   function goneOutcome(booking: PendingBooking, error: Error): PlanOutcome | null {
     if (!(error instanceof ApiError) || error.status !== 404) return null;
-    return { id: booking.id, summary: booking.summary, kind: "gone", message: error.message };
+    return {
+      id: booking.id,
+      summary: booking.summary,
+      kind: "gone",
+      message: localizeApiError(error),
+    };
   }
 
   function confirmBooking(booking: PendingBooking) {
@@ -363,386 +281,211 @@ export function AssistantPage() {
     }
   }
 
-  function toggleListening() {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+  function handleToggleHistory() {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileHistoryOpen((open) => !open);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRecognition;
-      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
-    };
-    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setSpeechNote("Voice recognition is not supported in this browser. Type your request below.");
+    setDesktopHistoryOpen((open) => {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "closed" : "open");
+      return !open;
+    });
+  }
+
+  async function toggleListening() {
+    if (isRecording) {
+      const audio = await stopRecording();
+      transcribeAudio(audio);
+      return;
+    }
+    if (!voiceSupported) {
+      setSpeechNote(t("assistant.voiceUnsupported"));
       return;
     }
     setSpeechNote(null);
-    const recognition = new SpeechRec();
-    recognition.lang = SPEECH_LANG[language];
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
-      if (transcript) {
-        setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
-    };
-    recognition.onerror = () => {
-      setListening(false);
-      setSpeechNote("Could not capture voice audio. Type your request below.");
-    };
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
+    try {
+      await startRecording();
+    } catch (error) {
+      const isDenied =
+        error instanceof Error &&
+        (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+      setSpeechNote(
+        isDenied ? t("assistant.voicePermissionDenied") : t("assistant.voiceCaptureFailed"),
+      );
+    }
+  }
+
+  function stopReadAloud() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setReadingAloud(false);
   }
 
   function toggleReadAloud() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !latestReply) return;
+    if (typeof window === "undefined" || !latestReply) return;
     if (readingAloud) {
-      window.speechSynthesis.cancel();
-      setReadingAloud(false);
+      stopReadAloud();
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(latestReply);
-    utterance.lang = SPEECH_LANG[language];
-    utterance.onend = () => setReadingAloud(false);
-    utterance.onerror = () => setReadingAloud(false);
+    const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+    const voices = synth ? synth.getVoices() : [];
+    const hasNativeVoice =
+      Boolean(synth) &&
+      (voices.some((voice) => voice.lang.toLowerCase().startsWith(locale)) ||
+        (locale === "en" && voices.length > 0));
+    if (synth && hasNativeVoice) {
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(latestReply);
+      utterance.lang = LOCALE_META[locale].speechLang;
+      utterance.onend = () => setReadingAloud(false);
+      utterance.onerror = () => setReadingAloud(false);
+      setReadingAloud(true);
+      synth.speak(utterance);
+      return;
+    }
+    setSpeechNote(null);
     setReadingAloud(true);
-    window.speechSynthesis.speak(utterance);
+    speakVoice.mutate(
+      { text: latestReply, language: locale },
+      {
+        onSuccess: (audio) => {
+          const player = new Audio(`data:${audio.mime_type};base64,${audio.audio_base64}`);
+          audioRef.current = player;
+          player.onended = () => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          };
+          player.onerror = () => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          };
+          void player.play().catch(() => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          });
+        },
+        onError: (error) => {
+          setReadingAloud(false);
+          setSpeechNote(localizeApiError(error));
+        },
+      },
+    );
   }
 
-  const sessionItems = (sessions.data ?? []).map((item) => ({
-    value: item.session_id,
-    label: item.title,
-  }));
+  const historyContent = (
+    <ChatHistoryPanel
+      sessions={sessionList}
+      isLoading={sessions.isPending}
+      activeSessionId={activeSessionId}
+      isDeleting={deleteSession.isPending}
+      onSelectSession={selectSession}
+      onDeleteSession={handleDeleteSession}
+      onNewChat={resetChat}
+    />
+  );
 
   return (
     <CitizenLayout
       viewportFit
-      language={language}
-      onLanguageChange={(next) => setLanguageOverride(next)}
       footer={
         <>
-          <span lang="en">Free for citizens. Your voice is not stored.</span>
-          <span lang="en">{SANDBOX_NOTICE}</span>
+          <span>{t("assistant.footerNotice")}</span>
+          <span>{t("common.sandboxNotice")}</span>
         </>
       }
     >
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 px-4 py-4 sm:px-6 lg:overflow-hidden"
-      >
-        {(sessionItems.length > 0 || entries.length > 0) && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
-            <div className="flex min-w-0 items-center gap-2">
-              {sessionItems.length > 0 && (
-                <Select
-                  items={sessionItems}
-                  value={activeSessionId ?? null}
-                  onValueChange={(next) => {
-                    if (next) selectSession(next);
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Past chats"
-                    className="h-8 max-w-xs border-b-0 text-xs"
-                  >
-                    <MessageSquareIcon
-                      className="size-3.5 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <SelectValue placeholder="Past chats" />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    {sessionItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {activeSessionId && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Delete current chat"
-                  disabled={deleteSession.isPending}
-                  onClick={() => handleDeleteSession(activeSessionId)}
-                >
-                  <Trash2Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-            {(entries.length > 0 || activeSessionId) && (
-              <Button type="button" size="xs" variant="outline" onClick={resetChat}>
-                <PlusIcon className="size-3.5" aria-hidden="true" />
-                New chat
-              </Button>
-            )}
-          </div>
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden">
+        {desktopHistoryOpen && (
+          <aside
+            aria-label={t("assistant.historyTitle")}
+            className="hidden w-72 shrink-0 flex-col border-r border-border/60 bg-muted/20 lg:flex"
+          >
+            {historyContent}
+          </aside>
         )}
 
-        {closedBlocks.length > 0 && entries.length === 0 && (
-          <Alert variant="destructive" lang="en" className="shrink-0">
-            <AlertTitle>Yala park notice</AlertTitle>
-            <AlertDescription>
-              {closedBlocks
-                .map(
-                  (block) =>
-                    `${block.name} closed until ${block.closed_to ?? "notice"}${block.reason ? ` (${block.reason})` : ""}`,
-                )
-                .join(" · ")}
-            </AlertDescription>
-          </Alert>
-        )}
+        <Sheet open={mobileHistoryOpen} onOpenChange={setMobileHistoryOpen}>
+          <SheetContent side="left" className="w-[min(20rem,85vw)] p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("assistant.historyTitle")}</SheetTitle>
+            </SheetHeader>
+            <div className="flex h-full min-h-0 flex-col pt-10">{historyContent}</div>
+          </SheetContent>
+        </Sheet>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-          {entries.length === 0 ? (
-            <Card className="my-auto w-full">
-              <CardHeader className="gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex size-8 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
-                    <SparklesIcon className="size-4" aria-hidden="true" />
-                  </span>
-                  <Eyebrow>පුරවැසි සේවා · Service Assistant</Eyebrow>
-                </div>
-                <CardTitle className="text-xl leading-snug sm:text-2xl">
-                  Ask in Sinhala, Tamil or English to check trains, Yala blocks, or book seats
-                </CardTitle>
-                <CardDescription lang="en">
-                  Uses your protected citizen quota at LKR 0 platform fee. Always confirms with you
-                  before booking.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex flex-wrap gap-2">
-                  {STARTERS.map((starter) => (
-                    <Button
-                      key={starter.label}
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setLanguageOverride(starter.language);
-                        setDraft(starter.prompt);
-                      }}
-                    >
-                      {starter.label}
-                    </Button>
-                  ))}
-                </div>
-                <Note lang="en" className="border-t border-border/50 pt-3">
-                  Prefer standard forms without AI?{" "}
-                  <Link
-                    to="/citizen/book"
-                    className="font-medium text-foreground underline underline-offset-4"
-                  >
-                    Search &amp; book train seats or safari permits directly
-                  </Link>
-                  .
-                </Note>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="flex flex-col gap-5">
-              {entries.map((entry, index) =>
-                entry.kind === "system" ? (
-                  <Alert key={index} lang="en" className="bg-primary/6">
-                    <AlertTitle className="text-primary">Government update</AlertTitle>
-                    <AlertDescription>{entry.content}</AlertDescription>
-                  </Alert>
-                ) : (
-                  <div key={index} className="flex flex-col gap-3">
-                    {entry.question && (
-                      <div className="ml-auto max-w-xl bg-primary px-4 py-3 text-primary-foreground">
-                        <p className="text-[10px] font-semibold tracking-wider uppercase opacity-75">
-                          ඔබ · You
-                        </p>
-                        <p className="mt-1 text-sm leading-relaxed">{entry.question}</p>
-                      </div>
-                    )}
-                    <div className="mr-auto w-full max-w-2xl border bg-card p-4">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <Eyebrow className="text-primary">සහායක · Assistant</Eyebrow>
-                        {index === entries.length - 1 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            lang="en"
-                            onClick={toggleReadAloud}
-                            className="text-primary"
-                          >
-                            <Volume2Icon aria-hidden="true" />
-                            {readingAloud ? "Stop reading" : "Read aloud"}
-                          </Button>
-                        )}
-                      </div>
-                      <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                        {entry.reply}
-                      </p>
-                      {entry.trace.length > 0 && (
-                        <div
-                          lang="en"
-                          className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2.5"
-                        >
-                          {entry.trace.map((item, traceIndex) => (
-                            <Badge
-                              key={`${item.name}-${traceIndex}`}
-                              variant={item.status === "error" ? "destructive" : "secondary"}
-                              className="font-mono text-[10px]"
-                            >
-                              {TRACE_LABELS[item.kind]} · {item.name}
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ),
+        <main id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <SessionToolbar
+            activeTitle={activeTitle}
+            hasConversation={entries.length > 0 || Boolean(activeSessionId)}
+            sidebarOpen={desktopHistoryOpen}
+            onToggleHistory={handleToggleHistory}
+            onResetChat={resetChat}
+          />
+
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
+              <MessageList
+                entries={entries}
+                pendingUserMessage={pendingQuestion}
+                isThinking={turnMutation.isPending}
+                readingAloud={readingAloud}
+                onSelectStarter={(language, prompt) => {
+                  setLocale(language);
+                  submitMessage(prompt, language);
+                }}
+                onToggleReadAloud={toggleReadAloud}
+              />
+
+              <PendingPlanCard
+                pending={pending}
+                outcomes={outcomes}
+                planError={planError}
+                planBusy={planBusy}
+                confirmingBookingId={
+                  confirmPending.isPending ? confirmPending.variables?.bookingId : undefined
+                }
+                onConfirm={confirmBooking}
+                onCancel={cancelBooking}
+              />
+
+              {turnMutation.error && (
+                <Alert variant="destructive" role="alert">
+                  <AlertTitle>{t("assistant.errorTitle")}</AlertTitle>
+                  <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
+                </Alert>
+              )}
+
+              {speechNote && (
+                <Alert>
+                  <AlertDescription>{speechNote}</AlertDescription>
+                </Alert>
               )}
             </div>
-          )}
+          </div>
 
-          {(pending.length > 0 || outcomes.length > 0) && (
-            <Card lang="en" className="bg-primary/[0.04]" aria-live="polite">
-              <CardHeader>
-                <Eyebrow className="text-primary">සැලැස්ම · Plan</Eyebrow>
-                <CardTitle className="text-lg">
-                  {pending.length > 0 ? "Check and confirm your booking" : "Your bookings"}
-                </CardTitle>
-                <CardDescription>
-                  Nothing is booked until you press Confirm. You can cancel any item.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                {planError && (
-                  <Alert variant="destructive" role="alert">
-                    <AlertDescription>{planError.message}</AlertDescription>
-                  </Alert>
-                )}
-                {pending.map((booking) => (
-                  <div key={booking.id} className="flex flex-col gap-3 border bg-card p-3.5">
-                    <p className="text-[15px] font-medium text-foreground">{booking.summary}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="lg"
-                        className="min-w-36"
-                        disabled={planBusy}
-                        onClick={() => confirmBooking(booking)}
-                      >
-                        {confirmPending.isPending &&
-                        confirmPending.variables?.bookingId === booking.id
-                          ? "Booking…"
-                          : "තහවුරු කරන්න · Confirm"}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="lg"
-                        variant="outline"
-                        disabled={planBusy}
-                        onClick={() => cancelBooking(booking)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-                {outcomes.map((outcome) => (
-                  <Alert key={outcome.id} role="status">
-                    <AlertTitle
-                      className={cn("font-mono", outcome.kind === "booked" && "text-primary")}
-                    >
-                      {outcome.kind === "booked"
-                        ? bookingReference(outcome.result)
-                        : "No longer waiting"}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {outcome.kind === "booked"
-                        ? outcome.summary
-                        : `${outcome.summary} · ${outcome.message}`}
-                    </AlertDescription>
-                  </Alert>
-                ))}
-              </CardContent>
-            </Card>
-          )}
-
-          {turnMutation.error && (
-            <Alert variant="destructive" lang="en" role="alert">
-              <AlertTitle>The assistant could not answer</AlertTitle>
-              <AlertDescription>{turnMutation.error.message}</AlertDescription>
-            </Alert>
-          )}
-
-          {speechNote && (
-            <Alert lang="en">
-              <AlertDescription>{speechNote}</AlertDescription>
-            </Alert>
-          )}
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex shrink-0 flex-col gap-1.5 pt-1">
-          <div className="flex items-center gap-2.5 border bg-card p-2 shadow-xs">
-            <Button
-              type="button"
-              size="icon-lg"
-              variant={listening ? "destructive" : "secondary"}
-              aria-label={listening ? "Stop listening" : "Tap and speak"}
-              aria-pressed={listening}
-              onClick={toggleListening}
-              className="size-11 shrink-0"
-            >
-              <MicIcon className="size-5" aria-hidden="true" />
-            </Button>
-            <div className="min-w-0 flex-1">
-              <label htmlFor="ask" className="sr-only">
-                {listening ? inputCopy.listening : inputCopy.idle}
-              </label>
-              <InputGroup className="h-11 border-0 bg-transparent shadow-none ring-0 hover:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
-                <InputGroupInput
-                  id="ask"
-                  name="message"
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={listening ? inputCopy.listening : inputCopy.placeholder}
-                  className="text-sm"
-                />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupButton
-                    type="submit"
-                    variant="default"
-                    size="sm"
-                    disabled={!token || turnMutation.isPending || !draft.trim()}
-                    className="h-8 px-3"
-                  >
-                    {turnMutation.isPending ? (
-                      <Loader2Icon className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ArrowUpIcon aria-hidden="true" />
-                    )}
-                    {inputCopy.send}
-                  </InputGroupButton>
-                </InputGroupAddon>
-              </InputGroup>
+          <div className="shrink-0 border-t border-border/60 bg-background">
+            <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-6">
+              <AssistantComposer
+                draft={draft}
+                hasToken={Boolean(token)}
+                isRecording={isRecording}
+                elapsedSeconds={elapsedSeconds}
+                isTranscribing={transcribeVoice.isPending}
+                isSending={turnMutation.isPending}
+                onDraftChange={setDraft}
+                onSubmit={handleSubmit}
+                onKeyDown={handleKeyDown}
+                onToggleListening={() => void toggleListening()}
+              />
             </div>
           </div>
-          {turnMutation.isPending && (
-            <Note lang="en" className="px-2">
-              Checking live services through the gateway…
-            </Note>
-          )}
-        </form>
-      </main>
+        </main>
+      </div>
     </CitizenLayout>
   );
 }

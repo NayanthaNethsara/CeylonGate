@@ -1,7 +1,18 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Integer, String, Text
+from cg_common.outbox import OutboxMixin, ProcessedEventMixin
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "portal"
@@ -166,18 +177,110 @@ class CitizenMemory(Base):
     user_ref: Mapped[str] = mapped_column(String(40), primary_key=True)
     preferred_language: Mapped[str] = mapped_column(String(4), default="en")
     companion_aliases: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
-    active_requests: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     trip_facts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class CitizenEmailOutbox(Base):
-    __tablename__ = "citizen_email_outbox"
+class CitizenTask(Base):
+    """A citizen request that waits on someone: a group safari permit or a closure refund.
+
+    The record the assistant and the "My requests" list read, kept current by the events the
+    gateway sends when an officer acts (`cg_portal.citizen_ai.requests`)."""
+
+    __tablename__ = "citizen_tasks"
+    __table_args__ = (UniqueConstraint("kind", "external_ref"), {"schema": SCHEMA})
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    external_ref: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    state: Mapped[str] = mapped_column(String(24))
+    waiting_on: Mapped[str] = mapped_column(String(12))
+    status_message: Mapped[str] = mapped_column(Text, default="")
+    origin_session_id: Mapped[str | None] = mapped_column(String(64), default=None, index=True)
+    language: Mapped[str] = mapped_column(String(4), default="en")
+    unread: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class CitizenNotification(Base):
+    """A message sent to a citizen by email or SMS: the inbox the mock providers write to, and
+    the record of what was sent (`cg_portal.citizen_ai.notifications`). One row per channel;
+    `event_id` and `channel` together are unique, so a redelivered request sends nothing twice."""
+
+    __tablename__ = "citizen_notifications"
+    __table_args__ = (UniqueConstraint("event_id", "channel"), {"schema": SCHEMA})
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(40))
+    user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    channel: Mapped[str] = mapped_column(String(8))
+    provider: Mapped[str] = mapped_column(String(24))
     recipient_label: Mapped[str] = mapped_column(String(120))
-    subject: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(200), default="")
     body: Mapped[str] = mapped_column(Text)
     event_type: Mapped[str] = mapped_column(String(40))
     ref_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StaffNotification(Base):
+    """An officer's inbox: a case that now waits on them (`cg_portal.officers`). Each one is
+    also emailed; the mock records the address it went to."""
+
+    __tablename__ = "staff_notifications"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    staff_id: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    case_id: Mapped[str | None] = mapped_column(String(40), default=None)
+    emailed_to: Mapped[str | None] = mapped_column(String(160), default=None)
+    unread: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OutboxEvent(OutboxMixin, Base):
+    """Events waiting to be published to Redis Streams (`cg_common.outbox`)."""
+
+    __tablename__ = "outbox"
+
+
+class ProcessedEvent(ProcessedEventMixin, Base):
+    """Stream events this service has handled, so a repeat is skipped (`cg_common.streams`)."""
+
+    __tablename__ = "processed_events"
+
+
+class AssistedSession(Base):
+    """Counter-desk session where an officer assists a citizen in person."""
+
+    __tablename__ = "assisted_sessions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    staff_id: Mapped[str] = mapped_column(String(40), index=True)
+    citizen_nic_sealed: Mapped[str] = mapped_column(Text)
+    citizen_user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    citizen_name: Mapped[str] = mapped_column(String(120))
+    verification_method: Mapped[str] = mapped_column(String(16))
+    otp_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    in_person_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending_otp")
+    chat_session_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    receipts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class ImpactCounter(Base):
+    """Cumulative impact counters preserved when retention deletes aged rows."""
+
+    __tablename__ = "impact_counters"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)

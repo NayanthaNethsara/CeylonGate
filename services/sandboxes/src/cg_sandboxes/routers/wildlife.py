@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from cg_sandboxes.db import Session
 from cg_sandboxes.schemas.wildlife import (
@@ -13,6 +13,7 @@ from cg_sandboxes.schemas.wildlife import (
     ParkOut,
     PermitDetailOut,
     PermitIn,
+    PermitListItem,
     PermitOut,
     PermitRescheduleIn,
     RefundDecisionIn,
@@ -31,6 +32,7 @@ from cg_sandboxes.services.wildlife import (
     get_permit_detail,
     issue_and_commit_permit,
     list_parks_summary,
+    list_permits,
     list_refund_records,
     list_slots,
     reschedule_permit_slot,
@@ -61,6 +63,15 @@ async def search_slots(
     session: Session, park: str = "yala", date: date | None = None, block: str | None = None
 ) -> list[SlotOut]:
     return await list_slots(session, park=park, day=date, block=block)
+
+
+@router.get("/permits", response_model=list[PermitListItem])
+async def read_permits(
+    session: Session,
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
+) -> list[PermitListItem]:
+    return await list_permits(session, status=status, limit=limit)
 
 
 @router.post("/permits", response_model=PermitOut, status_code=201)

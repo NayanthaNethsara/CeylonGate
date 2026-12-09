@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 import { Brand, IdentityStrip } from "@/components/brand";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -22,6 +21,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useStoredAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
 export type NavItem = { label: string; to: string; icon?: LucideIcon };
@@ -34,20 +34,34 @@ export type PortalNav = {
 
 export const SANDBOX_NOTICE = "Prototype. Ministry systems are sandboxed.";
 
-function SkipToContent() {
+export function SkipToContent() {
+  const { t } = useI18n();
   return (
     <a
       href="#main-content"
       className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
     >
-      Skip to main content
+      {t("common.skipToContent")}
     </a>
   );
 }
 
-function SiteFooter({ children }: { children: ReactNode }) {
+function SiteFooter({
+  hasBackdrop = false,
+  children,
+}: {
+  hasBackdrop?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <footer className="flex flex-wrap justify-between gap-2 border-t border-border/35 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs text-muted-foreground sm:px-6">
+    <footer
+      className={cn(
+        "relative z-10 flex flex-wrap justify-between gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-xs sm:px-6",
+        hasBackdrop
+          ? "border-0 bg-transparent text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.65)]"
+          : "border-t border-border/35 text-muted-foreground",
+      )}
+    >
       {children}
     </footer>
   );
@@ -55,28 +69,33 @@ function SiteFooter({ children }: { children: ReactNode }) {
 
 export function PortalShell({
   header,
-  footer = SANDBOX_NOTICE,
+  footer,
+  backdrop,
   viewportFit = false,
   children,
 }: {
   header: ReactNode;
   footer?: ReactNode;
+  backdrop?: ReactNode;
   viewportFit?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
-        "flex min-h-dvh flex-col",
+        "relative isolate flex min-h-dvh flex-col",
+        // App-like pages (chat) fill exactly one screen; their own panes scroll.
         viewportFit &&
-          "[@media(min-width:1024px)_and_(min-height:600px)]:h-dvh [@media(min-width:1024px)_and_(min-height:600px)]:overflow-hidden",
+          "[@media(min-height:480px)]:h-dvh [@media(min-height:480px)]:overflow-hidden",
       )}
     >
+      {backdrop}
       <SkipToContent />
       <IdentityStrip />
       {header}
       {children}
-      <SiteFooter>{footer}</SiteFooter>
+      <SiteFooter hasBackdrop={Boolean(backdrop)}>{footer ?? t("common.sandboxNotice")}</SiteFooter>
     </div>
   );
 }
@@ -108,7 +127,6 @@ export function GovHeader({
       </div>
       <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {children}
-        <ThemeToggle />
       </div>
     </header>
   );
@@ -173,7 +191,7 @@ export function Portal({
   nav,
   subtitle,
   actions,
-  footer = SANDBOX_NOTICE,
+  footer,
   children,
 }: {
   nav: PortalNav;
@@ -182,6 +200,7 @@ export function Portal({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <SidebarProvider>
       <SkipToContent />
@@ -197,13 +216,12 @@ export function Portal({
           {subtitle && <span className="hidden min-w-0 md:inline">{subtitle}</span>}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             {actions}
-            <ThemeToggle />
           </div>
         </header>
         <div className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">
           {children}
         </div>
-        <SiteFooter>{footer}</SiteFooter>
+        <SiteFooter>{footer ?? t("common.sandboxNotice")}</SiteFooter>
       </SidebarInset>
     </SidebarProvider>
   );

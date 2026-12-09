@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from a2a.server.models import TaskMixin
+from cg_common.outbox import OutboxMixin, ProcessedEventMixin
 from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -80,3 +81,15 @@ class A2ATask(TaskMixin, Base):
         Index("idx_tasks_owner_last_updated", "owner", "last_updated"),
         {"schema": SCHEMA},
     )
+
+
+class OutboxEvent(OutboxMixin, Base):
+    """Events waiting to be published to Redis Streams (`cg_common.outbox`)."""
+
+    __tablename__ = "outbox"
+
+
+class ProcessedEvent(ProcessedEventMixin, Base):
+    """Stream events this service has handled, so a repeat is skipped (`cg_common.streams`)."""
+
+    __tablename__ = "processed_events"

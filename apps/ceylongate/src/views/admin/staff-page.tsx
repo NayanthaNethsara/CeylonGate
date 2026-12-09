@@ -27,7 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatColomboDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import { useInviteStaff, useMe, useRoles, useStaffList, useUpdateStaff } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
@@ -69,6 +69,7 @@ function SelectField({
 }
 
 export function StaffPage() {
+  const { t, formatDateTime, formatStatus, localizeApiError } = useI18n();
   const me = useMe().data;
   const isPlatformAdmin = me?.staff?.role === "platform_admin";
   const myDepartment = me?.staff?.department_id ?? "";
@@ -84,7 +85,7 @@ export function StaffPage() {
 
   const rolesData = rolesQuery.data;
   const departmentOptions: Option[] = [
-    ...(isPlatformAdmin ? [{ value: "all", label: "All departments" }] : []),
+    ...(isPlatformAdmin ? [{ value: "all", label: t("admin.staff.allDepartments") }] : []),
     ...(rolesData?.departments
       .filter((dept) => isPlatformAdmin || dept.id === myDepartment)
       .map((dept) => ({ value: dept.id, label: dept.name })) ?? []),
@@ -141,45 +142,50 @@ export function StaffPage() {
     );
     if (!match) return null;
     if (match.qualifier) return match.qualifier;
-    if (match.scope_rule === "own_department") return "Own dept";
-    if (match.scope_rule === "own_actions") return "Own actions";
-    return "All";
+    if (match.scope_rule === "own_department") return t("admin.staff.ownDept");
+    if (match.scope_rule === "own_actions") return t("admin.staff.ownActions");
+    return t("admin.staff.all");
   }
+
+  const ownDeptLabel = t("admin.staff.ownDept");
+  const ownActionsLabel = t("admin.staff.ownActions");
 
   return (
     <AdminPortal>
       <PageHeader
         eyebrow={
           isPlatformAdmin
-            ? "Staff accounts · all departments"
-            : `Staff accounts · ${me?.staff?.department ?? "department"}`
+            ? t("admin.staff.eyebrowAll")
+            : t("admin.staff.eyebrowDept", {
+                dept: me?.staff?.department ?? t("admin.staff.defaultDept"),
+              })
         }
-        title="Who can do what"
-        description="Each officer gets one role. The role decides which tools they see and what they can approve."
+        title={t("admin.staff.title")}
+        description={t("admin.staff.description")}
         action={
           <a href="#add" className={buttonVariants({ size: "lg" })}>
-            Add staff member
+            {t("admin.staff.addStaffButton")}
           </a>
         }
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>Staff</CardTitle>
+          <CardTitle>{t("admin.staff.cardTitle")}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {updateStaff.error && (
             <Alert variant="destructive">
-              <AlertDescription>{updateStaff.error.message}</AlertDescription>
+              <AlertDescription>{localizeApiError(updateStaff.error)}</AlertDescription>
             </Alert>
           )}
           <div className="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
             <Field>
-              <FieldLabel htmlFor="staff-search">Search</FieldLabel>
+              <FieldLabel htmlFor="staff-search">{t("admin.staff.searchLabel")}</FieldLabel>
               <Input
                 id="staff-search"
                 type="search"
-                placeholder="Name or email"
+                placeholder={t("admin.staff.searchPlaceholder")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -187,7 +193,7 @@ export function StaffPage() {
             {departmentOptions.length > 0 && (
               <SelectField
                 id="staff-department"
-                label="Department"
+                label={t("admin.staff.departmentLabel")}
                 items={departmentOptions}
                 value={effectiveDepartment}
                 onChange={setSelectedDept}
@@ -198,12 +204,12 @@ export function StaffPage() {
             <Table className="min-w-180">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Office</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Two-step sign-in</TableHead>
-                  <TableHead>Last active</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{t("admin.staff.colName")}</TableHead>
+                  <TableHead>{t("admin.staff.colOffice")}</TableHead>
+                  <TableHead>{t("admin.staff.colRole")}</TableHead>
+                  <TableHead>{t("admin.staff.colMfa")}</TableHead>
+                  <TableHead>{t("admin.staff.colLastActive")}</TableHead>
+                  <TableHead>{t("admin.staff.colStatus")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -221,17 +227,17 @@ export function StaffPage() {
                       <TableCell
                         className={member.mfa_enabled ? "text-primary" : "text-destructive"}
                       >
-                        {member.mfa_enabled ? "On" : "Not set up"}
+                        {member.mfa_enabled ? t("admin.staff.mfaOn") : t("admin.staff.mfaNotSetUp")}
                       </TableCell>
                       <TableCell>
                         {member.last_active_at
-                          ? formatColomboDateTime(member.last_active_at)
-                          : `Invited ${formatColomboDateTime(member.invited_at)}`}
+                          ? formatDateTime(member.last_active_at)
+                          : t("admin.staff.invitedAt", { date: formatDateTime(member.invited_at) })}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <span className={cn(suspended && "text-destructive")}>
-                            {member.status}
+                            {formatStatus(member.status)}
                           </span>
                           {!isSelf && (
                             <Button
@@ -246,7 +252,7 @@ export function StaffPage() {
                                 })
                               }
                             >
-                              {suspended ? "Activate" : "Suspend"}
+                              {suspended ? t("admin.staff.activate") : t("admin.staff.suspend")}
                             </Button>
                           )}
                         </div>
@@ -257,7 +263,9 @@ export function StaffPage() {
               </TableBody>
             </Table>
           ) : (
-            <Note>{staffList.isPending ? "Loading staff…" : "No matching staff accounts."}</Note>
+            <Note>
+              {staffList.isPending ? t("admin.staff.loadingStaff") : t("admin.staff.noStaffMatch")}
+            </Note>
           )}
         </CardContent>
       </Card>
@@ -265,18 +273,15 @@ export function StaffPage() {
       <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
         <Card>
           <CardHeader>
-            <CardTitle>Roles and what they allow</CardTitle>
-            <CardDescription>
-              No one can approve their own policy change. Auditors can read everything but change
-              nothing.
-            </CardDescription>
+            <CardTitle>{t("admin.staff.rolesTitle")}</CardTitle>
+            <CardDescription>{t("admin.staff.rolesDescription")}</CardDescription>
           </CardHeader>
           <CardContent>
             {allRoles.length > 0 ? (
               <Table className="min-w-160">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Permission</TableHead>
+                    <TableHead>{t("admin.staff.colPermission")}</TableHead>
                     {allRoles.map((role) => (
                       <TableHead key={role.role}>{role.label}</TableHead>
                     ))}
@@ -295,8 +300,8 @@ export function StaffPage() {
                             key={role.role}
                             className={cn(
                               grant &&
-                                grant !== "Own actions" &&
-                                grant !== "Own dept" &&
+                                grant !== ownActionsLabel &&
+                                grant !== ownDeptLabel &&
                                 "font-semibold text-primary",
                               !grant && "text-muted-foreground",
                             )}
@@ -310,37 +315,37 @@ export function StaffPage() {
                 </TableBody>
               </Table>
             ) : (
-              <Note>{rolesQuery.isPending ? "Loading roles…" : "Role matrix unavailable."}</Note>
+              <Note>
+                {rolesQuery.isPending
+                  ? t("admin.staff.loadingRoles")
+                  : t("admin.staff.rolesUnavailable")}
+              </Note>
             )}
           </CardContent>
         </Card>
 
         <Card id="add" className="self-start">
           <CardHeader>
-            <CardTitle>Add staff member</CardTitle>
-            <CardDescription>
-              Created in the government identity server. Two-step sign-in is required before first
-              use.
-            </CardDescription>
+            <CardTitle>{t("admin.staff.addTitle")}</CardTitle>
+            <CardDescription>{t("admin.staff.addDescription")}</CardDescription>
           </CardHeader>
           <form onSubmit={handleInvite} className="contents">
             <CardContent>
               <FieldGroup>
                 {inviteStaff.error && (
                   <Alert variant="destructive">
-                    <AlertDescription>{inviteStaff.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(inviteStaff.error)}</AlertDescription>
                   </Alert>
                 )}
                 {inviteStaff.data && (
                   <Alert role="status">
                     <AlertDescription>
-                      Invitation sent to {inviteStaff.data.email}. Status stays pending until first
-                      sign-in.
+                      {t("admin.staff.inviteSent", { email: inviteStaff.data.email })}
                     </AlertDescription>
                   </Alert>
                 )}
                 <Field>
-                  <FieldLabel htmlFor="new-name">Full name</FieldLabel>
+                  <FieldLabel htmlFor="new-name">{t("admin.staff.fullName")}</FieldLabel>
                   <Input
                     id="new-name"
                     name="name"
@@ -352,7 +357,7 @@ export function StaffPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="new-email">Official email</FieldLabel>
+                  <FieldLabel htmlFor="new-email">{t("admin.staff.officialEmail")}</FieldLabel>
                   <Input
                     id="new-email"
                     name="email"
@@ -365,12 +370,12 @@ export function StaffPage() {
                     onChange={(event) => setInviteEmail(event.target.value)}
                     placeholder="t.gunasekara@wildlife.gov.lk"
                   />
-                  <FieldDescription>Must be a gov.lk address.</FieldDescription>
+                  <FieldDescription>{t("admin.staff.govEmailHint")}</FieldDescription>
                 </Field>
                 {availableOffices.length > 0 && (
                   <SelectField
                     id="new-office"
-                    label="Department and office"
+                    label={t("admin.staff.deptAndOffice")}
                     items={availableOffices}
                     value={resolvedOffice}
                     onChange={setInviteOffice}
@@ -379,7 +384,7 @@ export function StaffPage() {
                 {availableRoles.length > 0 && (
                   <SelectField
                     id="new-role"
-                    label="Role"
+                    label={t("admin.staff.colRole")}
                     items={availableRoles}
                     value={resolvedRole}
                     onChange={setInviteRole}
@@ -393,7 +398,7 @@ export function StaffPage() {
                 size="lg"
                 disabled={inviteStaff.isPending || !resolvedOffice || !resolvedRole}
               >
-                {inviteStaff.isPending ? "Sending…" : "Send invitation"}
+                {inviteStaff.isPending ? t("admin.staff.sending") : t("admin.staff.sendInvitation")}
               </Button>
             </CardFooter>
           </form>

@@ -25,6 +25,8 @@ def _audit_details(ctx: CallContext, extra: dict[str, Any] | None = None) -> dic
         details["travellers"] = len(ctx.traveller_refs)
     if ctx.principal and ctx.principal.agent_client_id:
         details["agent"] = ctx.principal.agent_client_id
+    if ctx.principal and ctx.principal.assisted_by:
+        details["assisted_by"] = ctx.principal.assisted_by
     return {**details, **(extra or {})}
 
 
@@ -91,6 +93,22 @@ async def run_pipeline(session: AsyncSession, ctx: CallContext, execute: Execute
 
         if ctx.consent is not None and ctx.consent_item is not None:
             ctx.consent.used = {**ctx.consent.used, str(ctx.consent_item): True}
+
+        fee_lkr = 0
+        if not ctx.action.billed_on_completion:
+            meter = await record_fee(
+                session,
+                partner_id=ctx.partner_id,
+                channel=ctx.channel,
+                action=ctx.action.name,
+                ref_id=result.get("ref"),
+                billable=ctx.billable,
+                commit=False,
+            )
+            fee_lkr = meter.fee_lkr
+            result["fee_lkr"] = fee_lkr
+            span.set_attribute("cg.fee_lkr", fee_lkr)
+
         if ctx.action.booking and ctx.idempotency_key and ctx.partner_id:
             session.add(
                 IdempotencyKey(
@@ -99,7 +117,6 @@ async def run_pipeline(session: AsyncSession, ctx: CallContext, execute: Execute
                     response=result,
                 )
             )
-        await session.commit()
 
         actor_type, actor_id = ctx.actor
         await append_audit(
@@ -111,27 +128,21 @@ async def run_pipeline(session: AsyncSession, ctx: CallContext, execute: Execute
             resource=ctx.resource,
             outcome="allowed",
             details=_audit_details(ctx, {"ref": result.get("ref")}),
+            commit=False,
         )
-        if not ctx.action.billed_on_completion:
-            meter = await record_fee(
-                session,
-                partner_id=ctx.partner_id,
-                channel=ctx.channel,
-                action=ctx.action.name,
-                ref_id=result.get("ref"),
-                billable=ctx.billable,
+        # Single transaction for credential timestamp, booking row, consent consumption,
+        # idempotency record, fee meter event, and hash-chained audit entry.
+        await session.commit()
+
+        if fee_lkr:
+            await publish_event(
+                "meter.recorded",
+                {
+                    "partner_id": ctx.partner_id,
+                    "action": ctx.action.name,
+                    "fee_lkr": fee_lkr,
+                },
             )
-            result["fee_lkr"] = meter.fee_lkr
-            span.set_attribute("cg.fee_lkr", meter.fee_lkr)
-            if meter.fee_lkr:
-                await publish_event(
-                    "meter.recorded",
-                    {
-                        "partner_id": ctx.partner_id,
-                        "action": ctx.action.name,
-                        "fee_lkr": meter.fee_lkr,
-                    },
-                )
         await publish_event("audit.appended", {"action": ctx.action.name})
         if ctx.action.event:
             await publish_event(

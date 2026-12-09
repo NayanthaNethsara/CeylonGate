@@ -139,16 +139,6 @@ async def test_context_summarization_and_scoped_shared_memory(gateway: Gateway) 
     assert "Turn 0" in summary
     assert "Turn 3" in summary
 
-    await store.upsert_active_request(
-        owner,
-        {
-            "task_id": "tsk_shared_1",
-            "skill": "group_permit_request",
-            "state": "completed",
-            "start_time": "07:30",
-            "permit_nos": ["WLP-1", "WLP-2"],
-        },
-    )
     await store.record_trip_fact(owner, {"type": "railways.book_seats", "summary": "Kandy->Ella"})
 
     # New session does NOT copy old raw transcripts, only scoped memory
@@ -158,8 +148,6 @@ async def test_context_summarization_and_scoped_shared_memory(gateway: Gateway) 
 
     memory = await store.get_or_create_memory(owner)
     formatted = format_shared_memory(memory)
-    assert "tsk_shared_1" in formatted
-    assert "WLP-1,WLP-2" in formatted
     assert "Kandy->Ella" in formatted
 
 
@@ -218,3 +206,71 @@ async def test_thought_parts_are_excluded_from_citizen_reply(
     reply, _sid, _trace, _pending = await runtime_mod.citizen_turn("903450342V", "hi", "en", None)
     assert reply == "Hello! How can I help you today?"
     assert "citizen_coordinator" not in reply
+
+
+async def test_pdpa_citizen_data_export(gateway: Gateway) -> None:
+    from tests.system import as_citizen
+
+    citizen_headers = await gateway.citizen()
+    nic = "903450342V"
+    owner = user_ref(nic)
+
+    # Seed chat message, trip fact, notification, and a booking.
+    session_row, _vault = await store.get_or_create_session(nic, "en", None)
+    await store.append_message(session_row.id, "user", "Need a train to Ella")
+    await store.record_trip_fact(owner, {"type": "railways.book_seats", "summary": "Kandy->Ella"})
+    await gateway.internal(
+        "POST",
+        "/internal/citizen/tools/railways.book_seats",
+        json={"args": {"run_id": RUN, "travellers": [nic]}},
+        actor=as_citizen(nic),
+    )
+
+    # Seed a different citizen's session to verify strict tenant isolation.
+    other_session, _ = await store.get_or_create_session("951234567V", "en", None)
+    await store.append_message(other_session.id, "user", "Other citizen secret chat")
+
+    unauth = await gateway.portal.get("/citizen/export")
+    assert unauth.status_code == 401
+
+    staff_resp = await gateway.portal.get(
+        "/citizen/export", headers=await gateway.staff("k.perera@wildlife.gov.lk")
+    )
+    assert staff_resp.status_code == 403
+
+    export_resp = await gateway.portal.get("/citizen/export", headers=citizen_headers)
+    assert export_resp.status_code == 200, export_resp.text
+    assert 'filename="ceylongate-my-data.json"' in export_resp.headers.get(
+        "content-disposition", ""
+    )
+
+    data = export_resp.json()
+    for key in (
+        "exported_at",
+        "schema_version",
+        "legal_basis",
+        "profile",
+        "bookings",
+        "consents",
+        "requests",
+        "notifications",
+        "chats",
+        "assistant_memory",
+        "activity_log",
+    ):
+        assert key in data
+
+    assert "Personal Data Protection Act" in data["legal_basis"]
+    assert data["profile"]["name"] == "Nimal Perera"
+    assert len(data["bookings"]) >= 1
+    assert any(
+        chat["session_id"] == session_row.id
+        and any(msg["content"] == "Need a train to Ella" for msg in chat["messages"])
+        for chat in data["chats"]
+    )
+    assert all("sealed_vault" not in chat for chat in data["chats"])
+    assert all(chat["session_id"] != other_session.id for chat in data["chats"])
+    assert data["assistant_memory"]["trip_facts"][0]["summary"] == "Kandy->Ella"
+    assert any(entry["action"] == "railways.book_seats" for entry in data["activity_log"])
+    assert data["limits"] == {"notifications": 500, "activity_log": 500}
+    assert data["truncated"] == {"notifications": False, "activity_log": False}

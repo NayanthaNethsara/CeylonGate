@@ -6,25 +6,37 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from cg_common.config import get_settings
+from cg_common.errors import CGError
 from cg_common.ids import user_ref
 from google.adk.events import Event
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import citizen
+from cg_portal.citizen_ai.background import prepare_counter_offer, settle_booking
 from cg_portal.citizen_ai.guardrails import (
-    ModelArmorClient,
     build_adk_callbacks,
+    build_safety_client,
     check_user_input,
     localized_refusal,
 )
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
 from cg_portal.citizen_ai.model import get_model
 from cg_portal.citizen_ai.nodes import build_citizen_workflow
-from cg_portal.citizen_ai.notifications import send_mock_email
+from cg_portal.citizen_ai.notifications import add_notification, queue_notification
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
+from cg_portal.citizen_ai.requests import (
+    GROUP_PERMIT,
+    REFUND,
+    apply_update,
+    format_requests,
+    list_requests,
+    note_text,
+    open_request,
+)
 from cg_portal.citizen_ai.tools import (
     ToolContext,
     call_citizen_a2a,
@@ -32,13 +44,12 @@ from cg_portal.citizen_ai.tools import (
     parse_a2a_task,
 )
 from cg_portal.clients import gateway, sovereign
-from cg_portal.models import CitizenMessage
+from cg_portal.models import CitizenMessage, CitizenTask
 
 logger = logging.getLogger(__name__)
 
 APP_NAME = "ceylongate-citizen"
 COLOMBO_TZ = ZoneInfo("Asia/Colombo")
-_adk_sessions = InMemorySessionService()
 
 FALLBACK_MESSAGES: dict[str, dict[str, str]] = {
     "offline": {
@@ -72,35 +83,46 @@ def _fallback_text(language: str, kind: str) -> str:
     return messages.get(language, messages["en"])
 
 
-async def _ensure_adk_session(
+async def _adk_session_for_turn(
     user_id: str, session_id: str, prior_messages: list[CitizenMessage]
-) -> None:
-    existing = await _adk_sessions.get_session(
-        app_name=APP_NAME, user_id=user_id, session_id=session_id
-    )
-    if existing is not None:
-        return
-    created = await _adk_sessions.create_session(
+) -> InMemorySessionService:
+    """Build this turn's ADK session from the stored messages.
+
+    The database is the only record of a conversation: nothing is kept in process memory
+    between turns, so any copy of the portal can take the next turn, a restart loses nothing,
+    and updates written to the stored messages (such as government replies) are seen next turn.
+    """
+    sessions = InMemorySessionService()
+    created = await sessions.create_session(
         app_name=APP_NAME, user_id=user_id, session_id=session_id
     )
     for msg in prior_messages:
         role = "user" if msg.role == "user" else "model"
         author = "user" if msg.role == "user" else "citizen_coordinator"
-        await _adk_sessions.append_event(
+        await sessions.append_event(
             created,
             Event(
                 author=author,
                 content=types.Content(role=role, parts=[types.Part(text=msg.content)]),
             ),
         )
+    return sessions
 
 
 async def citizen_turn(
-    nic: str, message: str, language: str, session_id: str | None
+    nic: str,
+    message: str,
+    language: str,
+    session_id: str | None,
+    *,
+    assisted_by: str | None = None,
 ) -> tuple[str, str, list[dict[str, str]], list[PendingBooking]]:
     """Run one citizen turn with guardrails, PII vaulting, ADK agents, and DB persistence."""
     settings = get_settings()
-    if settings.citizen_model_provider == "gemini" and not settings.google_api_key:
+    provider = settings.model_provider("CITIZEN")
+    if (provider == "gemini" and not settings.google_api_key) or (
+        provider == "vllm" and not settings.model_url("CITIZEN")
+    ):
         return (
             _fallback_text(language, "offline"),
             session_id or "offline",
@@ -112,7 +134,7 @@ async def citizen_turn(
     owner_ref = user_ref(nic)
     memory = await store.get_or_create_memory(owner_ref, language)
 
-    armor = ModelArmorClient()
+    armor = build_safety_client()
     verdict = check_user_input(message)
     if verdict.allowed:
         verdict = await armor.check_prompt(message)
@@ -131,11 +153,22 @@ async def citizen_turn(
     summary_block, recent_messages = await compact_session_context(
         session_row, vault, settings.citizen_recent_message_window
     )
-    memory_block = format_shared_memory(memory)
+    # Read fresh every turn, so the assistant answers from the current record, never from
+    # what an earlier turn said.
+    requests_block = format_requests(await list_requests(owner_ref))
+    memory_block = "\n".join(
+        part for part in (format_shared_memory(memory), requests_block) if part
+    )
     prior_messages = recent_messages[:-1] if recent_messages else []
-    await _ensure_adk_session(owner_ref, session_row.id, prior_messages)
+    adk_sessions = await _adk_session_for_turn(owner_ref, session_row.id, prior_messages)
 
-    ctx = ToolContext(nic=nic, session_id=session_row.id, language=language, vault=vault)
+    ctx = ToolContext(
+        nic=nic,
+        session_id=session_row.id,
+        language=language,
+        vault=vault,
+        assisted_by=assisted_by,
+    )
     callbacks = build_adk_callbacks(ctx, armor_client=armor)
     today_colombo = datetime.now(COLOMBO_TZ).strftime("%Y-%m-%d (%A)")
     workflow = build_citizen_workflow(
@@ -148,7 +181,7 @@ async def citizen_turn(
         callbacks=callbacks,
         max_iterations=settings.citizen_max_loop_iterations,
     )
-    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=_adk_sessions)
+    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=adk_sessions)
     reply = ""
     try:
         async for event in runner.run_async(
@@ -190,104 +223,188 @@ async def citizen_turn(
     return reply, session_row.id, ctx.trace, pending
 
 
+async def submit_group_safari_request(
+    nic: str,
+    *,
+    block_id: str,
+    on_date: str,
+    jeeps: int,
+    preferred_start: str = "06:00",
+    summary: str | None = None,
+    session_id: str | None = None,
+    assisted_by: str | None = None,
+) -> dict[str, Any]:
+    """Submit an async multi-jeep group safari request via A2A and update scoped memory."""
+    owner_ref = user_ref(nic)
+    clean_block = block_id.strip()
+    clean_start = preferred_start.strip() or "06:00"
+    resolved_summary = (
+        summary.strip()
+        if summary
+        else f"Group safari request: {jeeps} jeep(s) at {clean_block} on {on_date} ({clean_start})"
+    )
+    rpc = await call_citizen_a2a(
+        nic,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": str(uuid.uuid4()),
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {
+                            "data": {
+                                "skill": "group_permit_request",
+                                "block": clean_block,
+                                "date": on_date,
+                                "jeeps": jeeps,
+                                "preferred_start": clean_start,
+                            }
+                        }
+                    ],
+                }
+            },
+        },
+        assisted_by=assisted_by,
+    )
+    parsed = parse_a2a_task(rpc)
+    if parsed.get("error"):
+        raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A request failed"))
+    if parsed.get("task_id"):
+        await open_request(
+            owner_ref=owner_ref,
+            kind=GROUP_PERMIT,
+            external_ref=str(parsed["task_id"]),
+            title=f"Group safari: {jeeps} jeep(s) at {clean_block} on {on_date}",
+            detail={
+                "block": clean_block,
+                "date": on_date,
+                "jeeps": jeeps,
+                "start_time": clean_start,
+            },
+            state=str(parsed.get("state") or "working"),
+            status_message=parsed.get("message") or resolved_summary,
+            session_id=session_id,
+            language=await _language(owner_ref),
+        )
+    await queue_notification(
+        owner_ref,
+        "a2a.submitted",
+        "Group safari request sent to Wildlife Warden",
+        f"{resolved_summary}\nCurrent status: {parsed.get('state')}",
+        ref_id=parsed.get("task_id"),
+    )
+    return {**parsed, "fee_lkr": 0}
+
+
+async def reply_group_safari_request(
+    nic: str,
+    *,
+    task_id: str,
+    accept: bool,
+    summary: str | None = None,
+    session_id: str | None = None,
+    assisted_by: str | None = None,
+) -> dict[str, Any]:
+    """Accept or decline a wildlife warden's counter-offer start time via A2A."""
+    owner_ref = user_ref(nic)
+    clean_task = task_id.strip()
+    resolved_summary = (
+        summary.strip()
+        if summary
+        else (f"{'Accepted' if accept else 'Declined'} group safari offer for {clean_task}")
+    )
+    current = parse_a2a_task(
+        await call_citizen_a2a(
+            nic,
+            {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": clean_task}},
+            assisted_by=assisted_by,
+        )
+    )
+    message: dict[str, Any] = {
+        "messageId": str(uuid.uuid4()),
+        "role": "ROLE_USER",
+        "taskId": clean_task,
+        "parts": [{"data": {"accept": bool(accept)}}],
+    }
+    if current.get("context_id"):
+        message["contextId"] = current["context_id"]
+    rpc = await call_citizen_a2a(
+        nic,
+        {"jsonrpc": "2.0", "id": 2, "method": "SendMessage", "params": {"message": message}},
+        assisted_by=assisted_by,
+    )
+    parsed = parse_a2a_task(rpc)
+    if parsed.get("error"):
+        raise CGError("UPSTREAM_ERROR", str(parsed.get("message") or "A2A reply failed"))
+    outcome = parsed.get("outcome") or {}
+    detail: dict[str, Any] = {"accepted": bool(accept)}
+    if outcome.get("start_time"):
+        detail["start_time"] = outcome["start_time"]
+    if outcome.get("permit_nos"):
+        detail["permit_nos"] = list(outcome["permit_nos"])
+    await apply_update(
+        kind=GROUP_PERMIT,
+        external_ref=clean_task,
+        state=str(parsed.get("state") or "working"),
+        status_message=parsed.get("message") or resolved_summary,
+        detail=detail,
+        from_citizen=True,
+    )
+    await queue_notification(
+        owner_ref,
+        "a2a.updated",
+        f"Group safari request {parsed.get('state')}",
+        f"{resolved_summary}\nStatus: {parsed.get('message') or parsed.get('state')}",
+        ref_id=clean_task,
+    )
+    return {**parsed, "fee_lkr": 0}
+
+
 async def _dispatch_confirmed(
-    nic: str, owner_ref: str, session_id: str, tool: str, args: dict[str, Any], summary: str
+    nic: str,
+    owner_ref: str,
+    session_id: str,
+    tool: str,
+    args: dict[str, Any],
+    summary: str,
+    *,
+    assisted_by: str | None = None,
 ) -> dict[str, Any]:
     if tool == "a2a.group_permit_request":
-        rpc = await call_citizen_a2a(
+        return await submit_group_safari_request(
             nic,
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": str(uuid.uuid4()),
-                        "role": "ROLE_USER",
-                        "parts": [{"data": {"skill": "group_permit_request", **args}}],
-                    }
-                },
-            },
+            block_id=str(args.get("block", "")),
+            on_date=str(args.get("date", "")),
+            jeeps=int(args.get("jeeps", 1)),
+            preferred_start=str(args.get("preferred_start", "06:00")),
+            summary=summary,
+            session_id=session_id,
+            assisted_by=assisted_by,
         )
-        parsed = parse_a2a_task(rpc)
-        await store.upsert_active_request(
-            owner_ref,
-            {
-                "task_id": parsed.get("task_id"),
-                "skill": "group_permit_request",
-                "state": parsed.get("state"),
-                "status_message": parsed.get("message") or summary,
-            },
-        )
-        await store.append_message(
-            session_id,
-            "system",
-            f"Submitted group safari request ({parsed.get('state')}): {summary}",
-        )
-        await send_mock_email(
-            owner_ref,
-            "a2a.submitted",
-            "Group safari request sent to Wildlife Warden",
-            f"{summary}\nCurrent status: {parsed.get('state')}",
-            ref_id=parsed.get("task_id"),
-        )
-        return {**parsed, "fee_lkr": 0}
 
     if tool == "a2a.group_permit_reply":
-        task_id = str(args["task_id"])
-        current = parse_a2a_task(
-            await call_citizen_a2a(
-                nic, {"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": task_id}}
-            )
-        )
-        message: dict[str, Any] = {
-            "messageId": str(uuid.uuid4()),
-            "role": "ROLE_USER",
-            "taskId": task_id,
-            "parts": [{"data": {"accept": bool(args["accept"])}}],
-        }
-        if current.get("context_id"):
-            message["contextId"] = current["context_id"]
-        rpc = await call_citizen_a2a(
+        return await reply_group_safari_request(
             nic,
-            {"jsonrpc": "2.0", "id": 2, "method": "SendMessage", "params": {"message": message}},
+            task_id=str(args["task_id"]),
+            accept=bool(args["accept"]),
+            summary=summary,
+            session_id=session_id,
+            assisted_by=assisted_by,
         )
-        parsed = parse_a2a_task(rpc)
-        outcome = parsed.get("outcome") or {}
-        await store.upsert_active_request(
-            owner_ref,
-            {
-                "task_id": task_id,
-                "skill": "group_permit_request",
-                "state": parsed.get("state"),
-                "status_message": parsed.get("message") or summary,
-                "start_time": outcome.get("start_time"),
-                "permit_nos": outcome.get("permit_nos", []),
-            },
-        )
-        await store.append_message(
-            session_id,
-            "system",
-            f"Group safari decision confirmed ({parsed.get('state')}): {summary}",
-        )
-        await send_mock_email(
-            owner_ref,
-            "a2a.updated",
-            f"Group safari request {parsed.get('state')}",
-            f"{summary}\nStatus: {parsed.get('message') or parsed.get('state')}",
-            ref_id=task_id,
-        )
-        return {**parsed, "fee_lkr": 0}
 
     if tool == "wildlife.refund":
         result = await gateway(
             "POST",
             "/internal/wildlife/refunds",
-            actor=citizen(nic),
+            actor=citizen(nic, assisted_by=assisted_by),
             json=args,
         )
         await store.record_trip_fact(owner_ref, {"type": "refund", "summary": summary})
-        await send_mock_email(
+        await open_refund_request(owner_ref, result, session_id=session_id)
+        await queue_notification(
             owner_ref,
             "refund.requested",
             "Wildlife closure refund recorded",
@@ -297,6 +414,8 @@ async def _dispatch_confirmed(
         return result
 
     if tool == "consent.withdraw":
+        if assisted_by:
+            raise CGError("FORBIDDEN", "Consent changes must be made by the citizen directly.")
         consent_id = str(args["consent_id"])
         result = await gateway(
             "POST",
@@ -304,7 +423,7 @@ async def _dispatch_confirmed(
             actor=citizen(nic),
         )
         await store.record_trip_fact(owner_ref, {"type": "consent_withdrawn", "summary": summary})
-        await send_mock_email(
+        await queue_notification(
             owner_ref,
             "consent.withdrawn",
             "Business permission withdrawn",
@@ -313,10 +432,10 @@ async def _dispatch_confirmed(
         )
         return result
 
-    result = await call_gateway_mcp_tool(nic, tool, args)
+    result = await call_gateway_mcp_tool(nic, tool, args, assisted_by=assisted_by)
     await store.record_trip_fact(owner_ref, {"type": tool, "summary": summary})
     ref_id = result.get("pnr") or result.get("permit_no") or result.get("booking_id")
-    await send_mock_email(
+    await queue_notification(
         owner_ref,
         "booking.confirmed",
         f"CeylonGate update: {tool}",
@@ -326,15 +445,69 @@ async def _dispatch_confirmed(
     return result
 
 
-async def confirm_booking(nic: str, session_id: str, booking_id: str) -> dict[str, Any]:
+async def confirm_booking(
+    nic: str, session_id: str, booking_id: str, *, assisted_by: str | None = None
+) -> dict[str, Any]:
     """Claim a prepared proposal and execute it on the citizen's behalf."""
     row, args = await store.pop_pending_action(nic, session_id, booking_id, "confirmed")
-    return await _dispatch_confirmed(nic, row.user_ref, session_id, row.tool, args, row.summary)
+    result = await _dispatch_confirmed(
+        nic,
+        row.user_ref,
+        session_id,
+        row.tool,
+        args,
+        row.summary,
+        assisted_by=assisted_by,
+    )
+    await settle_booking(row.user_ref, args.get("booking_id") or args.get("permit_no"))
+    return result
 
 
 async def cancel_booking(nic: str, session_id: str, booking_id: str) -> None:
     """Cancel a waiting confirmation proposal."""
     await store.pop_pending_action(nic, session_id, booking_id, "cancelled")
+
+
+async def _language(owner_ref: str) -> str:
+    memory = await store.get_or_create_memory(owner_ref)
+    return memory.preferred_language or "en"
+
+
+async def open_refund_request(
+    owner_ref: str, refund: dict[str, Any], *, session_id: str | None = None
+) -> None:
+    """Record a closure refund the gateway accepted, so the citizen and the assistant can follow
+    it until the warden decides."""
+    if not refund.get("refund_id"):
+        return
+    permit_no = str(refund.get("permit_no", ""))
+    await open_request(
+        owner_ref=owner_ref,
+        kind=REFUND,
+        external_ref=str(refund["refund_id"]),
+        title=f"Closure refund for permit {permit_no}",
+        detail={"permit_no": permit_no, "reason": refund.get("reason", "")},
+        state=str(refund.get("status") or "pending"),
+        session_id=session_id,
+        language=await _language(owner_ref),
+    )
+
+
+async def _notify_update(
+    session: AsyncSession | None,
+    owner_ref: str,
+    event_type: str,
+    subject: str,
+    text: str,
+    ref_id: str,
+    task: CitizenTask | None,
+) -> None:
+    """Email every update; text as well when the citizen must act or the request is decided."""
+    sms = text if task is not None and task.waiting_on in ("citizen", "none") else None
+    if session is None:
+        await queue_notification(owner_ref, event_type, subject, text, ref_id=ref_id, sms=sms)
+    else:
+        add_notification(session, owner_ref, event_type, subject, text, ref_id=ref_id, sms=sms)
 
 
 async def handle_a2a_async_update(
@@ -344,56 +517,69 @@ async def handle_a2a_async_update(
     case_id: str,
     state: str,
     status_message: str | None,
+    *,
+    session: AsyncSession | None = None,
 ) -> dict[str, Any]:
-    """Update shared memory, session context, and mock email on async A2A events."""
-    entry: dict[str, Any] = {
-        "task_id": task_id,
-        "skill": skill,
-        "case_id": case_id,
-        "state": state,
-        "status_message": status_message or "",
-    }
+    """A government agent moved a citizen's task: update the request, note it in the citizen's
+    chat, and message them. Given the stream consumer's `session`, the message is queued in the
+    transaction that marks the event handled, so a redelivered event sends nothing twice."""
+    detail: dict[str, Any] = {}
     try:
-        detail = await sovereign("GET", f"/internal/cases/{case_id}")
-        if isinstance(detail, dict):
-            req = detail.get("request") or {}
+        case = await sovereign("GET", f"/internal/cases/{case_id}")
+        if isinstance(case, dict):
+            req = case.get("request") or {}
             if req.get("offered_start") or req.get("preferred_start"):
-                entry["start_time"] = req.get("offered_start") or req.get("preferred_start")
+                detail["start_time"] = req.get("offered_start") or req.get("preferred_start")
             if req.get("permit_nos"):
-                entry["permit_nos"] = req.get("permit_nos")
+                detail["permit_nos"] = req.get("permit_nos")
     except Exception:
-        pass
+        logger.warning("case %s detail unavailable; updating without it", case_id)
 
-    await store.upsert_active_request(owner_ref, entry)
-    session_row = await store.latest_session_for_user(owner_ref)
-    note_parts = [f"Government update for {skill} ({state})"]
-    if status_message:
-        note_parts.append(status_message)
-    if entry.get("start_time"):
-        note_parts.append(f"Start time: {entry['start_time']}")
-    if entry.get("permit_nos"):
-        note_parts.append(f"Permits: {', '.join(entry['permit_nos'])}")
-    update_text = " · ".join(note_parts)
-
-    if session_row is not None:
-        await store.append_message(session_row.id, "system", update_text)
-        existing = await _adk_sessions.get_session(
-            app_name=APP_NAME, user_id=session_row.user_ref, session_id=session_row.id
-        )
-        if existing is not None:
-            await _adk_sessions.append_event(
-                existing,
-                Event(
-                    author="citizen_coordinator",
-                    content=types.Content(role="model", parts=[types.Part(text=update_text)]),
-                ),
-            )
-
-    email = await send_mock_email(
+    task = await apply_update(
+        kind=GROUP_PERMIT,
+        external_ref=task_id,
+        state=state,
+        status_message=status_message or "",
+        detail=detail,
+        db=session,
+    )
+    if task is not None and task.state == "expired" and state == "rejected":
+        return {"updated": False, "task_id": task_id, "state": task.state}
+    if task is not None:
+        await prepare_counter_offer(owner_ref, task, session=session)
+    text = (note_text(task) if task else None) or " · ".join(
+        part for part in (f"Government update for {skill} ({state})", status_message) if part
+    )
+    await _notify_update(
+        session,
         owner_ref,
         "a2a.updated",
         f"Government update: {skill} ({state})",
-        update_text,
-        ref_id=task_id,
+        text,
+        task_id,
+        task,
     )
-    return {"updated": True, "task_id": task_id, "state": state, "email_id": email["id"]}
+    return {"updated": task is not None, "task_id": task_id, "state": state}
+
+
+async def handle_refund_decided(
+    owner_ref: str,
+    refund_id: str,
+    permit_no: str,
+    status: str,
+    *,
+    session: AsyncSession | None = None,
+) -> dict[str, Any]:
+    """The warden decided a closure refund: update the request, note it in chat, and message."""
+    task = await apply_update(kind=REFUND, external_ref=refund_id, state=status, db=session)
+    text = (note_text(task) if task else None) or f"Refund for permit {permit_no}: {status}"
+    await _notify_update(
+        session,
+        owner_ref,
+        "refund.decided",
+        f"Wildlife closure refund {status}",
+        text,
+        refund_id,
+        task,
+    )
+    return {"updated": task is not None, "refund_id": refund_id}

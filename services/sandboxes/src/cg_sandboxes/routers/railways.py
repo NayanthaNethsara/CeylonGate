@@ -121,9 +121,10 @@ async def list_bookings(
     status: str | None = None,
     channel: str | None = None,
     pnr: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
 ) -> list[RailBookingListItem]:
     return await ops.list_bookings(
-        session, train_no=train_no, status=status, channel=channel, pnr=pnr
+        session, train_no=train_no, status=status, channel=channel, pnr=pnr, limit=limit
     )
 
 

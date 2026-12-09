@@ -1,22 +1,23 @@
-import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from cg_common.cache import get_cache
 from cg_common.config import get_settings
 from cg_common.errors import CGError
+from cg_common.jobs import start_jobs, stop_jobs
 from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_portal.db import get_database
-from cg_portal.demand import scan
-from cg_portal.policies import apply_due_changes, push_values
+from cg_portal.jobs import JOBS, consumers
+from cg_portal.policies import push_values
 from cg_portal.routers import (
     admin_partners,
     admin_policies,
     admin_staff,
+    assist,
     auditor,
     citizen,
     command_box,
@@ -24,6 +25,7 @@ from cg_portal.routers import (
     home,
     me,
     officer_mcp,
+    public,
     railways,
     supervisor,
     workbench,
@@ -31,22 +33,6 @@ from cg_portal.routers import (
 from cg_portal.seed import is_seeded, reset_and_seed
 
 logger = logging.getLogger(__name__)
-DEMAND_INTERVAL_SECONDS = 30
-POLICY_INTERVAL_SECONDS = 60
-
-
-async def _every(seconds: int, job: str) -> None:
-    while True:
-        await asyncio.sleep(seconds)
-        try:
-            async with get_database().session() as session:
-                if job == "demand":
-                    await scan(session)
-                else:
-                    await apply_due_changes(session)
-                    await push_values(session)
-        except CGError as error:
-            logger.warning("%s job skipped: %s", job, error.message)
 
 
 @asynccontextmanager
@@ -63,15 +49,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             await push_values(session)
         except CGError as error:
             logger.warning("policy values not pushed at start-up: %s", error.message)
-    jobs = [
-        asyncio.create_task(_every(DEMAND_INTERVAL_SECONDS, "demand")),
-        asyncio.create_task(_every(POLICY_INTERVAL_SECONDS, "policies")),
-    ]
+    jobs = start_jobs(database, JOBS, consumers()) if get_settings().run_workers else []
     yield
-    for job in jobs:
-        job.cancel()
-        with suppress(asyncio.CancelledError):
-            await job
+    await stop_jobs(jobs)
     await cache.aclose()
     await database.dispose()
 
@@ -103,6 +83,7 @@ for module in (
     citizen,
     events,
     officer_mcp,
+    public,
+    assist,
 ):
     app.include_router(module.router)
-app.include_router(citizen.internal_router)

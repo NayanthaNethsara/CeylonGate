@@ -57,6 +57,22 @@ class WildlifeRepository:
     async def get_permit(self, permit_no: str) -> Permit | None:
         return await self.session.get(Permit, permit_no)
 
+    async def get_permit_by_idempotency_key(self, idempotency_key: str) -> Permit | None:
+        return await self.session.scalar(
+            select(Permit).where(Permit.idempotency_key == idempotency_key)
+        )
+
+    async def list_permits(self, status: str | None = None, limit: int = 100) -> list[Permit]:
+        query = select(Permit).order_by(Permit.created_at.desc()).limit(limit)
+        if status is not None:
+            query = (
+                select(Permit)
+                .where(Permit.status == status)
+                .order_by(Permit.created_at.desc())
+                .limit(limit)
+            )
+        return list(await self.session.scalars(query))
+
     async def list_affected_permits(
         self, block_id: str, date_from: date, date_to: date
     ) -> list[Permit]:

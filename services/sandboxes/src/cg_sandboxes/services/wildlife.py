@@ -25,6 +25,7 @@ from cg_sandboxes.schemas.wildlife import (
     ParkOut,
     PermitDetailOut,
     PermitIn,
+    PermitListItem,
     PermitOut,
     PermitRescheduleIn,
     RefundDecisionIn,
@@ -81,6 +82,19 @@ def _slot_out(slot: Slot, block: Block, release_hours: int) -> SlotOut:
 
 async def _issue_permit(session: AsyncSession, body: PermitIn) -> Permit:
     repo = WildlifeRepository(session)
+    if body.idempotency_key:
+        existing = await repo.get_permit_by_idempotency_key(body.idempotency_key)
+        if existing is not None:
+            if (
+                existing.slot_id,
+                existing.pax,
+                existing.channel,
+                list(existing.traveller_ids or []),
+            ) != (body.slot_id, body.pax, body.channel, body.travellers):
+                raise CGError(
+                    "CONFLICT", "Idempotency key already used with different permit details"
+                )
+            return existing
     slot = await repo.get_slot_for_update(body.slot_id)
     if slot is None:
         raise CGError("NOT_FOUND", f"Slot {body.slot_id} not found")
@@ -114,6 +128,7 @@ async def _issue_permit(session: AsyncSession, body: PermitIn) -> Permit:
         fee_lkr=fee_lkr,
         traveller_ids=body.travellers,
         channel=body.channel,
+        idempotency_key=body.idempotency_key,
     )
     repo.add_permit(permit)
     return permit
@@ -205,6 +220,25 @@ async def issue_and_commit_permit(session: AsyncSession, body: PermitIn) -> Perm
     permit = await _issue_permit(session, body)
     await WildlifeRepository(session).commit()
     return PermitOut.model_validate(permit, from_attributes=True)
+
+
+async def list_permits(
+    session: AsyncSession, status: str | None = None, limit: int = 100
+) -> list[PermitListItem]:
+    rows = await WildlifeRepository(session).list_permits(status=status, limit=limit)
+    return [
+        PermitListItem(
+            permit_no=row.permit_no,
+            slot_id=row.slot_id,
+            pax=row.pax,
+            fee_lkr=row.fee_lkr,
+            channel=row.channel,
+            status=row.status,
+            group_request=bool(row.traveller_ids and str(row.traveller_ids[0]).startswith("GRP-")),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
 
 
 async def get_affected_permits(

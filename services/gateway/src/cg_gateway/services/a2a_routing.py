@@ -29,19 +29,12 @@ STATE_NAMES = {
 
 A2A_VERSION = "1.0"
 _transport: httpx.AsyncBaseTransport | None = None
-_portal_transport: httpx.AsyncBaseTransport | None = None
 
 
 def use_sovereign_transport(transport: httpx.AsyncBaseTransport | None) -> None:
     """Inject a custom httpx transport for sovereign agent calls in tests."""
     global _transport
     _transport = transport
-
-
-def use_portal_transport(transport: httpx.AsyncBaseTransport | None) -> None:
-    """Inject a custom httpx transport for gov portal callbacks in tests."""
-    global _portal_transport
-    _portal_transport = transport
 
 
 async def forward_sovereign(body: dict[str, Any]) -> dict[str, Any]:
@@ -73,23 +66,6 @@ async def fetch_agent_card() -> dict[str, Any]:
     if not response.is_success:
         raise CGError("UPSTREAM_ERROR", "Agent card unavailable")
     return response.json()
-
-
-async def notify_portal_a2a(payload: dict[str, Any]) -> int | None:
-    """Push a citizen A2A task update to the government portal API."""
-    settings = get_settings()
-    try:
-        async with httpx.AsyncClient(
-            base_url=settings.gov_portal_api_url, timeout=10.0, transport=_portal_transport
-        ) as client:
-            response = await client.post(
-                "/internal/citizen/a2a-update",
-                json=payload,
-                headers=internal_headers("gateway"),
-            )
-            return response.status_code
-    except httpx.HTTPError:
-        return None
 
 
 def rpc_error(rpc_id: Any, error: CGError) -> dict[str, Any]:
@@ -188,6 +164,9 @@ async def sync_route(
     route: A2ARoute,
     state: str,
     message: str | None,
+    *,
+    commit: bool = True,
+    publish: bool = True,
 ) -> None:
     """Persist A2A route state, record completion fees, and publish SSE events."""
     route.status = state
@@ -197,7 +176,10 @@ async def sync_route(
     billable = state == "completed" and not route.billed and not route.partner_id.startswith("usr_")
     if billable:
         route.billed = True
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     if billable:
         await record_fee(
             session,
@@ -205,13 +187,15 @@ async def sync_route(
             channel="partner",
             action=SKILL_ACTIONS[route.skill],
             ref_id=route.task_id,
+            commit=commit,
         )
-    await publish_event(
-        "case.updated",
-        {
-            "partner_id": route.partner_id,
-            "task_id": route.task_id,
-            "state": state,
-            "skill": route.skill,
-        },
-    )
+    if publish:
+        await publish_event(
+            "case.updated",
+            {
+                "partner_id": route.partner_id,
+                "task_id": route.task_id,
+                "state": state,
+                "skill": route.skill,
+            },
+        )

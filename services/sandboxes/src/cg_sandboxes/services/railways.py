@@ -438,6 +438,29 @@ async def affected_bookings(
 
 
 async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
+    if body.idempotency_key:
+        existing = await session.scalar(
+            select(RailBooking).where(RailBooking.idempotency_key == body.idempotency_key)
+        )
+        if existing is not None:
+            if (existing.run_id, existing.channel, list(existing.traveller_ids or [])) != (
+                body.run_id,
+                body.channel,
+                body.travellers,
+            ):
+                raise CGError(
+                    "CONFLICT", "Idempotency key already used with different booking details"
+                )
+            return BookingOut(
+                pnr=existing.pnr,
+                run_id=existing.run_id,
+                seats=existing.seats,
+                coach=existing.coach,
+                seat_numbers=list(existing.seat_numbers or []),
+                fare_lkr=existing.fare_lkr,
+                channel=existing.channel,
+                status=existing.status,
+            )
     run, train = await _load_run(session, body.run_id, lock=True)
     if run.status == "cancelled":
         raise CGError("RUN_CANCELLED", f"Train {train.train_no} on {run.date} is cancelled")
@@ -470,6 +493,7 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
         fare_lkr=fare_lkr,
         traveller_ids=body.travellers,
         channel=body.channel,
+        idempotency_key=body.idempotency_key,
     )
     session.add(booking)
     await session.commit()
@@ -492,6 +516,7 @@ async def list_bookings(
     status: str | None = None,
     channel: str | None = None,
     pnr: str | None = None,
+    limit: int = 100,
 ) -> list[RailBookingListItem]:
     query = (
         select(RailBooking, Run, Train)
@@ -506,7 +531,7 @@ async def list_bookings(
         query = query.where(RailBooking.channel == channel)
     if pnr:
         query = query.where(RailBooking.pnr.ilike(f"%{pnr.strip()}%"))
-    rows = await session.execute(query.order_by(RailBooking.created_at.desc()).limit(100))
+    rows = await session.execute(query.order_by(RailBooking.created_at.desc()).limit(limit))
     return [
         RailBookingListItem(
             pnr=booking.pnr,

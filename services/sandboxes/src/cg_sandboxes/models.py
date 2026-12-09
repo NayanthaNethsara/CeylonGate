@@ -91,6 +91,9 @@ class RailBooking(Base):
     traveller_ids: Mapped[list[str]] = mapped_column(JSON)
     channel: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="booked")
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(120), unique=True, index=True, default=None
+    )
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -140,6 +143,9 @@ class Permit(Base):
     traveller_ids: Mapped[list[str]] = mapped_column(JSON)
     channel: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="issued")
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(120), unique=True, index=True, default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

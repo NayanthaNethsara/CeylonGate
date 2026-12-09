@@ -261,3 +261,266 @@ async def test_readiness_names_the_dependency_that_is_down(gateway: Gateway, mon
     assert down.status_code == 503
     assert down.json()["failed"] == ["cache"]
     assert (await gateway.client.get("/healthz")).status_code == 200
+
+
+async def test_partner_application_endpoint_is_rate_limited(gateway: Gateway) -> None:
+    payload = {
+        "partner_name": "Rate Test Tours",
+        "contact": "ops@ratetest.demo",
+        "requested_scopes": ["railways:read"],
+        "purpose": "Testing rate limit",
+    }
+    statuses = [
+        (await gateway.client.post("/partners/applications", json=payload)).status_code
+        for _ in range(11)
+    ]
+    assert statuses[:10] == [201] * 10
+    assert statuses[10] == 429
+
+
+async def test_a2a_proxy_passes_client_ip_for_allowlist(gateway: Gateway) -> None:
+    import uuid
+
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    consent, tokens = await consent_for(
+        gateway,
+        agent,
+        [{"action": "immigration.eta_application", "label": "ETA", "detail": "ETA", "pax": 1}],
+        FAMILY[:1],
+        guest,
+    )
+    obo = await gateway.obo_token(guest, agent)
+    await _set_credential(ip_allowlist=["10.0.0.0/8"])
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "SendMessage",
+        "params": {
+            "message": {
+                "messageId": str(uuid.uuid4()),
+                "role": "ROLE_USER",
+                "parts": [
+                    {
+                        "data": {
+                            "skill": "eta_application",
+                            "travellers": tokens,
+                            "arrival_date": "2026-12-03",
+                            "departure_date": "2026-12-10",
+                            "purpose": "tourism",
+                        }
+                    }
+                ],
+            }
+        },
+    }
+    response = await gateway.client.post(
+        "/a2a/sovereign",
+        headers={"Authorization": f"Bearer {obo}", "X-CG-Consent": consent},
+        json=body,
+    )
+    assert response.json()["error"]["data"]["code"] == "IP_NOT_ALLOWED"
+
+
+async def test_gateway_booking_uses_single_transaction_and_sandbox_idempotency(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.ministries import railways as gw_railways
+    from cg_gateway.ministries import wildlife as gw_wildlife
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    gateway_engine = get_database().engine
+    gateway_commits = 0
+    original_commit = AsyncSession.commit
+
+    async def counting_commit(self: AsyncSession) -> None:
+        nonlocal gateway_commits
+        if self.bind is gateway_engine:
+            gateway_commits += 1
+        await original_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", counting_commit)
+
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    consent, tokens = await consent_for(gateway, agent, [TRAIN_ITEM], FAMILY, guest)
+    obo = await gateway.obo_token(guest, agent)
+
+    gateway_commits = 0
+    booked = await gateway.tool(
+        "railways.book_seats",
+        obo,
+        {"run_id": RUN, "travellers": tokens, "idempotency_key": "single-tx-rail-1"},
+        consent,
+    )
+    assert booked["status"] == "booked"
+    assert gateway_commits == 1
+
+    # Sandbox idempotency prevents duplicate seats if gateway retries after sandbox write.
+    runs_before = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    avail_before = next(row for row in runs_before if row["run_id"] == RUN)["available_partner"]
+    first_sbx = await gw_railways.book(
+        RUN, ["C01X338815"], "partner", idempotency_key="sbx-idem-rail-1"
+    )
+    second_sbx = await gw_railways.book(
+        RUN, ["C01X338815"], "partner", idempotency_key="sbx-idem-rail-1"
+    )
+    assert second_sbx["pnr"] == first_sbx["pnr"]
+    runs_after = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    avail_after = next(row for row in runs_after if row["run_id"] == RUN)["available_partner"]
+    assert avail_before - avail_after == 1
+
+    from tests.system import SLOT
+
+    first_permit = await gw_wildlife.issue_permit(
+        SLOT, 2, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+    )
+    second_permit = await gw_wildlife.issue_permit(
+        SLOT, 2, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+    )
+    assert second_permit["permit_no"] == first_permit["permit_no"]
+
+    from cg_common.errors import CGError
+
+    with pytest.raises(CGError, match="different booking details"):
+        await gw_railways.book(RUN, ["C01X561203"], "partner", idempotency_key="sbx-idem-rail-1")
+    with pytest.raises(CGError, match="different permit details"):
+        await gw_wildlife.issue_permit(
+            SLOT, 3, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+        )
+
+
+async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gateway) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from cg_gateway.db import get_database
+    from cg_gateway.ministries import railways as gw_railways
+    from cg_gateway.ministries import wildlife as gw_wildlife
+    from cg_gateway.models import AuditEntry, Booking
+    from cg_gateway.services.reconciliation import reconcile_bookings
+    from sqlalchemy import select
+
+    # Cancel a gateway booking only in the sandbox to simulate drift.
+    booked = (
+        await gateway.internal(
+            "POST",
+            "/internal/citizen/tools/railways.book_seats",
+            json={"args": {"run_id": RUN, "travellers": ["903450342V"]}},
+            actor=as_citizen("903450342V"),
+        )
+    ).json()
+    await gw_railways.cancel(booked["pnr"])
+
+    # Create an orphan sandbox permit bypassing gw.bookings, plus a counter booking that is ignored.
+    orphan = await gw_wildlife.issue_permit(
+        "yala-b5-2026-12-06-morning", 2, ["C01X338815"], "partner"
+    )
+    await gw_railways.book(RUN, ["COUNTER-1"], "counter")
+
+    async with get_database().session() as session:
+        # Fresh in-flight orphan is skipped inside the grace window, while status drift still heals.
+        fresh_report = await reconcile_bookings(session, grace_seconds=90)
+        assert fresh_report["missing_in_gateway"] == 0
+        assert fresh_report["status_healed"] >= 1
+
+        # Outside the grace window, the orphan is reported once.
+        later = datetime.now(UTC) + timedelta(minutes=5)
+        report = await reconcile_bookings(session, grace_seconds=90, now=later)
+        assert report["missing_in_gateway"] == 1
+        assert report["status_healed"] == 0
+
+        # Running reconciliation again does not repeat the already-reported orphan.
+        repeat = await reconcile_bookings(session, grace_seconds=90, now=later)
+        assert repeat["missing_in_gateway"] == 0
+        assert repeat["status_healed"] == 0
+
+        healed_row = await session.scalar(
+            select(Booking).where(Booking.sandbox_ref == booked["pnr"])
+        )
+        assert healed_row is not None and healed_row.status == "cancelled"
+
+        audit_row = await session.scalar(
+            select(AuditEntry)
+            .where(AuditEntry.action == "reconciliation.bookings")
+            .order_by(AuditEntry.seq.desc())
+            .limit(1)
+        )
+        assert audit_row is not None
+        assert any(
+            item["ref"] == orphan["permit_no"] for item in audit_row.details["missing_in_gateway"]
+        )
+
+
+async def test_case_update_handler_shares_consumer_transaction(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.models import A2ARoute, AuditEntry
+    from cg_gateway.services import case_updates
+    from cg_gateway.services.case_updates import handle_case_update
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    gateway_engine = get_database().engine
+    commits = 0
+    published: list[str] = []
+    original_commit = AsyncSession.commit
+
+    async def counting_commit(self: AsyncSession) -> None:
+        nonlocal commits
+        if self.bind is gateway_engine:
+            commits += 1
+        await original_commit(self)
+
+    async def capture_publish(event_type: str, _data: dict) -> dict:
+        published.append(event_type)
+        return {}
+
+    monkeypatch.setattr(AsyncSession, "commit", counting_commit)
+    monkeypatch.setattr(case_updates, "publish_event", capture_publish)
+
+    async with get_database().session() as session:
+        session.add(
+            A2ARoute(
+                task_id="tsk_tx_check",
+                partner_id="usr_tx_check",
+                consent_id=None,
+                skill="group_permit_request",
+                status="working",
+                push_url=None,
+            )
+        )
+        await session.commit()
+
+    commits = 0
+    async with get_database().session() as session:
+        after_commit = await handle_case_update(
+            session,
+            {
+                "event_id": "evt_tx_check",
+                "type": "case.updated",
+                "data": {
+                    "task_id": "tsk_tx_check",
+                    "partner_id": "usr_tx_check",
+                    "skill": "group_permit_request",
+                    "case_id": "case_tx_check",
+                    "state": "completed",
+                    "status_message": "Approved",
+                },
+            },
+        )
+        assert after_commit is not None
+        assert commits == 0
+        assert published == []
+        await session.rollback()
+
+    async with get_database().session() as session:
+        route = await session.get(A2ARoute, "tsk_tx_check")
+        assert route is not None and route.status == "working"
+        audit_row = await session.scalar(
+            select(AuditEntry).where(
+                AuditEntry.action == "a2a.task_updated", AuditEntry.resource == "tsk_tx_check"
+            )
+        )
+        assert audit_row is None

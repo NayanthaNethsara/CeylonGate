@@ -37,6 +37,7 @@ class BookingIn(BaseModel):
     run_id: str
     travellers: list[str] = Field(min_length=1, max_length=12)
     channel: Channel = "partner"
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class RebookIn(BaseModel):

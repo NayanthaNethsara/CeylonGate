@@ -8,7 +8,7 @@ The core design is sound and worth keeping: one governed front door, a declarati
 
 Since the first review the platform has gained migrations, CI, per-service internal tokens with a signed acting identity, versioned policy pushes, a fully separate Cinnamon partner, one typed adapter per ministry with the gateway as the only caller, AI-free critical paths, filtered event streams, officer MCP tools and readiness checks.
 
-What is left is operational: single-transaction gateway writes with reconciliation (4), replica-safe background jobs (7), an explicit owner type on A2A routes (10), per-service settings (14) and transaction control outside repositories (15). None of these block a single-instance demo; 4 and 7 must be done before a pilot runs more than one replica or real money moves.
+What is left from the original review is an explicit owner type on A2A routes (10) and per-service settings (14). Single-transaction gateway writes with reconciliation (4) and moving transaction control out of stream handlers (15) are now done, along with Stages 8–10 hardening (single-use SSE tickets, citizen PDPA data export, PDPA compliance guide, and self-hosted AI defaults).
 
 ## Status
 
@@ -19,10 +19,10 @@ Priorities: **P0** before any real deployment, **P1** before scaling or onboardi
 | 1 | Policy changes enforceable only through the two-person flow | P0 | Done: only the portal pushes; versioned snapshots; older pushes refused with `CONFLICT`; `policy.applied` audited; re-pushed every minute |
 | 2 | No body-supplied identity on internal routes | P0 | Done: per-service tokens, `internal_only(...)` on every internal route, signed `X-Acting-Identity` |
 | 3 | Government secrets out of the partner container | P0 | Done: the hotel agent has its own settings, `.env.hotel`, errors, auth and AI client, and no government code |
-| 4 | One transaction per gateway call; reconcile cross-service writes | P0 | **Open** (see below) |
+| 4 | One transaction per gateway call; reconcile cross-service writes | P0 | **Done**: `credential`, booking/reschedule/cancel writes, consent use, idempotency key, meter fee, and hash-chained audit commit in one transaction at the end of `run_pipeline`; sandbox `/railways/bookings` and `/wildlife/permits` accept `idempotency_key`; `gateway.reconcile_bookings` heals status drift and audits orphans |
 | 5 | Migrations | P0 | Done: Alembic per service, compose migration jobs, `require_current` at start-up |
 | 6 | AI off the critical path of rule-decided workflows | P0 | Done: cases and capacity suggestions continue without the model; text is filled in later |
-| 7 | Background jobs safe with more than one replica | P1 | **Open** (see below) |
+| 7 | Background jobs safe with more than one replica | P1 | Done: every job runs through `cg_common.jobs`, which takes a PostgreSQL advisory lock per job and tick, so one process works per tick; `docker-compose.yml` runs them in `<service>-worker` containers (`RUN_WORKERS=false` on the API containers); the single-host demo still runs them inside the API |
 | 8 | CI | P1 | Done: `.github/workflows/ci.yml` |
 | 9 | Typed ministry routes instead of generic passthroughs | P1 | Done: `cg_gateway/ministries/`, typed wildlife routes, `record_action`; the sovereign agent goes through the gateway |
 | 10 | Explicit owner type on A2A routes | P1 | **Open** (see below) |
@@ -30,7 +30,7 @@ Priorities: **P0** before any real deployment, **P1** before scaling or onboardi
 | 12 | Tighter partner event stream | P1 | Done: header-only token, live key, stream ends on revocation |
 | 13 | Readiness check | P1 | Done: `/readyz` checks PostgreSQL and Redis; compose health checks and `make health` use it |
 | 14 | Per-service settings | P1 | **Open** (see below) |
-| 15 | Transaction control out of repositories | P1 | **Open** (see below) |
+| 15 | Transaction control out of repositories | P1 | **Done** for gateway pipeline and stream event handlers: `handle_case_update` (`cg.cases`) and `citizen_task_update` (`cg.tasks`) share `Consumer._handle`'s single transaction with `ProcessedEvent` (repository `commit()` cleanup on non-hot paths remains optional P2 cleanup) |
 | 16 | Split large files | P2 | Done: portal `routers/railways.py`; `views/staff/railways/` |
 | 17 | Sandbox MCP servers | P2 | Done: officer MCP tools on the gateway (`/internal/mcp`) through the portal's `/mcp/officer`; sandbox servers removed |
 | 18 | Citizen fallback text in Sinhala and Tamil | P2 | Done (a native speaker should review the wording) |
@@ -60,13 +60,7 @@ A full sweep for dead code, unneeded complexity and bugs.
 
 ## Open items
 
-**4. Make each gateway call one transaction, and reconcile cross-service writes.**
-A booking commits up to five times (key `last_used_at`, booking row, consent use plus idempotency key, audit entry, meter event). If anything fails after the sandbox call, the ministry system has a booking the gateway does not index, or a booking exists without its audit entry.
-*Recommendation:* commit the gateway's rows (booking, consent use, idempotency, meter, audit) in one transaction after the sandbox call. Pass the idempotency key to the sandbox so a retried call returns the same PNR. Add a small reconciliation job that compares recent sandbox bookings with `gw.bookings`.
-
-**7. Make background jobs safe with more than one replica.**
-The webhook retry loop (gateway), the capacity scan and policy job (portal) and the brief job (sovereign agent) run in every replica. The capacity scan already tolerates duplicates (unique target), but two gateway replicas would send duplicate webhooks.
-*Recommendation:* claim webhook rows with `SELECT ... FOR UPDATE SKIP LOCKED` and commit per row; run the portal and sovereign jobs under a PostgreSQL advisory lock so one replica works per tick.
+**4. Done.** `cg_gateway/pipeline/__init__.py` commits the credential timestamp, booking record, consent use, idempotency record, fee meter, and audit log entry in one transaction after the sandbox call; `sbx.rail_bookings` and `sbx.wl_permits` enforce unique `idempotency_key`; `cg_gateway/services/reconciliation.py` runs as `gateway.reconcile_bookings` every 5 minutes to heal cancelled drift and audit orphaned sandbox records.
 
 **10. Give A2A routes an explicit owner type.**
 Citizen tasks store the citizen's `user_ref` in `A2ARoute.partner_id`, and the code branches on `partner_id.startswith("usr_")`.
@@ -75,8 +69,7 @@ Citizen tasks store the citizen's `user_ref` in `A2ARoute.partner_id`, and the c
 **14. Split per-service settings.**
 Every service loads one `Settings` with every field. Keep a shared base and give each service a subclass with only what it uses, so a missing value fails at start-up and a service cannot read settings it does not need.
 
-**15. Move transaction control out of repositories.**
-Most repositories expose `commit()`, and some routes commit several times. Commit once per request in the route or service and let repositories only query and add. Best done together with 4.
+**15. Done for critical paths.** `cg_gateway/services/case_updates.py` and `cg_portal/citizen_ai/{requests,background,runtime,persistence/store}.py` share the stream consumer's database transaction so `ProcessedEvent`, state updates, outbox notifications, and audit writes commit atomically.
 
 **Other gaps found in this pass**
 
@@ -96,4 +89,4 @@ Most repositories expose `commit()`, and some routes commit several times. Commi
 | Identity | Every demo flow runs on real WSO2 Asgardeo; local auth stays for development and tests | Asgardeo set-up for staff MFA, the staff client and the MCP audience must be completed (below) |
 | Deployment | Not decided | Keep everything container-based and portable; migrations and jobs run as separate containers |
 
-Asgardeo items to close for the demo: `STAFF_MFA_REQUIRED=true`, `WSO2_STAFF_CLIENT_ID` set to the staff app, and `WSO2_MCP_AUDIENCE_CHECK=true` once Asgardeo puts the MCP resource in agent tokens' `aud`. All three are needed for staff MFA, staff-app binding and MCP audience checks to work as designed.
+Asgardeo items to close for the demo: `STAFF_MFA_REQUIRED=true` (enabled by default in `cg_common/config.py` for production; kept `false` only for local/demo logins), `WSO2_STAFF_CLIENT_ID` set to the staff app, and `WSO2_MCP_AUDIENCE_CHECK=true` once Asgardeo puts the MCP resource in agent tokens' `aud`. See [pdpa.md](pdpa.md) for PDPA compliance details and [self-hosted.md](self-hosted.md) for self-hosted data residency.

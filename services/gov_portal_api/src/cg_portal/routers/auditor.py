@@ -2,10 +2,13 @@ from typing import Annotated, Any, Literal
 
 from cg_common.errors import CGError
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway, sovereign
 from cg_portal.db import Session
+from cg_portal.impact import compute_impact
+from cg_portal.models import AssistedSession, Staff
 from cg_portal.repositories import StaffRepository
 
 router = APIRouter(prefix="/auditor", tags=["auditor"])
@@ -32,6 +35,49 @@ async def metrics(
     if not _all(grant):
         gateway_metrics = {key: gateway_metrics[key] for key in ("audit_entries",)}
     return {**gateway_metrics, "cases": stats}
+
+
+@router.get("/impact")
+async def impact(_grant: ReadAudit, session: Session) -> dict[str, Any]:
+    """Aggregated platform impact totals with counts under 5 suppressed."""
+    return await compute_impact(session)
+
+
+@router.get("/assisted-reviews")
+async def assisted_reviews(
+    grant: ReadAudit, session: Session, limit: int = 50
+) -> list[dict[str, Any]]:
+    """Counter-mode sessions verified by in-person NIC check and flagged for auditor review."""
+    query = (
+        select(AssistedSession, Staff)
+        .join(Staff, Staff.id == AssistedSession.staff_id)
+        .where(AssistedSession.flagged_for_review.is_(True))
+        .order_by(AssistedSession.created_at.desc())
+        .limit(min(limit, 200))
+    )
+    if not _all(grant):
+        if grant.scope_rule == "own_department":
+            query = query.where(Staff.department_id == grant.staff.department_id)
+        else:
+            query = query.where(AssistedSession.staff_id == grant.staff.id)
+    rows = (await session.execute(query)).all()
+    return [
+        {
+            "id": assisted.id,
+            "staff_id": assisted.staff_id,
+            "staff_name": staff.name,
+            "department_id": staff.department_id,
+            "office_id": staff.office_id,
+            "citizen_name": assisted.citizen_name,
+            "citizen_user_ref": assisted.citizen_user_ref,
+            "verification_method": assisted.verification_method,
+            "in_person_reason": assisted.in_person_reason,
+            "status": assisted.status,
+            "receipt_count": len(assisted.receipts or []),
+            "created_at": assisted.created_at,
+        }
+        for assisted, staff in rows
+    ]
 
 
 @router.get("/audit")

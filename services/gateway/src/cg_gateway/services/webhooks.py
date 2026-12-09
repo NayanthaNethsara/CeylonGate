@@ -1,19 +1,16 @@
-import asyncio
-import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from cg_common.db import Database
 from cg_common.ids import new_id
 from cg_common.signing import canonical_body, detached_signature
 from cg_common.telemetry import current_trace_id
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cg_gateway.db import get_database
 from cg_gateway.models import Partner, WebhookDelivery
 from cg_gateway.repositories import WebhookRepository
 
-logger = logging.getLogger(__name__)
 RETRY_BACKOFF_SECONDS = (30, 120, 600)
 WEBHOOK_RETRY_INTERVAL_SECONDS = 15
 _webhook_transport: httpx.AsyncBaseTransport | None = None
@@ -85,7 +82,12 @@ def _apply_attempt_result(
 
 
 async def deliver_signed(
-    session: AsyncSession, partner: Partner, event_type: str, payload: dict[str, Any]
+    session: AsyncSession,
+    partner: Partner,
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    commit: bool = True,
 ) -> WebhookDelivery:
     """Deliver a signed JSON webhook payload to a partner and schedule retries on failure."""
     repo = WebhookRepository(session)
@@ -103,8 +105,49 @@ async def deliver_signed(
     )
     _apply_attempt_result(delivery, status_code, error_message, now)
     repo.add_delivery(delivery)
-    await repo.commit()
+    if commit:
+        await repo.commit()
     return delivery
+
+
+def enqueue_signed(
+    session: AsyncSession,
+    partner: Partner,
+    event_type: str,
+    payload: dict[str, Any],
+) -> WebhookDelivery:
+    """Stage a pending webhook delivery in the active transaction for post-commit dispatch."""
+    now = datetime.now(UTC)
+    delivery = WebhookDelivery(
+        id=new_id("whd"),
+        partner_id=partner.id,
+        event_type=event_type,
+        payload=dict(payload),
+        status="retrying",
+        attempt=0,
+        max_attempts=4,
+        next_retry_at=now,
+        delivered_at=now,
+        trace_id=current_trace_id(),
+    )
+    WebhookRepository(session).add_delivery(delivery)
+    return delivery
+
+
+async def deliver_queued(delivery_id: str) -> None:
+    """Attempt initial delivery after the enqueueing transaction commits."""
+    async with get_database().session() as session:
+        delivery = await session.get(WebhookDelivery, delivery_id)
+        if delivery is None or delivery.attempt > 0:
+            return
+        partner = await session.get(Partner, delivery.partner_id)
+        if partner is None or not partner.webhook_url:
+            delivery.status = "failed"
+            delivery.next_retry_at = None
+            delivery.last_error = "No webhook URL configured"
+            await session.commit()
+            return
+        await retry_delivery(session, delivery, partner)
 
 
 async def retry_delivery(
@@ -143,16 +186,3 @@ async def process_due_webhook_retries(session: AsyncSession) -> int:
         await retry_delivery(session, delivery, partner)
         processed += 1
     return processed
-
-
-async def run_webhook_retry_loop(database: Database) -> None:
-    """Poll for due webhook retries on a fixed interval until cancelled."""
-    while True:
-        await asyncio.sleep(WEBHOOK_RETRY_INTERVAL_SECONDS)
-        try:
-            async with database.session() as session:
-                await process_due_webhook_retries(session)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Webhook retry loop error: %s", exc)

@@ -28,7 +28,7 @@ export function ChoiceToggle<T extends string>({
           key={choice.value}
           value={choice.value}
           lang={choice.lang}
-          className="h-7 border-0 px-3 text-xs font-medium text-muted-foreground transition-all aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+          className="h-7 border-0 px-2.5! text-xs font-medium text-muted-foreground transition-all aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs sm:px-3.5!"
         >
           {choice.label}
         </ToggleGroupItem>

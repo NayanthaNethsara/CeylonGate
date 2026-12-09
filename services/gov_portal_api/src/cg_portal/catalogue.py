@@ -10,6 +10,7 @@ Permission = Literal[
     "approve_policy_change",
     "manage_partners",
     "read_audit",
+    "assist_citizen",
 ]
 
 ROLES = {
@@ -48,6 +49,9 @@ PERMISSIONS: list[tuple[str, str, str, str | None]] = [
     ("warden", "read_audit", "own_actions", None),
     ("immigration_officer", "read_audit", "own_actions", None),
     ("railways_supervisor", "read_audit", "own_actions", None),
+    ("warden", "assist_citizen", "own_department", None),
+    ("immigration_officer", "assist_citizen", "own_department", None),
+    ("railways_supervisor", "assist_citizen", "own_department", None),
     ("dept_admin", "read_audit", "own_department", None),
     ("auditor", "read_audit", "all", None),
 ]
@@ -56,7 +60,8 @@ PERMISSIONS: list[tuple[str, str, str, str | None]] = [
 @dataclass(frozen=True)
 class PolicyKey:
     label: str
-    target: Literal["gateway", "sovereign"]
+    # "portal" values are read here and never pushed to an enforcer.
+    target: Literal["gateway", "sovereign", "portal"]
     remote_key: str
     department: str
     unit: str
@@ -128,6 +133,49 @@ POLICIES: dict[str, PolicyKey] = {
         "immigration",
         "days",
         30,
+    ),
+    "retention.chat_days": PolicyKey(
+        "Citizen chats kept after last use", "portal", "retention.chat_days", "platform", "days", 30
+    ),
+    "retention.closed_request_days": PolicyKey(
+        "Closed citizen requests kept",
+        "portal",
+        "retention.closed_request_days",
+        "platform",
+        "days",
+        90,
+    ),
+    "timers.reminder_days": PolicyKey(
+        "Remind a citizen who has not answered after",
+        "portal",
+        "timers.reminder_days",
+        "platform",
+        "days",
+        3,
+    ),
+    "timers.expiry_days": PolicyKey(
+        "Close a request the citizen has not answered after",
+        "portal",
+        "timers.expiry_days",
+        "platform",
+        "days",
+        7,
+    ),
+    "timers.escalation_working_days": PolicyKey(
+        "Escalate a case waiting on an officer after",
+        "portal",
+        "timers.escalation_working_days",
+        "platform",
+        "working days",
+        2,
+    ),
+    "retention.notification_days": PolicyKey(
+        "Citizen emails and messages kept",
+        "portal",
+        "retention.notification_days",
+        "platform",
+        "days",
+        90,
     ),
 }
 

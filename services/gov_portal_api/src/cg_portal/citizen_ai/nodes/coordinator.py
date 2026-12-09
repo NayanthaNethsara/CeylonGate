@@ -7,7 +7,7 @@ from cg_portal.citizen_ai.nodes.railways import build_railways_agent
 from cg_portal.citizen_ai.nodes.verifier import build_verifier_agent
 from cg_portal.citizen_ai.nodes.wildlife import build_wildlife_agent
 from cg_portal.citizen_ai.prompts import render_prompt
-from cg_portal.citizen_ai.tools import ToolContext
+from cg_portal.citizen_ai.tools import ToolContext, build_request_tools
 
 
 def build_coordinator_agent(
@@ -37,6 +37,7 @@ def build_coordinator_agent(
             memory_block=memory_block,
             summary_block=summary_block,
         ),
+        tools=build_request_tools(ctx),
         sub_agents=[railways, wildlife, account],
         output_key="draft_reply",
         **callbacks,

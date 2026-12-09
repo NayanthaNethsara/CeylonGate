@@ -42,7 +42,8 @@ async def compact_session_context(
 
 
 def format_shared_memory(memory: CitizenMemory) -> str:
-    """Format scoped cross-session shared memory (companions, active A2A tasks, trip facts)."""
+    """Format scoped cross-session shared memory (companions, trip facts). Requests come from
+    `citizen_ai.requests`."""
     lines: list[str] = []
     if memory.companion_aliases:
         comp_str = ", ".join(
@@ -50,18 +51,6 @@ def format_shared_memory(memory: CitizenMemory) -> str:
             for item in memory.companion_aliases
         )
         lines.append(f"Saved companions: {comp_str}")
-    if memory.active_requests:
-        req_parts = []
-        for req in memory.active_requests[:5]:
-            detail = f"task={req.get('task_id')} skill={req.get('skill')} state={req.get('state')}"
-            if req.get("start_time"):
-                detail += f" start_time={req['start_time']}"
-            if req.get("permit_nos"):
-                detail += f" permits={','.join(req['permit_nos'])}"
-            if req.get("status_message"):
-                detail += f' note="{req["status_message"]}"'
-            req_parts.append(detail)
-        lines.append("Long-running requests: " + "; ".join(req_parts))
     if memory.trip_facts:
         fact_parts = [
             str(item.get("summary", "")) for item in memory.trip_facts[:5] if item.get("summary")

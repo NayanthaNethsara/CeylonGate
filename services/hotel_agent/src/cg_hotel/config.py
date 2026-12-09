@@ -12,6 +12,7 @@ class HotelSettings(BaseSettings):
     )
 
     auth_provider: Literal["local", "wso2"] = "local"
+    app_env: Literal["development", "production"] = "development"
     gateway_url: str = "http://localhost:8000"
     public_url: str = "http://localhost:8100"
     cors_origins: str = "http://localhost:3001"

@@ -1,7 +1,6 @@
 from typing import Any
 
 from cg_common.config import get_settings
-from cg_common.ids import user_ref
 from cg_portal import citizen_ai
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.privacy import PiiVault
@@ -102,9 +101,11 @@ async def test_profile_companions_and_persistent_bookings(gateway: Gateway) -> N
     assert confirmed.json()["pax"] == 3
     assert confirmed.json()["fee_lkr"] == 0
 
-    # Mock email notification was recorded
-    emails = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
-    assert any(email["event_type"] == "booking.confirmed" for email in emails)
+    # The confirmation email goes out through the notification queue: email only, no SMS.
+    assert await gateway.deliver_events() > 0
+    sent = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    confirmations = [item for item in sent if item["event_type"] == "booking.confirmed"]
+    assert [item["channel"] for item in confirmations] == ["email"]
 
 
 async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway) -> None:
@@ -288,15 +289,15 @@ async def test_citizen_group_safari_a2a_round_trip_with_async_update(gateway: Ga
         headers=acting_as(as_officer("stf_warden")),
     )
     assert decided.status_code == 200, decided.text
+    assert await gateway.deliver_events() > 0
 
-    # Verify async update landed in scoped shared memory, active chat session, and mock email!
-    memory = await store.get_or_create_memory(user_ref(nic))
-    assert any(
-        req.get("task_id") == task_id
-        and req.get("state") == "input-required"
-        and req.get("start_time") == "07:30"
-        for req in memory.active_requests
-    )
+    # The update reached the citizen's request, the chat it came from, and their email.
+    requests = (await gateway.portal.get("/citizen/requests", headers=citizen)).json()
+    request = next(item for item in requests if item["ref"] == task_id)
+    assert request["state"] == "input-required"
+    assert request["waiting_on"] == "citizen"
+    assert request["detail"]["start_time"] == "07:30"
+    assert request["unread"] is True
     restored = (
         await gateway.portal.get(f"/citizen/sessions/{session_row.id}", headers=citizen)
     ).json()
@@ -411,3 +412,173 @@ async def test_citizen_direct_rest_booking_and_companions(gateway: Gateway) -> N
     )
     assert rescheduled.status_code == 200, rescheduled.text
     assert rescheduled.json()["status"] == "rescheduled"
+
+    pref_updated = await gateway.portal.patch(
+        "/citizen/me", json={"preferred_language": "ta"}, headers=citizen
+    )
+    assert pref_updated.status_code == 200, pref_updated.text
+    assert pref_updated.json()["preferred_language"] == "ta"
+
+    profile_after = await gateway.portal.get("/citizen/me", headers=citizen)
+    assert profile_after.status_code == 200, profile_after.text
+    assert profile_after.json()["preferred_language"] == "ta"
+
+    log_res = await gateway.portal.get("/citizen/data-log", headers=citizen)
+    assert log_res.status_code == 200, log_res.text
+    log_entries = log_res.json()["entries"]
+    assert len(log_entries) >= 1
+    assert all(isinstance(entry.get("action"), str) and entry["action"] for entry in log_entries)
+
+    bookings_after = await gateway.portal.get("/citizen/bookings", headers=citizen)
+    assert bookings_after.status_code == 200, bookings_after.text
+    targets = {row["id"]: row["target"] for row in bookings_after.json()}
+    assert targets[train_data["booking_id"]] == alt_run
+    assert targets[safari_data["booking_id"]] == alt_slot
+
+    alerts_res = await gateway.portal.get("/citizen/alerts", headers=citizen)
+    assert alerts_res.status_code == 200, alerts_res.text
+    alerts_list = alerts_res.json()
+    assert len(alerts_list) >= 1
+    first_alert_id = alerts_list[0]["alert_id"]
+
+    ack_res = await gateway.portal.post(f"/citizen/alerts/{first_alert_id}/ack", headers=citizen)
+    assert ack_res.status_code == 200, ack_res.text
+    assert ack_res.json()["acknowledged"] is True
+
+    alerts_after = await gateway.portal.get("/citizen/alerts", headers=citizen)
+    assert alerts_after.status_code == 200, alerts_after.text
+    assert all(item["alert_id"] != first_alert_id for item in alerts_after.json())
+
+
+async def test_citizen_voice_transcription_validation_offline_and_mocked(
+    monkeypatch: Any, gateway: Gateway
+) -> None:
+    import base64
+
+    from cg_portal.citizen_ai import voice as voice_mod
+
+    citizen = await gateway.citizen("903450342V")
+    sample_audio = base64.b64encode(b"RIFF\x00\x00\x00\x00WAVE").decode("ascii")
+
+    bad_mime = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={"audio_base64": sample_audio, "mime_type": "text/plain", "language": "si"},
+        headers=citizen,
+    )
+    assert bad_mime.status_code == 422
+
+    bad_b64 = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={"audio_base64": "not-valid-base64!!!", "mime_type": "audio/webm", "language": "si"},
+        headers=citizen,
+    )
+    assert bad_b64.status_code == 422
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_api_key", "")
+    offline_res = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={
+            "audio_base64": sample_audio,
+            "mime_type": "audio/webm;codecs=opus",
+            "language": "si",
+        },
+        headers=citizen,
+    )
+    assert offline_res.status_code == 503
+
+    captured: dict[str, Any] = {}
+
+    async def fake_generate(
+        audio_bytes: bytes,
+        normalized_mime: str,
+        language_hint: str,
+        model_name: str,
+        api_key: str,
+    ) -> voice_mod.VoiceTranscriptResult:
+        captured["bytes"] = audio_bytes
+        captured["mime"] = normalized_mime
+        captured["hint"] = language_hint
+        captured["model"] = model_name
+        captured["key"] = api_key
+        return voice_mod.VoiceTranscriptResult(
+            transcript="හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන 2ක් බලන්න",
+            detected_language="si",
+        )
+
+    monkeypatch.setattr(settings, "google_api_key", "dummy-key")
+    monkeypatch.setattr(voice_mod, "_generate_transcript", fake_generate)
+
+    ok_res = await gateway.portal.post(
+        "/citizen/voice/transcribe",
+        json={
+            "audio_base64": f"data:audio/webm;base64,{sample_audio}",
+            "mime_type": "audio/webm;codecs=opus",
+            "language": "si",
+        },
+        headers=citizen,
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    assert ok_res.json() == {
+        "transcript": "හෙට මහනුවර සිට ඇල්ලට දුම්රිය ආසන 2ක් බලන්න",
+        "detected_language": "si",
+    }
+    assert captured["mime"] == "audio/webm"
+    assert captured["bytes"] == b"RIFF\x00\x00\x00\x00WAVE"
+    assert captured["hint"] == "si"
+
+
+async def test_citizen_direct_rest_group_safari_round_trip(gateway: Gateway) -> None:
+    nic = "903450342V"
+    citizen = await gateway.citizen(nic)
+
+    created_res = await gateway.portal.post(
+        "/citizen/wildlife/group-requests",
+        json={"block_id": "yala-b1", "date": "2026-12-06", "jeeps": 3, "preferred_start": "06:00"},
+        headers=citizen,
+    )
+    assert created_res.status_code == 200, created_res.text
+    created = created_res.json()
+    assert created["state"] == "working"
+    assert created["fee_lkr"] == 0
+    task_id = created["task_id"]
+    assert task_id
+
+    listed_res = await gateway.portal.get("/citizen/wildlife/group-requests", headers=citizen)
+    assert listed_res.status_code == 200, listed_res.text
+    assert any(item["task_id"] == task_id for item in listed_res.json())
+
+    waiting = (
+        await gateway.sovereign.get(
+            "/internal/cases?state=awaiting_officer&skill=group_permit_request"
+        )
+    ).json()
+    assert len(waiting) == 1
+    decided = await gateway.sovereign.post(
+        f"/internal/cases/{waiting[0]['id']}/decision",
+        json={
+            "decision": "counter_offer",
+            "start_time": "07:30",
+            "note": "Shift to 07:30 for congestion",
+        },
+        headers=acting_as(as_officer("stf_warden")),
+    )
+    assert decided.status_code == 200, decided.text
+    assert await gateway.deliver_events() > 0
+
+    updated_res = await gateway.portal.get("/citizen/wildlife/group-requests", headers=citizen)
+    assert updated_res.status_code == 200, updated_res.text
+    match = next(item for item in updated_res.json() if item["task_id"] == task_id)
+    assert match["state"] == "input-required"
+    assert match["start_time"] == "07:30"
+
+    replied_res = await gateway.portal.post(
+        f"/citizen/wildlife/group-requests/{task_id}/reply",
+        json={"accept": True},
+        headers=citizen,
+    )
+    assert replied_res.status_code == 200, replied_res.text
+    final = replied_res.json()
+    assert final["state"] == "completed"
+    assert final["fee_lkr"] == 0
+    assert len(final["outcome"]["permit_nos"]) == 3

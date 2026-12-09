@@ -1,8 +1,11 @@
 from cg_portal.citizen_ai.persistence.store import (
     PendingBooking,
     append_message,
+    chat_for_background,
     create_pending_action,
+    create_pending_for,
     delete_session,
+    forget_citizen,
     get_or_create_memory,
     get_or_create_session,
     get_session_view,
@@ -13,15 +16,18 @@ from cg_portal.citizen_ai.persistence.store import (
     pop_pending_action,
     record_trip_fact,
     save_session_state,
-    upsert_active_request,
+    update_memory_language,
     upsert_memory_companions,
 )
 
 __all__ = [
     "PendingBooking",
     "append_message",
+    "chat_for_background",
     "create_pending_action",
+    "create_pending_for",
     "delete_session",
+    "forget_citizen",
     "get_or_create_memory",
     "get_or_create_session",
     "get_session_view",
@@ -32,6 +38,6 @@ __all__ = [
     "pop_pending_action",
     "record_trip_fact",
     "save_session_state",
-    "upsert_active_request",
+    "update_memory_language",
     "upsert_memory_companions",
 ]

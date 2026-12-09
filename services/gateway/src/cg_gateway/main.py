@@ -1,14 +1,15 @@
-import asyncio
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from cg_common.cache import get_cache
 from cg_common.config import get_settings
+from cg_common.jobs import start_jobs, stop_jobs
 from cg_common.migrations import require_current
 from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_gateway.db import get_database
+from cg_gateway.jobs import JOBS, consumers
 from cg_gateway.mcp_auth import RequireAgentToken, RequireOfficer
 from cg_gateway.mcp_server import mcp
 from cg_gateway.officer_mcp import mcp as officer_mcp
@@ -22,7 +23,6 @@ from cg_gateway.routers import (
     wellknown,
 )
 from cg_gateway.seed import is_seeded, reset_and_seed
-from cg_gateway.services.webhooks import run_webhook_retry_loop
 
 mcp_app = mcp.http_app(path="/")
 # Stateless JSON so the portal can forward each officer request as one plain HTTP call.
@@ -39,16 +39,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     async with database.session() as session:
         if get_settings().app_env == "development" and not await is_seeded(session):
             await reset_and_seed(session)
-    retry_task = asyncio.create_task(run_webhook_retry_loop(database))
+    jobs = start_jobs(database, JOBS, consumers()) if get_settings().run_workers else []
     try:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(mcp_app.lifespan(mcp_app))
             await stack.enter_async_context(officer_mcp_app.lifespan(officer_mcp_app))
             yield
     finally:
-        retry_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await retry_task
+        await stop_jobs(jobs)
         await cache.aclose()
         await database.dispose()
 

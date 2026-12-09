@@ -14,7 +14,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { formatColomboDate, formatRelativeDue, padIndex } from "@/lib/format";
+import { formatRelativeDue, padIndex } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { parkBlockRows, trainStatusRows } from "@/lib/park-status";
 import {
   useApproveRefunds,
@@ -28,17 +30,19 @@ import {
 } from "@/lib/queries";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
-const ROLE_LABELS: Record<string, string> = {
-  warden: "Wildlife warden",
-  immigration_officer: "Immigration officer",
-  railways_supervisor: "Railways supervisor",
-  dept_admin: "Department admin",
-  platform_admin: "Platform admin",
-  auditor: "Auditor",
+const ROLE_LABEL_KEYS: Record<string, TranslationKey> = {
+  warden: "staff.roles.warden",
+  immigration_officer: "staff.roles.immigration_officer",
+  railways_supervisor: "staff.roles.railways_supervisor",
+  dept_admin: "staff.roles.dept_admin",
+  platform_admin: "staff.roles.platform_admin",
+  auditor: "staff.roles.auditor",
 };
 
 export function MyWorkPage() {
-  const [todayLabel] = useState(() => formatColomboDate(new Date().toISOString()));
+  const { t, formatDate, localizeApiError } = useI18n();
+  const [todayIso] = useState(() => new Date().toISOString());
+  const todayLabel = formatDate(todayIso);
   const me = useMe().data;
   const staff = me?.staff;
   const isWildlife = staff?.department_id === "wildlife";
@@ -62,35 +66,45 @@ export function MyWorkPage() {
     <StaffPortal>
       <PageHeader
         eyebrow={
-          staff ? `${staff.department} · ${staff.office} · ${todayLabel}` : "Loading workspace…"
+          staff
+            ? `${staff.department} · ${staff.office} · ${todayLabel}`
+            : t("staff.work.loadingWorkspace")
         }
         title={
           taskCount === 0
-            ? "All caught up. Nothing waiting for you."
-            : `${taskCount} ${taskCount === 1 ? "thing needs" : "things need"} you today.`
+            ? t("staff.work.caughtUp")
+            : t(taskCount === 1 ? "staff.work.needSingular" : "staff.work.needPlural", {
+                count: taskCount,
+              })
         }
       />
 
       <StatRow
         stats={[
-          { value: String(summary.data?.open_tasks ?? 0), label: "Tasks waiting for you" },
-          { value: String(summary.data?.bookings_today ?? 0), label: "Bookings today" },
+          { value: String(summary.data?.open_tasks ?? 0), label: t("staff.work.tasksWaiting") },
+          {
+            value: String(summary.data?.bookings_today ?? 0),
+            label: t("staff.work.bookingsToday"),
+          },
           {
             value: String(summary.data?.decided_by_policy_today ?? 0),
-            label: "Decided by policy today",
+            label: t("staff.work.decidedByPolicy"),
           },
           {
             value: String(summary.data?.active_closures ?? 0),
-            label: "Active closures",
+            label: t("staff.work.activeClosures"),
             tone: (summary.data?.active_closures ?? 0) > 0 ? "problem" : "default",
           },
         ]}
       />
 
-      <SectionCard title="Waiting for you" description="Oldest due first">
+      <SectionCard
+        title={t("staff.work.waitingTitle")}
+        description={t("staff.work.oldestDueFirst")}
+      >
         {markDone.error && (
           <Alert variant="destructive" className="mb-3">
-            <AlertDescription>{markDone.error.message}</AlertDescription>
+            <AlertDescription>{localizeApiError(markDone.error)}</AlertDescription>
           </Alert>
         )}
         {openTasks.length > 0 ? (
@@ -107,7 +121,7 @@ export function MyWorkPage() {
                 <ItemActions>
                   <span className="text-muted-foreground">{formatRelativeDue(task.due_at)}</span>
                   <Link to={task.link} className={buttonVariants({ variant: "outline" })}>
-                    Open
+                    {t("staff.work.open")}
                   </Link>
                   <Button
                     type="button"
@@ -115,7 +129,9 @@ export function MyWorkPage() {
                     disabled={markDone.isPending}
                     onClick={() => markDone.mutate({ id: task.id })}
                   >
-                    {markDone.isPending && markDone.variables?.id === task.id ? "Marking…" : "Done"}
+                    {markDone.isPending && markDone.variables?.id === task.id
+                      ? t("staff.work.marking")
+                      : t("staff.work.done")}
                   </Button>
                 </ItemActions>
               </Item>
@@ -123,15 +139,15 @@ export function MyWorkPage() {
           </ItemGroup>
         ) : (
           <Note>
-            {tasks.isPending ? "Loading your task inbox…" : "No open tasks assigned to your role."}
+            {tasks.isPending ? t("staff.work.loadingInbox") : t("staff.work.noOpenTasks")}
           </Note>
         )}
       </SectionCard>
 
       {isWarden && (pendingRefunds.length > 0 || approveRefunds.isSuccess) && (
         <SectionCard
-          title="Closure refunds waiting for warden"
-          description="Permit holders who declined the alternative block"
+          title={t("staff.work.refundsTitle")}
+          description={t("staff.work.refundsDescription")}
           action={
             pendingRefunds.length > 0 && (
               <Button
@@ -143,7 +159,9 @@ export function MyWorkPage() {
                   })
                 }
               >
-                {approveRefunds.isPending ? "Approving…" : "Approve all refunds"}
+                {approveRefunds.isPending
+                  ? t("staff.work.approving")
+                  : t("staff.work.approveAllRefunds")}
               </Button>
             )
           }
@@ -151,15 +169,13 @@ export function MyWorkPage() {
           <div id="refunds" className="flex flex-col gap-3">
             {approveRefunds.error && (
               <Alert variant="destructive">
-                <AlertDescription>{approveRefunds.error.message}</AlertDescription>
+                <AlertDescription>{localizeApiError(approveRefunds.error)}</AlertDescription>
               </Alert>
             )}
             {approveRefunds.isSuccess && (
               <Alert role="status">
-                <AlertTitle>Refunds approved</AlertTitle>
-                <AlertDescription>
-                  All selected closure refunds were approved and recorded.
-                </AlertDescription>
+                <AlertTitle>{t("staff.work.refundsApprovedTitle")}</AlertTitle>
+                <AlertDescription>{t("staff.work.refundsApprovedBody")}</AlertDescription>
               </Alert>
             )}
             <ItemGroup className="gap-2">
@@ -167,7 +183,10 @@ export function MyWorkPage() {
                 <Item key={refund.refund_id} variant="outline" size="sm">
                   <ItemContent>
                     <ItemTitle>
-                      {refund.refund_id} · Permit {refund.permit_no}
+                      {t("staff.work.permitItem", {
+                        refundId: refund.refund_id,
+                        permitNo: refund.permit_no,
+                      })}
                     </ItemTitle>
                     <ItemDescription>{refund.reason}</ItemDescription>
                   </ItemContent>
@@ -180,61 +199,68 @@ export function MyWorkPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {isWildlife && (
-          <SectionCard title="Park status now">
+          <SectionCard title={t("staff.work.parkStatusNow")}>
             {blocks.data ? (
-              <KeyValueList items={parkBlockRows(blocks.data)} />
-            ) : (
-              <Note>{blocks.isPending ? "Loading park status…" : "Park status unavailable."}</Note>
-            )}
-          </SectionCard>
-        )}
-        {isRailways && (
-          <SectionCard title="Train status now">
-            {trains.data ? (
-              <KeyValueList items={trainStatusRows(trains.data)} />
+              <KeyValueList items={parkBlockRows(blocks.data, t)} />
             ) : (
               <Note>
-                {trains.isPending ? "Loading train status…" : "Train status unavailable."}
+                {blocks.isPending
+                  ? t("staff.work.loadingParkStatus")
+                  : t("staff.work.parkStatusUnavailable")}
               </Note>
             )}
           </SectionCard>
         )}
-        <SectionCard title="Team on duty" description={staff?.department}>
+        {isRailways && (
+          <SectionCard title={t("staff.work.trainStatusNow")}>
+            {trains.data ? (
+              <KeyValueList items={trainStatusRows(trains.data, t)} />
+            ) : (
+              <Note>
+                {trains.isPending
+                  ? t("staff.work.loadingTrainStatus")
+                  : t("staff.work.trainStatusUnavailable")}
+              </Note>
+            )}
+          </SectionCard>
+        )}
+        <SectionCard title={t("staff.work.teamOnDuty")} description={staff?.department}>
           {team.length > 0 ? (
             <ItemGroup className="gap-2">
-              {team.map((member) => (
-                <Item key={`${member.name}-${member.office}`} variant="muted" size="sm">
-                  <ItemContent>
-                    <ItemTitle>{member.name}</ItemTitle>
-                    <ItemDescription>
-                      {ROLE_LABELS[member.role] ?? member.role} · {member.office}
-                    </ItemDescription>
-                  </ItemContent>
-                </Item>
-              ))}
+              {team.map((member) => {
+                const roleKey = ROLE_LABEL_KEYS[member.role];
+                return (
+                  <Item key={`${member.name}-${member.office}`} variant="muted" size="sm">
+                    <ItemContent>
+                      <ItemTitle>{member.name}</ItemTitle>
+                      <ItemDescription>
+                        {roleKey ? t(roleKey) : member.role} · {member.office}
+                      </ItemDescription>
+                    </ItemContent>
+                  </Item>
+                );
+              })}
             </ItemGroup>
           ) : (
             <Note>
-              {summary.isPending
-                ? "Loading your team…"
-                : "No colleagues active in your department."}
+              {summary.isPending ? t("staff.work.loadingTeam") : t("staff.work.noColleagues")}
             </Note>
           )}
         </SectionCard>
-        <SectionCard title="Notices from admin">
+        <SectionCard title={t("staff.work.noticesFromAdmin")}>
           {(summary.data?.notices.length ?? 0) > 0 ? (
             <ItemGroup className="gap-2">
               {summary.data?.notices.map((notice) => (
                 <Item key={notice} variant="muted" size="sm">
                   <ItemContent>
                     <ItemTitle>{notice}</ItemTitle>
-                    <ItemDescription>Waiting for second approval</ItemDescription>
+                    <ItemDescription>{t("staff.work.waitingSecondApproval")}</ItemDescription>
                   </ItemContent>
                 </Item>
               ))}
             </ItemGroup>
           ) : (
-            <Note>No pending policy notices.</Note>
+            <Note>{t("staff.work.noPendingNotices")}</Note>
           )}
         </SectionCard>
       </div>

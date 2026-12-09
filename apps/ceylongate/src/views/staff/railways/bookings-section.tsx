@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { LoadPoint, SupervisorTrain } from "@/lib/api";
-import { formatColomboDate, formatColomboDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   useCancelRailBooking,
   useCheckinRailBooking,
@@ -25,7 +25,6 @@ import {
   useSupervisorBookings,
 } from "@/lib/queries";
 
-/** Station counter tickets, and the booking list with check-in and cancellation. */
 export function BookingsSection({
   trains,
   runs,
@@ -33,6 +32,8 @@ export function BookingsSection({
   trains: SupervisorTrain[];
   runs: LoadPoint[];
 }) {
+  const { t, formatDate, formatDateTime, formatCurrency, formatStatus, localizeApiError } =
+    useI18n();
   const [trainFilter, setTrainFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [pnrQuery, setPnrQuery] = useState("");
@@ -58,7 +59,7 @@ export function BookingsSection({
       ? counterRunId
       : (bookableRuns[0]?.run_id ?? "");
   const trainChoices = [
-    { value: "all", label: "All trains" },
+    { value: "all", label: t("staff.railways.allTrains") },
     ...trains.map((train) => ({ value: train.train_no, label: train.train_no })),
   ];
 
@@ -76,27 +77,30 @@ export function BookingsSection({
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Station counter ticket issue</CardTitle>
+          <CardTitle className="text-base">{t("staff.railways.counterIssueTitle")}</CardTitle>
         </CardHeader>
         <form onSubmit={submitCounterBooking} className="contents">
           <CardContent>
             {counterBook.error && (
               <Alert variant="destructive" className="mb-3">
-                <AlertDescription>{counterBook.error.message}</AlertDescription>
+                <AlertDescription>{localizeApiError(counterBook.error)}</AlertDescription>
               </Alert>
             )}
             {counterBook.data && (
               <Alert className="mb-3">
                 <AlertDescription>
-                  Issued PNR <strong>{counterBook.data.pnr}</strong> · Coach{" "}
-                  {counterBook.data.coach} ({counterBook.data.seat_numbers.join(", ")}) · LKR{" "}
-                  {counterBook.data.fare_lkr.toLocaleString()}
+                  {t("staff.railways.counterIssued", {
+                    pnr: counterBook.data.pnr,
+                    coach: counterBook.data.coach,
+                    seats: counterBook.data.seat_numbers.join(", "),
+                    fare: formatCurrency(counterBook.data.fare_lkr),
+                  })}
                 </AlertDescription>
               </Alert>
             )}
             <div className="grid gap-3 sm:grid-cols-3">
               <Field>
-                <FieldLabel htmlFor="counter-run">Departure run</FieldLabel>
+                <FieldLabel htmlFor="counter-run">{t("staff.railways.departureRun")}</FieldLabel>
                 <select
                   id="counter-run"
                   value={selectedRunId}
@@ -105,13 +109,17 @@ export function BookingsSection({
                 >
                   {bookableRuns.map((run) => (
                     <option key={run.run_id} value={run.run_id}>
-                      {run.run_id} ({run.available_citizen} free · LKR {run.fare_lkr})
+                      {t("staff.railways.freeFare", {
+                        runId: run.run_id,
+                        free: run.available_citizen,
+                        fare: formatCurrency(run.fare_lkr),
+                      })}
                     </option>
                   ))}
                 </select>
               </Field>
               <Field>
-                <FieldLabel htmlFor="counter-seats">Seats</FieldLabel>
+                <FieldLabel htmlFor="counter-seats">{t("staff.railways.seatsLabel")}</FieldLabel>
                 <Input
                   id="counter-seats"
                   type="number"
@@ -122,7 +130,7 @@ export function BookingsSection({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="counter-ref">Counter reference</FieldLabel>
+                <FieldLabel htmlFor="counter-ref">{t("staff.railways.counterRef")}</FieldLabel>
                 <Input
                   id="counter-ref"
                   value={counterRef}
@@ -133,7 +141,9 @@ export function BookingsSection({
           </CardContent>
           <CardFooter>
             <Button type="submit" disabled={!selectedRunId || counterBook.isPending}>
-              {counterBook.isPending ? "Issuing…" : "Issue counter ticket"}
+              {counterBook.isPending
+                ? t("staff.railways.issuing")
+                : t("staff.railways.issueCounterTicket")}
             </Button>
           </CardFooter>
         </form>
@@ -142,25 +152,25 @@ export function BookingsSection({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap gap-4">
           <ChoiceToggle
-            label="Train"
+            label={t("staff.railways.train")}
             choices={trainChoices}
             value={trainFilter}
             onChange={setTrainFilter}
           />
           <ChoiceToggle
-            label="Status"
+            label={t("staff.park.colStatus")}
             choices={[
-              { value: "all", label: "All" },
-              { value: "booked", label: "Booked" },
-              { value: "checked_in", label: "Checked in" },
-              { value: "cancelled", label: "Cancelled" },
+              { value: "all", label: t("staff.workbench.filterAll") },
+              { value: "booked", label: t("staff.status.booked") },
+              { value: "checked_in", label: t("staff.status.checkedIn") },
+              { value: "cancelled", label: t("staff.status.cancelled") },
             ]}
             value={statusFilter}
             onChange={setStatusFilter}
           />
         </div>
         <Field className="w-56">
-          <FieldLabel htmlFor="pnr-search">Search PNR</FieldLabel>
+          <FieldLabel htmlFor="pnr-search">{t("staff.railways.searchPnr")}</FieldLabel>
           <Input
             id="pnr-search"
             placeholder="KE-..."
@@ -173,28 +183,28 @@ export function BookingsSection({
       {(cancelBooking.error || checkinBooking.error) && (
         <Alert variant="destructive">
           <AlertDescription>
-            {cancelBooking.error?.message ?? checkinBooking.error?.message}
+            {localizeApiError(cancelBooking.error ?? checkinBooking.error)}
           </AlertDescription>
         </Alert>
       )}
 
       <SectionCard
-        title="Railway bookings"
-        description="Traveller passport/NIC identifiers remain sealed inside the citizen registry."
+        title={t("staff.railways.railwayBookings")}
+        description={t("staff.railways.bookingsSealedNote")}
       >
         {rows.length > 0 ? (
           <Table className="min-w-190">
             <TableHeader>
               <TableRow>
-                <TableHead>PNR</TableHead>
-                <TableHead>Train</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Coach & seats</TableHead>
-                <TableHead className="text-right">Fare (LKR)</TableHead>
-                <TableHead>Channel</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Booked</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("staff.railways.colPnr")}</TableHead>
+                <TableHead>{t("staff.railways.train")}</TableHead>
+                <TableHead>{t("staff.railways.colDate")}</TableHead>
+                <TableHead>{t("staff.railways.colCoachSeats")}</TableHead>
+                <TableHead className="text-right">{t("staff.railways.colFare")}</TableHead>
+                <TableHead>{t("staff.railways.colChannel")}</TableHead>
+                <TableHead>{t("staff.park.colStatus")}</TableHead>
+                <TableHead>{t("staff.railways.colBooked")}</TableHead>
+                <TableHead className="text-right">{t("staff.park.colActions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -204,7 +214,7 @@ export function BookingsSection({
                   <TableCell>
                     {booking.train_no} · {booking.train_name}
                   </TableCell>
-                  <TableCell>{formatColomboDate(booking.date)}</TableCell>
+                  <TableCell>{formatDate(booking.date)}</TableCell>
                   <TableCell>
                     {booking.coach} · {booking.seat_numbers.join(", ")}
                   </TableCell>
@@ -216,10 +226,10 @@ export function BookingsSection({
                   </TableCell>
                   <TableCell>
                     <Badge variant={booking.status === "cancelled" ? "secondary" : "default"}>
-                      {booking.status}
+                      {formatStatus(booking.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell>{formatColomboDateTime(booking.created_at)}</TableCell>
+                  <TableCell>{formatDateTime(booking.created_at)}</TableCell>
                   <TableCell className="text-right">
                     {booking.status === "booked" && (
                       <div className="flex justify-end gap-1.5">
@@ -230,7 +240,7 @@ export function BookingsSection({
                           disabled={checkinBooking.isPending}
                           onClick={() => checkinBooking.mutate({ pnr: booking.pnr })}
                         >
-                          Check in
+                          {t("staff.railways.checkIn")}
                         </Button>
                         <Button
                           type="button"
@@ -239,7 +249,7 @@ export function BookingsSection({
                           disabled={cancelBooking.isPending}
                           onClick={() => cancelBooking.mutate({ pnr: booking.pnr })}
                         >
-                          Cancel
+                          {t("staff.park.cancel")}
                         </Button>
                       </div>
                     )}
@@ -250,7 +260,9 @@ export function BookingsSection({
           </Table>
         ) : (
           <Note>
-            {bookings.isPending ? "Loading railway bookings…" : "No matching railway bookings."}
+            {bookings.isPending
+              ? t("staff.railways.loadingBookings")
+              : t("staff.railways.noBookings")}
           </Note>
         )}
       </SectionCard>

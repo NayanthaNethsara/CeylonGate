@@ -1,12 +1,14 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import new_id, user_ref
 from cg_common.sealing import seal, unseal
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai.privacy.vault import PiiVault
 from cg_portal.db import get_database
@@ -15,11 +17,21 @@ from cg_portal.models import (
     CitizenMessage,
     CitizenPendingAction,
     CitizenSession,
+    CitizenTask,
     utcnow,
 )
+from cg_portal.policies import read_value
 
-MAX_ACTIVE_REQUESTS = 10
 MAX_TRIP_FACTS = 10
+
+
+@asynccontextmanager
+async def _db_scope(db: AsyncSession | None) -> AsyncIterator[tuple[AsyncSession, bool]]:
+    if db is not None:
+        yield db, False
+        return
+    async with get_database().session() as session:
+        yield session, True
 
 
 @dataclass
@@ -34,14 +46,20 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
+async def _chat_lifetime(db: AsyncSession) -> timedelta:
+    """A chat can be continued, and is kept, this long after its last use (policy
+    `retention.chat_days`); the retention job deletes it after that."""
+    return timedelta(days=float(await read_value(db, "retention.chat_days")))
+
+
 async def get_or_create_session(
     nic: str, language: str, session_id: str | None
 ) -> tuple[CitizenSession, PiiVault]:
     """Load an active DB session (if valid and owned by the citizen) or create a fresh one."""
     owner_ref = user_ref(nic)
     now = utcnow()
-    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
     async with get_database().session() as db:
+        ttl = await _chat_lifetime(db)
         if session_id:
             row = await db.get(CitizenSession, session_id)
             if (
@@ -72,6 +90,42 @@ async def get_or_create_session(
         return row, vault
 
 
+async def chat_for_background(
+    owner_ref: str, language: str, title: str, *, db: AsyncSession | None = None
+) -> str:
+    """The chat a background update goes to: the citizen's latest, or a new one titled for it.
+
+    A new chat starts with an empty vault, since the citizen's NIC is only known when they are
+    signed in; the vault is sealed without it."""
+    async with _db_scope(db) as (session, should_commit):
+        latest = await session.scalar(
+            select(CitizenSession)
+            .where(CitizenSession.user_ref == owner_ref)
+            .order_by(CitizenSession.last_seen_at.desc())
+            .limit(1)
+        )
+        now = utcnow()
+        if latest is not None and _ensure_aware(latest.expires_at) > now:
+            return latest.id
+        row = CitizenSession(
+            id=new_id("cses"),
+            user_ref=owner_ref,
+            language=language,
+            sealed_vault=PiiVault(self_nic="").seal_to_str(),
+            summary=title,
+            summarized_up_to_id=0,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + await _chat_lifetime(session),
+        )
+        session.add(row)
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
+        return row.id
+
+
 async def save_session_state(
     session_id: str,
     vault: PiiVault,
@@ -81,11 +135,11 @@ async def save_session_state(
 ) -> None:
     """Persist encrypted vault and optional rolling summary onto the session row."""
     now = utcnow()
-    ttl = timedelta(seconds=get_settings().citizen_session_ttl_seconds)
     async with get_database().session() as db:
         row = await db.get(CitizenSession, session_id)
         if row is None:
             return
+        ttl = await _chat_lifetime(db)
         row.sealed_vault = vault.seal_to_str()
         row.language = language
         row.last_seen_at = now
@@ -117,25 +171,40 @@ async def append_message(
         return msg
 
 
-async def load_messages(session_id: str, limit: int = 100) -> list[CitizenMessage]:
-    """Load persisted messages for a session in chronological order."""
-    async with get_database().session() as db:
-        rows = await db.scalars(
+async def load_messages(
+    session_id: str, limit: int = 100, *, db: AsyncSession | None = None
+) -> list[CitizenMessage]:
+    """Load a session's latest messages, oldest first."""
+    async with _db_scope(db) as (session, _):
+        rows = await session.scalars(
             select(CitizenMessage)
             .where(CitizenMessage.session_id == session_id)
-            .order_by(CitizenMessage.id.asc())
+            .order_by(CitizenMessage.id.desc())
             .limit(limit)
         )
-        return list(rows)
+        return list(reversed(list(rows)))
 
 
 async def create_pending_action(
     session_id: str, nic: str, tool: str, args: dict[str, Any], summary: str
 ) -> PendingBooking:
     """Persist a sealed confirmation proposal in the portal database."""
-    owner_ref = user_ref(nic)
+    return await create_pending_for(user_ref(nic), session_id, tool, args, summary)
+
+
+async def create_pending_for(
+    owner_ref: str,
+    session_id: str,
+    tool: str,
+    args: dict[str, Any],
+    summary: str,
+    *,
+    db: AsyncSession | None = None,
+) -> PendingBooking:
+    """A proposal for a citizen who is not in the chat: the background agent prepares it, and
+    only the citizen's own Confirm runs it."""
     action_id = new_id("pbk")
-    async with get_database().session() as db:
+    async with _db_scope(db) as (session, should_commit):
         row = CitizenPendingAction(
             id=action_id,
             session_id=session_id,
@@ -145,8 +214,11 @@ async def create_pending_action(
             summary=summary,
             status="pending",
         )
-        db.add(row)
-        await db.commit()
+        session.add(row)
+        if should_commit:
+            await session.commit()
+        else:
+            await session.flush()
     return PendingBooking(id=action_id, tool=tool, args=args, summary=summary)
 
 
@@ -325,21 +397,25 @@ async def latest_session_for_user(owner_ref: str) -> CitizenSession | None:
     return None
 
 
-async def get_or_create_memory(owner_ref: str, preferred_language: str = "en") -> CitizenMemory:
+async def get_or_create_memory(
+    owner_ref: str, preferred_language: str = "en", *, db: AsyncSession | None = None
+) -> CitizenMemory:
     """Load or create scoped cross-session shared memory for a citizen user_ref."""
-    async with get_database().session() as db:
-        memory = await db.get(CitizenMemory, owner_ref)
+    async with _db_scope(db) as (session, should_commit):
+        memory = await session.get(CitizenMemory, owner_ref)
         if memory is None:
             memory = CitizenMemory(
                 user_ref=owner_ref,
                 preferred_language=preferred_language,
                 companion_aliases=[],
-                active_requests=[],
                 trip_facts=[],
             )
-            db.add(memory)
-            await db.commit()
-            await db.refresh(memory)
+            session.add(memory)
+            if should_commit:
+                await session.commit()
+                await session.refresh(memory)
+            else:
+                await session.flush()
         return memory
 
 
@@ -359,29 +435,15 @@ async def upsert_memory_companions(
         await db.commit()
 
 
-async def upsert_active_request(owner_ref: str, entry: dict[str, Any]) -> None:
-    """Insert or update an active long-running A2A request in shared memory."""
-    task_id = entry.get("task_id")
-    if not task_id:
-        return
+async def update_memory_language(owner_ref: str, preferred_language: str) -> None:
+    """Update the citizen's preferred language in shared memory without altering companions."""
     async with get_database().session() as db:
         memory = await db.get(CitizenMemory, owner_ref)
         if memory is None:
-            memory = CitizenMemory(user_ref=owner_ref)
+            memory = CitizenMemory(user_ref=owner_ref, preferred_language=preferred_language)
             db.add(memory)
-        existing = [
-            item for item in (memory.active_requests or []) if item.get("task_id") != task_id
-        ]
-        merged = {
-            **next(
-                (item for item in (memory.active_requests or []) if item.get("task_id") == task_id),
-                {},
-            ),
-            **entry,
-            "updated_at": utcnow().isoformat(),
-        }
-        existing.insert(0, merged)
-        memory.active_requests = existing[:MAX_ACTIVE_REQUESTS]
+        else:
+            memory.preferred_language = preferred_language
         memory.updated_at = utcnow()
         await db.commit()
 
@@ -397,4 +459,29 @@ async def record_trip_fact(owner_ref: str, fact: dict[str, Any]) -> None:
         facts.insert(0, {**fact, "recorded_at": utcnow().isoformat()})
         memory.trip_facts = facts[:MAX_TRIP_FACTS]
         memory.updated_at = utcnow()
+        await db.commit()
+
+
+async def forget_citizen(owner_ref: str) -> None:
+    """Delete what the assistant keeps about a citizen: every chat, saved companions, trip facts,
+    and closed requests. Open requests stay, so a reply from an officer still reaches them, but
+    they no longer point at a chat."""
+    async with get_database().session() as db:
+        sessions = select(CitizenSession.id).where(CitizenSession.user_ref == owner_ref)
+        await db.execute(delete(CitizenMessage).where(CitizenMessage.session_id.in_(sessions)))
+        await db.execute(
+            delete(CitizenPendingAction).where(CitizenPendingAction.user_ref == owner_ref)
+        )
+        await db.execute(delete(CitizenSession).where(CitizenSession.user_ref == owner_ref))
+        await db.execute(delete(CitizenMemory).where(CitizenMemory.user_ref == owner_ref))
+        await db.execute(
+            delete(CitizenTask).where(
+                CitizenTask.user_ref == owner_ref, CitizenTask.closed_at.is_not(None)
+            )
+        )
+        await db.execute(
+            update(CitizenTask)
+            .where(CitizenTask.user_ref == owner_ref)
+            .values(origin_session_id=None)
+        )
         await db.commit()

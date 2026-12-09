@@ -31,8 +31,8 @@ def officer(staff: Staff) -> Actor:
     )
 
 
-def citizen(nic: str) -> Actor:
-    return Actor(kind="citizen", id=nic)
+def citizen(nic: str, *, assisted_by: str | None = None) -> Actor:
+    return Actor(kind="citizen", id=nic, assisted_by=assisted_by)
 
 
 @dataclass(frozen=True)

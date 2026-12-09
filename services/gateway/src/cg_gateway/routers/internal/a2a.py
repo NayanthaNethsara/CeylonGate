@@ -8,74 +8,17 @@ from pydantic import BaseModel
 from cg_gateway.audit_log import append_audit
 from cg_gateway.db import Session
 from cg_gateway.models import A2ARoute
-from cg_gateway.repositories import A2ARouteRepository, PartnerRepository
+from cg_gateway.repositories import A2ARouteRepository
 from cg_gateway.services.a2a_routing import (
     CITIZEN_SKILLS,
     SKILL_ACTIONS,
     data_part,
-    notify_portal_a2a,
     open_task,
     relay_to_route,
-    sync_route,
     with_gateway_metadata,
 )
-from cg_gateway.services.webhooks import deliver_signed
 
 router = APIRouter()
-updates_router = APIRouter()
-
-
-class TaskUpdateIn(BaseModel):
-    task_id: str
-    partner_id: str
-    skill: str
-    case_id: str
-    state: str
-    status_message: str | None = None
-
-
-@updates_router.post("/a2a/updates")
-async def task_update(body: TaskUpdateIn, session: Session) -> dict[str, Any]:
-    route = await A2ARouteRepository(session).get_route(body.task_id)
-    if route is None or route.partner_id != body.partner_id:
-        raise CGError("NOT_FOUND", "Task route not found")
-    await sync_route(session, route, body.state, body.status_message)
-    delivered = None
-    if route.partner_id.startswith("usr_"):
-        delivered = await notify_portal_a2a(
-            {
-                "user_ref": route.partner_id,
-                "task_id": body.task_id,
-                "skill": body.skill,
-                "case_id": body.case_id,
-                "state": body.state,
-                "status_message": body.status_message,
-            }
-        )
-    else:
-        partner = await PartnerRepository(session).get_partner(route.partner_id)
-        if partner is not None and partner.webhook_url:
-            delivery = await deliver_signed(
-                session,
-                partner,
-                "task.updated",
-                {
-                    "task_id": body.task_id,
-                    "state": body.state,
-                    "status_message": body.status_message,
-                },
-            )
-            delivered = delivery.status_code
-    await append_audit(
-        session,
-        actor_type="system",
-        actor_id="sovereign-agent",
-        action="a2a.task_updated",
-        resource=body.task_id,
-        outcome="allowed",
-        details={"state": body.state, "case_id": body.case_id, "skill": body.skill},
-    )
-    return {"task_id": body.task_id, "state": body.state, "push_status": delivered}
 
 
 class CitizenA2AIn(BaseModel):
@@ -90,17 +33,26 @@ async def _citizen_route(session: Session, task_id: str, owner_id: str) -> A2ARo
 
 
 async def _audit_citizen(
-    session: Session, owner_id: str, action: str, resource: str, skill: str
+    session: Session,
+    owner_id: str,
+    action: str,
+    resource: str,
+    skill: str,
+    *,
+    assisted_by: str | None = None,
 ) -> None:
+    details: dict[str, Any] = {"skill": skill}
+    if assisted_by:
+        details["assisted_by"] = assisted_by
     await append_audit(
         session,
-        actor_type="citizen",
-        actor_id=owner_id,
+        actor_type="officer" if assisted_by else "citizen",
+        actor_id=assisted_by or owner_id,
         on_behalf_of=owner_id,
         action=action,
         resource=resource,
         outcome="allowed",
-        details={"skill": skill},
+        details=details,
     )
 
 
@@ -119,7 +71,14 @@ async def citizen_a2a(
         if task_id:
             route = await _citizen_route(session, str(task_id), owner_id)
             forwarded = await relay_to_route(session, route, rpc)
-            await _audit_citizen(session, owner_id, "a2a.reply", str(task_id), route.skill)
+            await _audit_citizen(
+                session,
+                owner_id,
+                "a2a.reply",
+                str(task_id),
+                route.skill,
+                assisted_by=citizen.assisted_by,
+            )
             return forwarded
         skill = str(data_part(message).get("skill", ""))
         if skill not in CITIZEN_SKILLS:
@@ -140,13 +99,27 @@ async def citizen_a2a(
             push_url=None,
         )
         resource = task["id"] if task else skill
-        await _audit_citizen(session, owner_id, SKILL_ACTIONS[skill], resource, skill)
+        await _audit_citizen(
+            session,
+            owner_id,
+            SKILL_ACTIONS[skill],
+            resource,
+            skill,
+            assisted_by=citizen.assisted_by,
+        )
         return forwarded
     if method == "GetTask":
         task_id = str(params.get("id", ""))
         route = await _citizen_route(session, task_id, owner_id)
         forwarded = await relay_to_route(session, route, rpc)
-        await _audit_citizen(session, owner_id, "a2a.get_task", task_id, route.skill)
+        await _audit_citizen(
+            session,
+            owner_id,
+            "a2a.get_task",
+            task_id,
+            route.skill,
+            assisted_by=citizen.assisted_by,
+        )
         return forwarded
     raise CGError("VALIDATION_ERROR", f"Method {method} is not offered")
 

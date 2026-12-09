@@ -89,11 +89,10 @@ flowchart LR
   | Gateway | `/internal/*` | portal |
   | Gateway | `/internal/mcp` (officer MCP tools) | portal, with a signed officer identity |
   | Gateway | `/internal/wildlife/slots`, `/internal/wildlife/parks/{park}/status` | portal, sovereign agent |
-  | Gateway | `/internal/a2a/updates`, `/internal/immigration/*`, `/internal/wildlife/group-requests/*` | sovereign agent |
+  | Gateway | `/internal/immigration/*`, `/internal/wildlife/group-requests/*` | sovereign agent |
   | Sovereign agent | `/internal/*` | portal |
   | Sovereign agent | `/a2a` | gateway |
   | Sandboxes | all routes | gateway |
-  | Portal | `/internal/citizen/a2a-update` | gateway |
 
 - **Ministry systems.** Only the gateway calls them, through `cg_gateway/ministries/` (one module per ministry with typed functions). The portal reaches them through typed gateway routes, and the sovereign agent reads traveller records, issues ETAs and files group safari requests through sovereign-only gateway routes (`routers/internal/cases.py`). Every write is audited at the gateway (`services/actions.record_action`); writes the sovereign agent makes are recorded as `sovereign-agent`, with the case and the deciding officer in the details. Moving a ministry from its sandbox to its real API means replacing its adapter module.
 - **Officer MCP.** An officer's AI client connects to the portal's `POST /mcp/officer` with their staff sign-in. The portal checks the operations permission (`publish_field_update`) and forwards the request to the gateway's `/internal/mcp` with the officer's signed identity. The gateway gives railway tools only to railways officers and wildlife tools only to wildlife officers, and runs changes through the same code as the staff screens (`services/operations.py`), so they are audited under the officer's name.
@@ -158,7 +157,9 @@ submitted -> working -> input_required <-> working -> awaiting_officer -> comple
 - **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief (if the model is down the case still goes to the officer, with a timeline note, and the brief is added in the background once the model is back); the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
 - **Group safari permit.** Always goes to the warden, with an AI brief. The warden approves, rejects or counter-offers a start time; a counter-offer goes back to the requester as `input_required`.
 
-Every state change calls the gateway's `/internal/a2a/updates`, which syncs the route, bills on completion, sends a signed webhook to the partner (with retries) or, for citizens, notifies the portal so the assistant and mock email reflect it.
+Every officer decision or question writes a `case.updated` event to the sovereign agent's outbox in the same transaction (stream `cg.cases`, see 5.9). The gateway's `gateway-cases` consumer syncs the route, bills on completion, and sends a signed webhook to the partner (with retries) or, for citizens, writes `task.updated` to `cg.tasks`, which the portal's `portal-tasks` consumer turns into a request update, a chat note and a queued message (see 5.3).
+
+The other direction works the same way. When a case reaches an officer, the sovereign agent writes `case.needs_officer` to `cg.cases` in the same transaction: on submission, and when a partner or citizen answers an officer's question (the question records who asked). The portal's `portal-officers` consumer puts it in the inbox (`portal.staff_notifications`) of the officer who asked, or, for a new case, of every active officer who decides that kind of case, and records a mock email to them. The staff app shows the inbox under a bell (`GET /me/notifications`, `POST /me/notifications/read`). So an officer who asked a question on Friday finds the answer waiting on Monday.
 
 ### 5.3 Citizen assistant
 
@@ -168,7 +169,12 @@ Every state change calls the gateway's `/internal/a2a/updates`, which syncs the 
 2. **PII vault.** NICs, passports and phone numbers are replaced with tokens (`SELF`, `NIC_1`, ...) before anything reaches the model; the vault is sealed in the session row.
 3. **Agents.** An ADK `LoopAgent` runs a coordinator with railways, wildlife and account specialists, then a response verifier that can send the draft back once.
 4. **Confirm before acting.** Tools that change anything (bookings, cancellations, group requests, refunds, consent withdrawal) only create a sealed `CitizenPendingAction`. Nothing happens until the citizen presses Confirm, which claims the action under a row lock and executes it through the gateway.
-5. **Memory.** Sessions keep a rolling summary and recent messages; per-citizen memory keeps preferred language, companions and open requests.
+5. **Memory.** Sessions keep a rolling summary and recent messages; per-citizen memory keeps preferred language, companions and recent trip facts.
+6. **Requests that wait.** A group safari request or a closure refund waits on a warden, sometimes for days. Each one is a row in `portal.citizen_tasks` (`cg_portal/citizen_ai/requests.py`): its state, who it waits on (`officer`, `citizen` or `none` once closed), when it last changed, and whether the citizen has seen the change. The row is opened when the citizen sends the request, and updated from `cg.tasks` events: `task.updated` for group safaris, `refund.decided` from the gateway when a warden decides a refund. An officer's change is marked unread, written into the chat the request came from (or the citizen's latest chat) in the citizen's language, and sent as a message (9). The same state arriving twice changes nothing. Every turn, the open and recently closed requests are read fresh into the assistant's context, and the coordinator has `list_my_requests` and `check_request`; its prompt forbids guessing an outcome, so an undecided request is reported as still with the officer, since a given date. The citizen app lists them at `GET /citizen/requests` (`POST /citizen/requests/read` clears the unread mark).
+7. **Work while the citizen is away.** When an officer's action needs the citizen, the portal prepares the next step in their chat as ready choices (`cg_portal/citizen_ai/background.py`): Accept and Decline for a warden's counter-offer; a move to an open block with room in the same park, day and session, and a refund, when a closure hits a safari permit; a cancellation with a full refund when a train is cancelled (and the chat says the assistant can look for another train). The gateway emits `booking.disrupted` on `cg.tasks` for each citizen booking a closure or cancellation hits, in the transaction of its audit entry. A closure or cancellation becomes a request waiting on the citizen (`park_closure`, `train_cancelled`), with an SMS. Rules choose the options, not the model, so this works with the model down. Nothing changes until the citizen confirms one choice; then the other choices are withdrawn, and acting on the booking any other way (the bookings page, the assistant) settles the request too. If the citizen has no chat, one is opened for the update.
+8. **Timers.** The `portal.timers` job (every 5 minutes, `cg_portal/timers.py`) reminds a citizen once, by email, SMS and chat note, when a request has waited on them for `timers.reminder_days` (3), and closes it as `expired` after `timers.expiry_days` (7), withdrawing its choices; it never answers for the citizen. A case that has waited on an officer for `timers.escalation_working_days` (2) working days goes into the inbox of the department's admins and back to its deciders as overdue, once. Working days come from the office calendar (`cg_portal/office_calendar.py`): Monday to Friday except public holidays, including Poya days and public-institution holidays. The 2026 list was taken from a third-party site and must be checked against the gazette, and each new year added before it starts.
+9. **Messages.** Email and SMS go through the `cg.notify` stream (`cg_portal/citizen_ai/notifications/`). A caller asks for a message with `add_notification` in the transaction of the change it reports; the portal's relay publishes it and the `portal-notifier` consumer group hands it to one provider per channel. Every message is emailed; an SMS is added only when the citizen must act or a request is decided, cut to two Unicode segments (134 characters). Identity numbers are scrubbed before the message is stored. Only mock providers exist: they write to `portal.citizen_notifications`, the inbox the citizen app shows. A real provider implements the same `send` and should pass the message key as an idempotency key, since a message can be handed over again after a crash; the inbox is unique on event and channel. Sending never blocks a citizen's request, any number of portal workers share it, and a message that keeps failing moves to `cg.dead`.
+10. **Retention.** A chat can be continued for `retention.chat_days` (30) after its last use. The `portal.retention` job (hourly) deletes chats past that, except one a request was sent from while the request is open or closed less than that long ago; closed requests after `retention.closed_request_days` (90); and citizen emails and SMS, and officer inbox items, after `retention.notification_days` (90). These are policy values (5.6) that are read by the portal and never pushed. `DELETE /citizen/memory` deletes every chat, the citizen's memory and their closed requests at once; open requests stay so an officer's reply still reaches them.
 
 ### 5.4 Officer field updates (Command Box)
 
@@ -182,7 +188,7 @@ Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%).
 
 ### 5.6 Policy governance
 
-Policy values (fees, limits, quota ratios, consent lifetime, ETA thresholds) live in `portal.policy_values`. A department or platform admin proposes a change with a reason and an effective date; a different platform admin must approve it (enforced by a database check constraint). Approved changes apply on their effective date and are pushed to the gateway (`/internal/policies`), the sovereign agent (`/internal/rules`) and, through the gateway, the sandboxes (`/admin/quota`).
+Policy values (fees, limits, quota ratios, consent lifetime, ETA thresholds, citizen data retention) live in `portal.policy_values`. A department or platform admin proposes a change with a reason and an effective date; a different platform admin must approve it (enforced by a database check constraint). Approved changes apply on their effective date and are pushed to the gateway (`/internal/policies`), the sovereign agent (`/internal/rules`) and, through the gateway, the sandboxes (`/admin/quota`).
 
 Only the portal may push policy. Each push is a snapshot (`cg_common.policy.PolicySnapshot`): the policy version, the approved change that produced it, and the values. The version is the sum of the per-key versions in `portal.policy_values`, so it rises by one with every applied change. Each enforcer stores the version it last applied (reserved key `_snapshot`) and applies a newer snapshot, ignores the same one and refuses an older one with `CONFLICT`, so a stale or replayed push cannot roll policy back. The gateway records `policy.applied` in the audit chain, and commits only after the sandboxes accept any quota change. The portal pushes at start-up and on every run of its 60-second policy job, so an enforcer that missed a push catches up within a minute.
 
@@ -199,6 +205,23 @@ Events (`booking.created`, `state.changed`, `consent.granted`, `case.updated`, .
 - **Partners** read `GET /events` on the gateway. The token must be in the `Authorization` header (never the URL, which ends up in logs), and the same checks as MCP apply: an approved partner and a live agent key. A partner sees public operational events (`state.changed`, `service.paused`, `service.resumed`) and events carrying its own `partner_id`; the stream ends if the partner is revoked.
 - **Staff** read `GET /events` on the portal (browsers cannot set headers on `EventSource`, so the token is a query parameter). Each event type has a visibility rule in `cg_portal/event_access.py`: bookings go to their own ministry, cases to the officers who decide that kind of case, capacity suggestions to railways supervisors, partner, credential and traffic events to platform admins, policy events to those who propose or approve policy, and staff events to staff managers. Auditors with platform-wide audit access see everything except staff management. An event type without a rule is hidden from everyone; a test fails if a published event has no rule.
 
+### 5.9 Service-to-service events (outbox and Redis Streams)
+
+Updates that must reach another service, even when it is down, go through a transactional outbox and Redis Streams; the Redis channel in 5.8 only feeds live dashboards.
+
+1. A service records the event with `cg_common.outbox.add_event` in the same transaction as the change, in its own `outbox` table (`sov.outbox`, `gw.outbox`, `portal.outbox`). The event exists if and only if the change commits.
+2. The service's relay job (`<service>.outbox`, every second, one copy per tick) publishes unpublished rows with `XADD` and marks them published. Streams keep about 10,000 entries; the outbox is the record.
+3. Consumers (`cg_common.streams.Consumer`) read through a consumer group, so every copy of a service shares the work. An event is acknowledged after its handler commits. Events a crashed copy held are claimed again after 60 seconds; an event that fails 5 times moves to `cg.dead`. Each handled event is recorded in the consumer's `processed_events` table, so a repeat is skipped.
+
+| Stream | Producer | Event | Consumer group | Does |
+|---|---|---|---|---|
+| `cg.cases` | sovereign agent | `case.updated` | `gateway-cases` | sync the A2A route, bill, partner webhook or `task.updated` for a citizen, audit |
+| `cg.cases` | sovereign agent | `case.needs_officer` | `portal-officers` | officer inbox item and mock email |
+| `cg.tasks` | gateway | `task.updated`, `refund.decided`, `booking.disrupted` | `portal-tasks` | update or open the citizen's request, prepare choices, chat note, queue a message |
+| `cg.notify` | portal | `notification.requested` | `portal-notifier` | send the email, and the SMS if asked |
+
+Delivery is at least once. Handlers that commit more than once (the audit append commits) can repeat their earlier writes if a copy crashes mid-event; route sync is idempotent, and the citizen event commits together with the audit row. Tests run the relays and consumers with `Gateway.deliver_events()` in `tests/system.py`.
+
 ## 6. Errors
 
 Every service returns errors as `{"error": {"code", "message", "trace_id"}}`. Codes and HTTP statuses are defined once in `cg_common.errors`. Internal calls re-raise the upstream code, so a refusal deep in the sandboxes reaches the caller unchanged. MCP tools return the same body inside a `ToolError`; A2A returns it in the JSON-RPC `error.data`.
@@ -209,7 +232,9 @@ Each Python service follows the same layers:
 
 ```
 main.py           app factory, lifespan (connect, check the schema is at the latest migration,
-                  seed an empty dev database, background jobs), readiness checks
+                  seed an empty dev database, background jobs when RUN_WORKERS), readiness checks
+jobs.py           the service's background jobs (gateway, portal, sovereign agent)
+worker.py         runs those jobs in a process of its own: python -m <package>.worker
 migrations/       Alembic history for the service's schema (version table lives in that schema)
 routers/          HTTP routes: validation, access checks, response models
 services/         business logic shared by routes and background jobs
@@ -220,6 +245,10 @@ seed.py           demo data
 ```
 
 The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence).
+
+Background jobs (webhook retries, the capacity scan, policy pushes, missing briefs) are `cg_common.jobs.Job`s. Each tick takes a PostgreSQL advisory lock named after the job, so with several copies of a service only one works per tick. By default they run inside the API process (`RUN_WORKERS=true`), which is how local dev and the single-host demo (`docker-compose.prod.yml`) run. `docker-compose.yml` sets `RUN_WORKERS=false` on the API containers and runs the jobs in `gateway-worker`, `gov-portal-api-worker` and `sovereign-agent-worker`, built from the same images; production does the same once it runs more than one copy of a service or heavier background work.
+
+Nothing a request needs lives in process memory between requests: the citizen assistant rebuilds each turn's ADK session from the stored messages, and each process holds one Redis subscription for all of its open event streams (`cg_common.events`), so any copy of a service can serve any request.
 
 Every government service answers `GET /healthz` (the process is up) and `GET /readyz` (its database, and Redis for the gateway and portal, answer; otherwise 503 with the names of the failed checks). Docker Compose health checks use `/readyz`.
 
@@ -237,7 +266,7 @@ To change a table: edit the model, run `make migration pkg=cg_gateway m="add par
 
 All Python services read one `Settings` class (`cg_common.config`) from the environment or `.env`; `.env.example` lists every variable. Groups:
 
-- Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`
+- Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`, `RUN_WORKERS`
 - Secrets: `INTERNAL_TOKEN_{PORTAL,GATEWAY,SOVEREIGN}`, `PORTAL_IDENTITY_KEY` and `PORTAL_IDENTITY_PUBLIC_KEY` (PEM, path or one line with `\n`), `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
 - Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs (`.env.example` holds the local values `ceylongate-web` and `cinnamon-web`), `STAFF_MFA_*`
 - Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`

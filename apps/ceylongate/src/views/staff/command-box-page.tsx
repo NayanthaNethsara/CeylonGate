@@ -20,7 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedChange, StateChangeRecord } from "@/lib/api";
-import { formatColomboDate, formatColomboDateTime, padIndex } from "@/lib/format";
+import { padIndex } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { parkBlockRows, trainStatusRows } from "@/lib/park-status";
 import {
   useCancelChange,
@@ -44,47 +46,47 @@ const EXAMPLES: Record<string, string> = {
   railways: "Delay train 1015 by 30 minutes due to signal fault.",
 };
 
-const PRESETS: Record<string, { label: string; command: string }[]> = {
+const PRESETS: Record<string, { labelKey: TranslationKey; command: string }[]> = {
   wildlife: [
     {
-      label: "Close Block 1 (flooding)",
+      labelKey: "staff.command.preset.closeB1",
       command: "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open.",
     },
     {
-      label: "Close Block 2 (rain)",
+      labelKey: "staff.command.preset.closeB2",
       command: "Close Yala Block 2 for 2 days due to heavy rain.",
     },
     {
-      label: "Reopen Block 1",
+      labelKey: "staff.command.preset.reopenB1",
       command: "Reopen Yala Block 1.",
     },
   ],
   railways: [
     {
-      label: "Delay 1015 (30m)",
+      labelKey: "staff.command.preset.delay1015",
       command: "Delay train 1015 by 30 minutes due to signal fault.",
     },
     {
-      label: "Cancel 1005 (landslide)",
+      labelKey: "staff.command.preset.cancel1005",
       command: "Cancel train 1005 for 2 days due to landslide risk.",
     },
     {
-      label: "Restore 1005",
+      labelKey: "staff.command.preset.restore1005",
       command: "Restore train 1005.",
     },
   ],
 };
 
-const ACTION_LABELS: Record<ParsedChange["action"], string> = {
-  close_block: "closed",
-  open_block: "opened again",
-  cancel_run: "cancelled",
-  restore_run: "running again",
-  delay_run: "delayed",
-  add_carriage: "add carriage",
-  update_fare: "update fare",
-  generate_runs: "generate runs",
-  no_change: "no change",
+const ACTION_LABEL_KEYS: Record<ParsedChange["action"], TranslationKey> = {
+  close_block: "staff.command.action.close_block",
+  open_block: "staff.command.action.open_block",
+  cancel_run: "staff.command.action.cancel_run",
+  restore_run: "staff.command.action.restore_run",
+  delay_run: "staff.command.action.delay_run",
+  add_carriage: "staff.command.action.add_carriage",
+  update_fare: "staff.command.action.update_fare",
+  generate_runs: "staff.command.action.generate_runs",
+  no_change: "staff.command.action.no_change",
 };
 
 const DATED_ACTIONS = new Set<ParsedChange["action"]>([
@@ -101,25 +103,15 @@ const STOPPING_ACTIONS = new Set<ParsedChange["action"]>([
   "delay_run",
 ]);
 
-function targetLabel(service: ParsedChange["service"], target: string): string {
-  return service === "railways" ? `Train ${target}` : `Block ${target.replace("yala-b", "")}`;
-}
-
-function changeLabel(change: ParsedChange): string {
-  const label = `${targetLabel(change.service, change.target)} ${ACTION_LABELS[change.action]}`;
-  if (!DATED_ACTIONS.has(change.action) || !change.from_date) return label;
-  const from = formatColomboDate(change.from_date);
-  const to = formatColomboDate(change.to_date ?? change.from_date);
-  return from === to ? `${label} ${from}` : `${label} ${from} to ${to}`;
-}
-
 export function CommandBoxPage() {
-  const [language, setLanguage] = useState("en");
+  const { locale, t, formatDate, formatDateTime, localizeApiError } = useI18n();
+  const [languageOverride, setLanguageOverride] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState<StateChangeRecord | null>(null);
   const [editableChanges, setEditableChanges] = useState<ParsedChange[]>([]);
   const [publishedRecord, setPublishedRecord] = useState<StateChangeRecord | null>(null);
 
+  const language = languageOverride ?? locale;
   const me = useMe().data;
   const staff = me?.staff;
   const isWildlife = staff?.department_id === "wildlife";
@@ -132,6 +124,20 @@ export function CommandBoxPage() {
   const interpret = useInterpret();
   const confirmChange = useConfirmChange();
   const cancelChange = useCancelChange();
+
+  function targetLabel(svc: ParsedChange["service"], target: string): string {
+    return svc === "railways"
+      ? t("staff.command.targetTrain", { target })
+      : t("staff.command.targetBlock", { target: target.replace("yala-b", "") });
+  }
+
+  function changeLabel(change: ParsedChange): string {
+    const label = `${targetLabel(change.service, change.target)} ${t(ACTION_LABEL_KEYS[change.action])}`;
+    if (!DATED_ACTIONS.has(change.action) || !change.from_date) return label;
+    const from = formatDate(change.from_date);
+    const to = formatDate(change.to_date ?? change.from_date);
+    return from === to ? `${label} ${from}` : t("staff.command.dateRange", { label, from, to });
+  }
 
   function runCommand(commandText: string, cmdLang = language) {
     setPublishedRecord(null);
@@ -191,17 +197,17 @@ export function CommandBoxPage() {
   return (
     <StaffPortal>
       <PageHeader
-        eyebrow={staff ? `${staff.department} · ${staff.office}` : "Loading workspace…"}
-        title="AI Command Box"
-        description="Write what changed in Sinhala, Tamil, or English. Nothing goes live until you review and confirm."
+        eyebrow={staff ? `${staff.department} · ${staff.office}` : t("staff.work.loadingWorkspace")}
+        title={t("staff.command.title")}
+        description={t("staff.command.description")}
         action={
           isWildlife ? (
             <Link to="/staff/park" className={buttonVariants({ variant: "outline" })}>
-              Park &amp; blocks dashboard
+              {t("staff.command.parkDashboardLink")}
             </Link>
           ) : isRailways ? (
             <Link to="/staff/capacity" className={buttonVariants({ variant: "outline" })}>
-              Trains &amp; capacity
+              {t("staff.command.trainsCapacityLink")}
             </Link>
           ) : undefined
         }
@@ -211,23 +217,25 @@ export function CommandBoxPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeader>
-              <CardTitle>What changed?</CardTitle>
-              <CardDescription>Sinhala, Tamil or English</CardDescription>
+              <CardTitle>{t("staff.command.whatChanged")}</CardTitle>
+              <CardDescription>{t("staff.command.languagesDesc")}</CardDescription>
             </CardHeader>
             <form onSubmit={handleInterpret} className="contents">
               <CardContent className="flex flex-col gap-3">
                 <ChoiceToggle
-                  label="Language"
+                  label={t("common.language")}
                   choices={languages}
                   value={language}
-                  onChange={setLanguage}
+                  onChange={setLanguageOverride}
                 />
                 {staff && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground">Presets:</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t("staff.command.presets")}
+                    </span>
                     {(PRESETS[service] ?? []).map((preset) => (
                       <Button
-                        key={preset.label}
+                        key={preset.labelKey}
                         type="button"
                         variant="outline"
                         size="xs"
@@ -236,14 +244,14 @@ export function CommandBoxPage() {
                           if (draft) setDraft(null);
                         }}
                       >
-                        {preset.label}
+                        {t(preset.labelKey)}
                       </Button>
                     ))}
                   </div>
                 )}
                 <Field>
                   <FieldLabel htmlFor="command-text" className="sr-only">
-                    What changed?
+                    {t("staff.command.whatChanged")}
                   </FieldLabel>
                   <Textarea
                     id="command-text"
@@ -261,7 +269,7 @@ export function CommandBoxPage() {
                 </Field>
                 {interpret.error && (
                   <Alert variant="destructive">
-                    <AlertDescription>{interpret.error.message}</AlertDescription>
+                    <AlertDescription>{localizeApiError(interpret.error)}</AlertDescription>
                   </Alert>
                 )}
               </CardContent>
@@ -270,11 +278,18 @@ export function CommandBoxPage() {
                   {interpret.isPending && (
                     <Loader2Icon className="animate-spin" aria-hidden="true" />
                   )}
-                  {interpret.isPending ? "Interpreting…" : "Interpret"}
+                  {interpret.isPending
+                    ? t("staff.command.interpreting")
+                    : t("staff.command.interpret")}
                 </Button>
                 {draft && (
                   <Note>
-                    Interpreted via {draft.source === "model" ? "government model" : "rule parser"}
+                    {t("staff.command.interpretedVia", {
+                      source:
+                        draft.source === "model"
+                          ? t("staff.command.govModel")
+                          : t("staff.command.ruleParser"),
+                    })}
                   </Note>
                 )}
               </CardFooter>
@@ -283,9 +298,9 @@ export function CommandBoxPage() {
 
           {draft && draft.changes.length === 0 && (
             <Alert variant="destructive">
-              <AlertTitle>Could not understand</AlertTitle>
+              <AlertTitle>{t("staff.command.couldNotUnderstand")}</AlertTitle>
               <AlertDescription>
-                {draft.message ?? "I could not understand this. Please rephrase."}
+                {draft.message ?? t("staff.command.rephraseFallback")}
               </AlertDescription>
             </Alert>
           )}
@@ -293,8 +308,8 @@ export function CommandBoxPage() {
           {draft && editableChanges.length > 0 && (
             <Card>
               <CardHeader>
-                <CardTitle>What I understood</CardTitle>
-                <CardDescription>Check before publishing</CardDescription>
+                <CardTitle>{t("staff.command.whatIUnderstood")}</CardTitle>
+                <CardDescription>{t("staff.command.checkBeforePublishing")}</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 md:grid-cols-2">
                 {editableChanges.map((change, index) => (
@@ -305,7 +320,7 @@ export function CommandBoxPage() {
                         <Badge
                           variant={STOPPING_ACTIONS.has(change.action) ? "destructive" : "outline"}
                         >
-                          {ACTION_LABELS[change.action]}
+                          {t(ACTION_LABEL_KEYS[change.action])}
                         </Badge>
                       </div>
                       <CardTitle>{changeLabel(change)}</CardTitle>
@@ -318,7 +333,9 @@ export function CommandBoxPage() {
                         <FieldGroup className="gap-3">
                           <div className="grid grid-cols-2 gap-3">
                             <Field>
-                              <FieldLabel htmlFor={`from-${index}`}>From</FieldLabel>
+                              <FieldLabel htmlFor={`from-${index}`}>
+                                {t("staff.park.from")}
+                              </FieldLabel>
                               <Input
                                 id={`from-${index}`}
                                 type="date"
@@ -329,7 +346,7 @@ export function CommandBoxPage() {
                               />
                             </Field>
                             <Field>
-                              <FieldLabel htmlFor={`to-${index}`}>To</FieldLabel>
+                              <FieldLabel htmlFor={`to-${index}`}>{t("staff.park.to")}</FieldLabel>
                               <Input
                                 id={`to-${index}`}
                                 type="date"
@@ -343,7 +360,7 @@ export function CommandBoxPage() {
                           {STOPPING_ACTIONS.has(change.action) && (
                             <Field>
                               <FieldLabel htmlFor={`reason-${index}`}>
-                                Reason shown to the public
+                                {t("staff.command.reasonShownPublic")}
                               </FieldLabel>
                               <Input
                                 id={`reason-${index}`}
@@ -363,12 +380,19 @@ export function CommandBoxPage() {
               {draft.effects.length > 0 && (
                 <CardContent>
                   <Alert>
-                    <AlertTitle>Effect after publishing</AlertTitle>
+                    <AlertTitle>{t("staff.command.effectAfterPublishing")}</AlertTitle>
                     <AlertDescription>
                       {draft.effects
-                        .map(
-                          (effect) =>
-                            `${targetLabel(service, effect.target)}: ${effect.total} existing ${isWildlife ? "permits" : "bookings"} (${effect.partner} partner, ${effect.citizen} citizen). New bookings for these dates are refused.`,
+                        .map((effect) =>
+                          t("staff.command.effectLine", {
+                            target: targetLabel(service, effect.target),
+                            total: effect.total,
+                            unit: isWildlife
+                              ? t("staff.command.unitPermits")
+                              : t("staff.command.unitBookings"),
+                            partner: effect.partner,
+                            citizen: effect.citizen,
+                          }),
                         )
                         .join(" ")}
                     </AlertDescription>
@@ -378,8 +402,8 @@ export function CommandBoxPage() {
               <CardFooter className="flex-col items-start gap-3">
                 {confirmChange.error && (
                   <Alert variant="destructive" className="w-full">
-                    <AlertTitle>Not published</AlertTitle>
-                    <AlertDescription>{confirmChange.error.message}</AlertDescription>
+                    <AlertTitle>{t("staff.command.notPublished")}</AlertTitle>
+                    <AlertDescription>{localizeApiError(confirmChange.error)}</AlertDescription>
                   </Alert>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
@@ -392,7 +416,7 @@ export function CommandBoxPage() {
                     {confirmChange.isPending && (
                       <Loader2Icon className="animate-spin" aria-hidden="true" />
                     )}
-                    Confirm and publish
+                    {t("staff.command.confirmAndPublish")}
                   </Button>
                   <Button
                     type="button"
@@ -401,7 +425,7 @@ export function CommandBoxPage() {
                     onClick={handleCancel}
                     disabled={cancelChange.isPending}
                   >
-                    Cancel
+                    {t("staff.park.cancel")}
                   </Button>
                 </div>
               </CardFooter>
@@ -410,7 +434,7 @@ export function CommandBoxPage() {
 
           {publishedRecord && (
             <Alert role="status">
-              <AlertTitle className="text-primary">Published</AlertTitle>
+              <AlertTitle className="text-primary">{t("staff.command.published")}</AlertTitle>
               <AlertDescription>
                 {publishedRecord.changes.map((item) => item.interpretation).join(" ")}
               </AlertDescription>
@@ -421,34 +445,38 @@ export function CommandBoxPage() {
         <aside className="flex min-w-0 flex-col gap-4">
           {isWildlife && (
             <SectionCard
-              title="Live park status · Yala"
-              description="Read by every partner and the citizen assistant"
+              title={t("staff.command.liveParkTitle")}
+              description={t("staff.command.liveStatusDesc")}
             >
               {blocks.data ? (
-                <KeyValueList items={parkBlockRows(blocks.data)} />
+                <KeyValueList items={parkBlockRows(blocks.data, t)} />
               ) : (
                 <Note>
-                  {blocks.isPending ? "Loading park status…" : "Park status unavailable."}
+                  {blocks.isPending
+                    ? t("staff.work.loadingParkStatus")
+                    : t("staff.work.parkStatusUnavailable")}
                 </Note>
               )}
             </SectionCard>
           )}
           {isRailways && (
             <SectionCard
-              title="Live train status"
-              description="Read by every partner and the citizen assistant"
+              title={t("staff.command.liveTrainTitle")}
+              description={t("staff.command.liveStatusDesc")}
             >
               {trains.data ? (
-                <KeyValueList items={trainStatusRows(trains.data)} />
+                <KeyValueList items={trainStatusRows(trains.data, t)} />
               ) : (
                 <Note>
-                  {trains.isPending ? "Loading train status…" : "Train status unavailable."}
+                  {trains.isPending
+                    ? t("staff.work.loadingTrainStatus")
+                    : t("staff.work.trainStatusUnavailable")}
                 </Note>
               )}
             </SectionCard>
           )}
 
-          <SectionCard title="Recent updates">
+          <SectionCard title={t("staff.command.recentUpdates")}>
             {(history.data?.length ?? 0) > 0 ? (
               <ItemGroup className="gap-2">
                 {history.data?.map((entry) => (
@@ -456,9 +484,11 @@ export function CommandBoxPage() {
                     <ItemContent>
                       <ItemTitle>{entry.raw_text}</ItemTitle>
                       <ItemDescription className="flex items-center gap-2">
-                        <span>{formatColomboDateTime(entry.published_at ?? entry.created_at)}</span>
+                        <span>{formatDateTime(entry.published_at ?? entry.created_at)}</span>
                         <Badge variant="outline">
-                          {entry.source === "manual" ? "Manual" : "AI"}
+                          {entry.source === "manual"
+                            ? t("staff.status.manual")
+                            : t("staff.status.ai")}
                         </Badge>
                       </ItemDescription>
                     </ItemContent>
@@ -466,7 +496,11 @@ export function CommandBoxPage() {
                 ))}
               </ItemGroup>
             ) : (
-              <Note>{history.isPending ? "Loading history…" : "No updates published yet."}</Note>
+              <Note>
+                {history.isPending
+                  ? t("staff.command.loadingHistory")
+                  : t("staff.command.noUpdatesYet")}
+              </Note>
             )}
           </SectionCard>
         </aside>

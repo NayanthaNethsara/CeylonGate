@@ -68,3 +68,42 @@ def test_every_event_the_services_publish_has_a_rule() -> None:
         names |= set(re.findall(r'"(service\.(?:paused|resumed))"', source.read_text()))
     assert len(names) > 15
     assert names - set(RULES) == set()
+
+
+async def test_staff_sse_uses_short_lived_single_use_ticket(gateway, monkeypatch) -> None:
+    from cg_portal.routers import events as events_router
+
+    async def one_shot_stream(_request, _last_event_id, visible):
+        sample = {"id": 1, "type": "case.updated", "data": {"skill": "group_permit_request"}}
+        if visible(sample):
+            yield {"id": "1", "event": "case.updated", "data": '{"ok": true}'}
+
+    monkeypatch.setattr(events_router, "event_stream", one_shot_stream)
+
+    unauth = await gateway.portal.post("/events/ticket")
+    assert unauth.status_code == 401
+
+    citizen_resp = await gateway.portal.post("/events/ticket", headers=await gateway.citizen())
+    assert citizen_resp.status_code == 403
+
+    warden_headers = await gateway.staff("k.perera@wildlife.gov.lk")
+    ticket_resp = await gateway.portal.post("/events/ticket", headers=warden_headers)
+    assert ticket_resp.status_code == 200, ticket_resp.text
+    issued = ticket_resp.json()
+    assert issued["ticket"] and issued["expires_in"] == 30
+
+    # Access tokens are never accepted in the query string.
+    bearer_token = warden_headers["Authorization"].split(" ", 1)[1]
+    token_in_url = await gateway.portal.get(f"/events?access_token={bearer_token}")
+    assert token_in_url.status_code == 422
+
+    invalid = await gateway.portal.get("/events?ticket=not-a-valid-ticket")
+    assert invalid.status_code == 401
+
+    stream_resp = await gateway.portal.get(f"/events?ticket={issued['ticket']}")
+    assert stream_resp.status_code == 200
+    assert "case.updated" in stream_resp.text
+
+    # Single-use: reusing the same ticket fails.
+    reused = await gateway.portal.get(f"/events?ticket={issued['ticket']}")
+    assert reused.status_code == 401

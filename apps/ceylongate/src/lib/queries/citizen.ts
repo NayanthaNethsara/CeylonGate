@@ -12,6 +12,7 @@ import type {
   CitizenSessionSummary,
   CitizenSessionView,
   CitizenTrainRun,
+  CitizenVoiceAudio,
   CitizenVoiceTranscript,
   ConfirmedBooking,
   DataLogActorFilter,
@@ -31,6 +32,11 @@ export const useTranscribeCitizenVoice = () =>
     { audio_base64: string; mime_type: string; language: "si" | "ta" | "en" },
     CitizenVoiceTranscript
   >((body) => ({ path: "/citizen/voice/transcribe", body }), []);
+export const useSpeakCitizenVoice = () =>
+  useAction<{ text: string; language: "si" | "ta" | "en" }, CitizenVoiceAudio>(
+    (body) => ({ path: "/citizen/voice/speak", body }),
+    [],
+  );
 export const useCitizenSessions = () =>
   useApi<CitizenSessionSummary[]>(["citizen-sessions"], "/citizen/sessions");
 export const useCitizenSession = (sessionId?: string) =>

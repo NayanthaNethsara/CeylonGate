@@ -73,7 +73,8 @@ class GuardrailVerdict:
 
 
 def localized_refusal(language: str, category: str) -> str:
-    options = REFUSAL_MESSAGES.get(category, REFUSAL_MESSAGES["prompt_injection"])
+    key = "model_armor" if category == "shieldgemma" else category
+    options = REFUSAL_MESSAGES.get(key, REFUSAL_MESSAGES["prompt_injection"])
     return options.get(language, options["en"])
 
 

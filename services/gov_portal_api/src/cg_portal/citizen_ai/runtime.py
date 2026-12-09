@@ -17,8 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_portal.access import citizen
 from cg_portal.citizen_ai.background import prepare_counter_offer, settle_booking
 from cg_portal.citizen_ai.guardrails import (
-    ModelArmorClient,
     build_adk_callbacks,
+    build_safety_client,
     check_user_input,
     localized_refusal,
 )
@@ -114,7 +114,10 @@ async def citizen_turn(
 ) -> tuple[str, str, list[dict[str, str]], list[PendingBooking]]:
     """Run one citizen turn with guardrails, PII vaulting, ADK agents, and DB persistence."""
     settings = get_settings()
-    if settings.citizen_model_provider == "gemini" and not settings.google_api_key:
+    provider = settings.model_provider("CITIZEN")
+    if (provider == "gemini" and not settings.google_api_key) or (
+        provider == "vllm" and not settings.model_url("CITIZEN")
+    ):
         return (
             _fallback_text(language, "offline"),
             session_id or "offline",
@@ -126,7 +129,7 @@ async def citizen_turn(
     owner_ref = user_ref(nic)
     memory = await store.get_or_create_memory(owner_ref, language)
 
-    armor = ModelArmorClient()
+    armor = build_safety_client()
     verdict = check_user_input(message)
     if verdict.allowed:
         verdict = await armor.check_prompt(message)

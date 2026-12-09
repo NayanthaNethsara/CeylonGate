@@ -14,6 +14,7 @@ import {
   useCitizenTurn,
   useConfirmPending,
   useDeleteCitizenSession,
+  useSpeakCitizenVoice,
   useTranscribeCitizenVoice,
 } from "@/lib/queries";
 import { AssistantComposer } from "@/views/citizen/assistant/composer";
@@ -46,10 +47,12 @@ export function AssistantPage() {
   });
   const [outcomes, setOutcomes] = useState<PlanOutcome[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const token = useAccessToken();
   const turnMutation = useCitizenTurn();
   const transcribeVoice = useTranscribeCitizenVoice();
+  const speakVoice = useSpeakCitizenVoice();
   const sessions = useCitizenSessions();
   const sessionQuery = useCitizenSession(sessionId);
   const confirmPending = useConfirmPending();
@@ -102,7 +105,18 @@ export function AssistantPage() {
 
   const sessionList = sessions.data ?? [];
   const activeTitle = sessionList.find((item) => item.session_id === activeSessionId)?.title;
-  const latestReply = [...entries].reverse().find((item) => item.kind === "turn")?.reply ?? "";
+  const latestEntry = [...entries]
+    .reverse()
+    .find(
+      (item) =>
+        (item.kind === "turn" && Boolean(item.reply)) ||
+        (item.kind === "system" && Boolean(item.content)),
+    );
+  const latestReply = latestEntry
+    ? latestEntry.kind === "turn"
+      ? latestEntry.reply
+      : latestEntry.content
+    : "";
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -301,20 +315,66 @@ export function AssistantPage() {
     }
   }
 
-  function toggleReadAloud() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !latestReply) return;
-    if (readingAloud) {
+  function stopReadAloud() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
-      setReadingAloud(false);
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setReadingAloud(false);
+  }
+
+  function toggleReadAloud() {
+    if (typeof window === "undefined" || !latestReply) return;
+    if (readingAloud) {
+      stopReadAloud();
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(latestReply);
-    utterance.lang = LOCALE_META[locale].speechLang;
-    utterance.onend = () => setReadingAloud(false);
-    utterance.onerror = () => setReadingAloud(false);
+    const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+    const voices = synth ? synth.getVoices() : [];
+    const hasNativeVoice =
+      Boolean(synth) &&
+      (voices.some((voice) => voice.lang.toLowerCase().startsWith(locale)) ||
+        (locale === "en" && voices.length > 0));
+    if (synth && hasNativeVoice) {
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(latestReply);
+      utterance.lang = LOCALE_META[locale].speechLang;
+      utterance.onend = () => setReadingAloud(false);
+      utterance.onerror = () => setReadingAloud(false);
+      setReadingAloud(true);
+      synth.speak(utterance);
+      return;
+    }
+    setSpeechNote(null);
     setReadingAloud(true);
-    window.speechSynthesis.speak(utterance);
+    speakVoice.mutate(
+      { text: latestReply, language: locale },
+      {
+        onSuccess: (audio) => {
+          const player = new Audio(`data:${audio.mime_type};base64,${audio.audio_base64}`);
+          audioRef.current = player;
+          player.onended = () => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          };
+          player.onerror = () => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          };
+          void player.play().catch(() => {
+            audioRef.current = null;
+            setReadingAloud(false);
+          });
+        },
+        onError: (error) => {
+          setReadingAloud(false);
+          setSpeechNote(localizeApiError(error));
+        },
+      },
+    );
   }
 
   const historyContent = (

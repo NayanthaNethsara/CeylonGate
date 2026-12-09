@@ -70,16 +70,25 @@ class Settings(BaseSettings):
     hotel_agent_id: str = ""
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
-    sovereign_model_provider: Literal["gemini", "vllm"] = "gemini"
+    ai_stack: Literal["self_hosted", "google"] = "self_hosted"
+    sovereign_model_provider: Literal["gemini", "vllm"] | None = None
     sovereign_model: str = "gemma-4-31b-it"
     sovereign_model_url: str = ""
-    officer_model_provider: Literal["gemini", "vllm"] = "gemini"
+    officer_model_provider: Literal["gemini", "vllm"] | None = None
     officer_model: str = "gemma-4-31b-it"
     officer_model_url: str = ""
-    citizen_model_provider: Literal["gemini", "vllm"] = "gemini"
+    citizen_model_provider: Literal["gemini", "vllm"] | None = None
     citizen_model: str = "gemma-4-31b-it"
     citizen_voice_model: str = "gemini-2.5-flash"
     citizen_model_url: str = ""
+    vllm_base_url: str = "http://vllm:8000/v1"
+    stt_model_url: str = "http://gemma-audio:8001/v1"
+    stt_model: str = "gemma-4-e4b-it"
+    whisper_url: str = ""
+    shieldgemma_url: str = "http://shieldgemma:8003/v1"
+    shieldgemma_model: str = "shieldgemma-9b"
+    tts_provider: Literal["auto", "espeak", "google"] = "auto"
+    google_tts_api_key: str = ""
     google_api_key: str = ""
 
     model_armor_enabled: bool = False
@@ -124,13 +133,24 @@ class Settings(BaseSettings):
         return problems
 
     def model_provider(self, role: ModelRole) -> str:
-        return getattr(self, f"{role.lower()}_model_provider")
+        explicit = getattr(self, f"{role.lower()}_model_provider")
+        if explicit is not None:
+            return str(explicit)
+        return "vllm" if self.ai_stack == "self_hosted" else "gemini"
 
     def model_name(self, role: ModelRole) -> str:
         return getattr(self, f"{role.lower()}_model")
 
     def model_url(self, role: ModelRole) -> str:
-        return getattr(self, f"{role.lower()}_model_url")
+        explicit = str(getattr(self, f"{role.lower()}_model_url"))
+        if explicit:
+            return explicit
+        return self.vllm_base_url if self.model_provider(role) == "vllm" else ""
+
+    def resolved_tts_provider(self) -> Literal["espeak", "google"]:
+        if self.tts_provider != "auto":
+            return self.tts_provider
+        return "espeak" if self.ai_stack == "self_hosted" else "google"
 
 
 @lru_cache

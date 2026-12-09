@@ -36,7 +36,7 @@ export function LoginPage() {
           <BrandText>{t("login.heroDescription")}</BrandText>
         </p>
 
-        <ul className="mt-4 hidden w-full flex-col divide-y divide-border/70 border-y border-border/70 bg-background/70 backdrop-blur-[3px] xl:flex">
+        <ul className="relative isolate mt-4 hidden w-full flex-col divide-y divide-border/70 border-y border-border/70 before:absolute before:-inset-x-10 before:-inset-y-3 before:-z-10 before:bg-background/75 before:[mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent),linear-gradient(to_bottom,transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] before:[mask-composite:intersect] before:backdrop-blur-[3px] before:content-[''] xl:flex">
           {VALUE_ROWS.map(({ titleKey, descKey }) => (
             <li key={titleKey} className="flex flex-col gap-1 py-4">
               <span className="text-[15px] font-semibold text-foreground">{t(titleKey)}</span>

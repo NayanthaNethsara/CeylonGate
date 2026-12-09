@@ -83,8 +83,20 @@ async def test_wardens_act_only_for_their_own_park_office(gateway: Gateway) -> N
             "/command-box/interpret", headers=elsewhere, json={"text": "Close Block 2 for 2 days"}
         )
     ).json()
+    # The assistant drafts nothing for an office that runs no park, and a change sent anyway
+    # is refused.
+    assert draft["changes"] == [] and draft["warnings"]
+    change = {
+        "service": "wildlife",
+        "action": "close_block",
+        "target": "yala-b2",
+        "from_date": "2026-12-06",
+        "to_date": "2026-12-07",
+        "reason": "Flooding",
+        "interpretation": "Close Block 2.",
+    }
     refused = await gateway.portal.post(
-        f"/command-box/{draft['id']}/confirm", headers=elsewhere, json={}
+        f"/command-box/{draft['id']}/confirm", headers=elsewhere, json={"changes": [change]}
     )
     assert refused.status_code == 403
     assert "another office" in refused.json()["error"]["message"]

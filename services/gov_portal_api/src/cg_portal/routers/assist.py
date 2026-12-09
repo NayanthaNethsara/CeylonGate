@@ -40,6 +40,7 @@ from cg_portal.routers.citizen.assistant import (
 
 ASSISTED_SESSION_MINUTES = 30
 OTP_EXPIRY_MINUTES = 10
+MAX_OTP_ATTEMPTS = 5
 
 AssistGrant = Annotated[Grant, Depends(requires("assist_citizen"))]
 router = APIRouter(prefix="/staff/assist", tags=["assist"])
@@ -109,7 +110,7 @@ async def _session_view(row: AssistedSession) -> dict[str, Any]:
     return {
         "id": row.id,
         "staff_id": row.staff_id,
-        "citizen_name": row.citizen_name,
+        "citizen_name": None if status == "pending_otp" else row.citizen_name,
         "verification_method": row.verification_method,
         "flagged_for_review": row.flagged_for_review,
         "in_person_reason": row.in_person_reason,
@@ -149,9 +150,12 @@ async def start_assisted_session(
             "Give a short reason (at least 5 characters) when checking the NIC card in person",
         )
 
+    owner_ref = user_ref(nic)
+    await enforce_rate_limit(f"assisted_start_staff:{grant.staff.id}", 10, 600)
+    await enforce_rate_limit(f"assisted_start_nic:{owner_ref}", 3, 600)
+
     profile = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
     citizen_name = str(profile.get("name") or "Citizen")
-    owner_ref = user_ref(nic)
     now = utcnow()
     assist_id = new_id("ast")
 
@@ -166,6 +170,7 @@ async def start_assisted_session(
             verification_method="sms_otp",
             otp_hash=_hash_otp(assist_id, code),
             otp_expires_at=now + timedelta(minutes=OTP_EXPIRY_MINUTES),
+            otp_attempts=0,
             flagged_for_review=False,
             status="pending_otp",
             created_at=now,
@@ -182,6 +187,18 @@ async def start_assisted_session(
             f"Read this code to officer {grant.staff.name} at the counter.",
             ref_id=assist_id,
             sms=sms_text,
+        )
+        await session.flush()
+        # Audit before commit so an audit failure prevents leaving an unaudited session or SMS.
+        await _record_gateway_audit(
+            actor=grant.actor,
+            owner_ref=owner_ref,
+            action="assisted.session_requested",
+            resource=assist_id,
+            details={
+                "verification_method": "sms_otp",
+                "office_id": grant.staff.office_id,
+            },
         )
         await session.commit()
         return await _session_view(row)
@@ -201,7 +218,7 @@ async def start_assisted_session(
         expires_at=now + timedelta(minutes=ASSISTED_SESSION_MINUTES),
     )
     session.add(row)
-    await session.commit()
+    await session.flush()
     await _record_gateway_audit(
         actor=grant.actor,
         owner_ref=owner_ref,
@@ -214,6 +231,7 @@ async def start_assisted_session(
             "office_id": grant.staff.office_id,
         },
     )
+    await session.commit()
     return await _session_view(row)
 
 
@@ -221,6 +239,7 @@ async def start_assisted_session(
 async def verify_assisted_otp(
     session_id: str, body: VerifyOtpIn, grant: AssistGrant, session: Session
 ) -> dict[str, Any]:
+    await enforce_rate_limit(f"assisted_verify:{grant.staff.id}:{session_id}", 10, 600)
     row = await _load_owned_session(session, session_id, grant.staff.id)
     if row.status != "pending_otp":
         raise CGError("CONFLICT", "This assisted session is not waiting for a code")
@@ -230,13 +249,20 @@ async def verify_assisted_otp(
         await session.commit()
         raise CGError("FORBIDDEN", "The verification code has expired")
     if not hmac.compare_digest(_hash_otp(row.id, body.code), row.otp_hash):
+        row.otp_attempts += 1
+        if row.otp_attempts >= MAX_OTP_ATTEMPTS:
+            row.status = "expired"
+            row.otp_hash = None
+            await session.commit()
+            raise CGError("FORBIDDEN", "Too many wrong verification codes; session expired")
+        await session.commit()
         raise CGError("VALIDATION_ERROR", "Verification code does not match")
 
     row.status = "active"
     row.otp_hash = None
     row.verified_at = now
     row.expires_at = now + timedelta(minutes=ASSISTED_SESSION_MINUTES)
-    await session.commit()
+    await session.flush()
     await _record_gateway_audit(
         actor=grant.actor,
         owner_ref=row.citizen_user_ref,
@@ -248,6 +274,7 @@ async def verify_assisted_otp(
             "office_id": grant.staff.office_id,
         },
     )
+    await session.commit()
     return await _session_view(row)
 
 
@@ -353,7 +380,7 @@ async def end_assisted_session(
     if row.status != "ended":
         row.status = "ended"
         row.ended_at = utcnow()
-        await session.commit()
+        await session.flush()
         await _record_gateway_audit(
             actor=grant.actor,
             owner_ref=row.citizen_user_ref,
@@ -361,6 +388,7 @@ async def end_assisted_session(
             resource=row.id,
             details={"receipt_count": len(row.receipts or [])},
         )
+        await session.commit()
     return await _session_view(row)
 
 

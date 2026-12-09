@@ -28,8 +28,17 @@ async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
     assert started.status_code == 200, started.text
     assist = started.json()
     assert assist["status"] == "pending_otp"
+    assert assist["citizen_name"] is None
     assert assist["flagged_for_review"] is False
     assert NIC not in started.text
+
+    req_audits = (
+        await gateway.internal("GET", "/internal/audit", params={"on_behalf_of": OWNER})
+    ).json()
+    assert any(
+        row["action"] == "assisted.session_requested" and row["resource"] == assist["id"]
+        for row in req_audits
+    )
 
     await gateway.deliver_events()
     notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
@@ -56,6 +65,7 @@ async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
     )
     assert verified.status_code == 200, verified.text
     assert verified.json()["status"] == "active"
+    assert verified.json()["citizen_name"] == "Nimal Perera"
     assert verified.json()["remaining_seconds"] > 0
 
     # Prepare a booking proposal inside the citizen's counter chat and confirm via assisted mode.
@@ -189,3 +199,86 @@ async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_
         headers=warden,
     )
     assert expired_turn.status_code == 403
+
+
+async def test_assisted_otp_lockout_rate_limit_and_audit_rollback(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_portal.routers import assist as assist_router
+
+    warden = await gateway.staff(WARDEN_EMAIL)
+
+    started = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "sms_otp"},
+        headers=warden,
+    )
+    assert started.status_code == 200
+    session_id = started.json()["id"]
+
+    # Attempts 1..4 fail with 422; attempt 5 locks out and expires the session (403).
+    for attempt in range(4):
+        bad = await gateway.portal.post(
+            f"/staff/assist/sessions/{session_id}/verify",
+            json={"code": f"00000{attempt}"},
+            headers=warden,
+        )
+        assert bad.status_code == 422
+
+    fifth = await gateway.portal.post(
+        f"/staff/assist/sessions/{session_id}/verify",
+        json={"code": "000009"},
+        headers=warden,
+    )
+    assert fifth.status_code == 403
+    after = (
+        await gateway.portal.get(f"/staff/assist/sessions/{session_id}", headers=warden)
+    ).json()
+    assert after["status"] == "expired"
+
+    # Per-NIC rate limit blocks flooding after 3 starts for the same NIC.
+    second = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "sms_otp"},
+        headers=warden,
+    )
+    assert second.status_code == 200
+    third = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "sms_otp"},
+        headers=warden,
+    )
+    assert third.status_code == 200
+    fourth = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={"nic": NIC, "verification_method": "sms_otp"},
+        headers=warden,
+    )
+    assert fourth.status_code == 429
+
+    # Failed gateway audit rolls back activation cleanly on a second citizen NIC.
+    from cg_common.errors import CGError
+
+    async def broken_audit(**_kwargs) -> None:
+        raise CGError("UPSTREAM_ERROR", "gateway down")
+
+    monkeypatch.setattr(assist_router, "_record_gateway_audit", broken_audit)
+    failed_start = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={
+            "nic": "198845601234",
+            "verification_method": "nic_in_person",
+            "in_person_reason": "No mobile phone",
+        },
+        headers=warden,
+    )
+    assert failed_start.status_code == 502
+    async with portal_database().session() as session:
+        rows = list(
+            await session.scalars(
+                select(AssistedSession).where(
+                    AssistedSession.citizen_user_ref == user_ref("198845601234")
+                )
+            )
+        )
+        assert rows == []

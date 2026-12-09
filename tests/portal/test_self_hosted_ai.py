@@ -162,3 +162,43 @@ async def test_voice_speak_endpoint_espeak_and_google_with_pii_scrub(
     assert res_google.status_code == 200, res_google.text
     assert res_google.json()["provider"] == "google"
     assert res_google.json()["mime_type"] == "audio/mpeg"
+
+
+async def test_tts_google_header_and_espeak_option_separator(monkeypatch: Any) -> None:
+    import asyncio
+
+    seen_url = ""
+    seen_header = ""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal seen_url, seen_header
+        seen_url = str(request.url)
+        seen_header = request.headers.get("X-Goog-Api-Key", "")
+        audio = base64.b64encode(b"ID3mp3").decode("ascii")
+        return httpx.Response(200, json={"audioContent": audio})
+
+    res = await tts_mod._speak_google_tts(
+        "Train ready",
+        "en",
+        "secret-tts-key",
+        transport=httpx.MockTransport(handler),
+    )
+    assert res.provider == "google"
+    assert "key=" not in seen_url
+    assert seen_header == "secret-tts-key"
+
+    captured_argv: list[str] = []
+
+    class FakeProc:
+        returncode = 0
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"RIFFwav", b""
+
+    async def fake_exec(*args: Any, **_kwargs: Any) -> FakeProc:
+        captured_argv.extend(str(arg) for arg in args)
+        return FakeProc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    await tts_mod._speak_espeak("-v inject attempt", "en")
+    assert captured_argv == ["espeak-ng", "-v", "en", "--stdout", "--", "-v inject attempt"]

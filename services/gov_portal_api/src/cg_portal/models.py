@@ -266,6 +266,7 @@ class AssistedSession(Base):
     verification_method: Mapped[str] = mapped_column(String(16))
     otp_hash: Mapped[str | None] = mapped_column(String(64), default=None)
     otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
     in_person_reason: Mapped[str | None] = mapped_column(Text, default=None)
     flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="pending_otp")
@@ -275,3 +276,11 @@ class AssistedSession(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class ImpactCounter(Base):
+    """Cumulative impact counters preserved when retention deletes aged rows."""
+
+    __tablename__ = "impact_counters"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)

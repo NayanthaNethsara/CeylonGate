@@ -1321,7 +1321,8 @@ export const en = {
   "staff.assist.startButton": "Start session",
   "staff.assist.starting": "Starting…",
   "staff.assist.otpTitle": "Enter SMS verification code",
-  "staff.assist.otpDesc": "Ask {name} to read the 6-digit code sent to their registered mobile.",
+  "staff.assist.otpDesc":
+    "Ask the citizen to read the 6-digit code sent to their registered mobile.",
   "staff.assist.otpLabel": "6-digit code",
   "staff.assist.verifyButton": "Verify & open counter",
   "staff.assist.verifying": "Verifying…",

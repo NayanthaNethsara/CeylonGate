@@ -16,6 +16,7 @@ from cg_portal.models import OutboxEvent, ProcessedEvent
 from cg_portal.officers import case_needs_officer
 from cg_portal.policies import apply_due_changes, push_values
 from cg_portal.retention import purge
+from cg_portal.timers import run_timers
 
 logger = logging.getLogger(__name__)
 DEMAND_INTERVAL_SECONDS = 30
@@ -23,6 +24,7 @@ TASKS_STREAM = "cg.tasks"
 CASES_STREAM = "cg.cases"
 POLICY_INTERVAL_SECONDS = 60
 RETENTION_INTERVAL_SECONDS = 3600
+TIMERS_INTERVAL_SECONDS = 300
 
 
 async def scan_demand(session: AsyncSession) -> None:
@@ -48,10 +50,21 @@ async def purge_expired(session: AsyncSession) -> None:
         logger.info("retention: deleted %s", counts)
 
 
+async def check_timers(session: AsyncSession) -> None:
+    try:
+        counts = await run_timers(session)
+    except CGError as error:
+        logger.warning("timers job skipped: %s", error.message)
+        return
+    if any(counts.values()):
+        logger.info("timers: %s", counts)
+
+
 JOBS = (
     Job("portal.demand", DEMAND_INTERVAL_SECONDS, scan_demand),
     Job("portal.policies", POLICY_INTERVAL_SECONDS, apply_policies),
     Job("portal.retention", RETENTION_INTERVAL_SECONDS, purge_expired),
+    Job("portal.timers", TIMERS_INTERVAL_SECONDS, check_timers),
     relay_job("portal.outbox", OutboxEvent, "gov-portal-api"),
 )
 

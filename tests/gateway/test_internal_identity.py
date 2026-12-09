@@ -80,9 +80,7 @@ async def test_gateway_refuses_services_that_may_not_call_a_route(gateway: Gatew
         PAUSE, json=body, headers={**SOVEREIGN_HEADERS, **officer}
     )
     portal_on_sovereign_route = await gateway.client.post(
-        "/internal/a2a/updates",
-        headers=PORTAL_HEADERS,
-        json={"task_id": "t", "partner_id": "p", "skill": "s", "case_id": "c", "state": "x"},
+        "/internal/immigration/etas", headers=PORTAL_HEADERS, json={}
     )
     assert no_token.status_code == 401
     assert wrong_service.status_code == 403

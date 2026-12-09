@@ -568,11 +568,14 @@ async def handle_refund_decided(
     permit_no: str,
     status: str,
     *,
+    note: str | None = None,
     session: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """The warden decided a closure refund: update the request, note it in chat, and message."""
     task = await apply_update(kind=REFUND, external_ref=refund_id, state=status, db=session)
     text = (note_text(task) if task else None) or f"Refund for permit {permit_no}: {status}"
+    if note:
+        text = f"{text}\nWarden's note: {note}"
     await _notify_update(
         session,
         owner_ref,

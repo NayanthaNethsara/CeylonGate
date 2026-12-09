@@ -602,6 +602,7 @@ export const en = {
   "staff.nav.policies": "Services and policies",
   "staff.nav.oversight": "Oversight",
   "staff.nav.assist_citizen": "Assist a citizen",
+  "staff.nav.my_activity": "My activity",
 
   "staff.roles.warden": "Wildlife warden",
   "staff.roles.immigration_officer": "Immigration officer",
@@ -650,6 +651,14 @@ export const en = {
   "staff.work.refundsApprovedTitle": "Refunds approved",
   "staff.work.refundsApprovedBody": "All selected closure refunds were approved and recorded.",
   "staff.work.permitItem": "{refundId} · Permit {permitNo}",
+  "staff.work.rejectRefund": "Reject",
+  "staff.work.rejectReasonLabel": "Why is this refund rejected?",
+  "staff.work.rejectReasonPlaceholder": "The permit holder sees this reason.",
+  "staff.work.confirmReject": "Reject refund",
+  "staff.work.rejecting": "Rejecting…",
+  "staff.work.refundRejectedTitle": "Refund rejected",
+  "staff.work.refundRejectedBody":
+    "The decision and your reason were recorded, and the permit holder has been told.",
   "staff.work.parkStatusNow": "Park status now",
   "staff.work.trainStatusNow": "Train status now",
   "staff.work.loadingParkStatus": "Loading park status…",
@@ -1358,4 +1367,15 @@ export const en = {
   "staff.assist.printReceipts": "Print receipt",
   "staff.assist.receiptMeta": "Receipt {id} · Officer {officer} · {time}",
   "staff.assist.sessionEnded": "This counter session has ended ({status}).",
+  "staff.activity.title": "My activity",
+  "staff.activity.description":
+    "Everything you changed, as the audit log recorded it under your name.",
+  "staff.activity.listTitle": "Your recorded actions",
+  "staff.activity.colWhen": "When",
+  "staff.activity.colAction": "Action",
+  "staff.activity.colRecord": "Record",
+  "staff.activity.colDetails": "Details",
+  "staff.activity.colResult": "Result",
+  "staff.activity.loading": "Loading your activity…",
+  "staff.activity.empty": "You have no recorded actions yet.",
 } as const;

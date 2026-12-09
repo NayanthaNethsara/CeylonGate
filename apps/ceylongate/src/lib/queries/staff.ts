@@ -143,13 +143,19 @@ export const useRequestInfo = () =>
     ["cases", "case", "tasks"],
   );
 export const useRefunds = (enabled: boolean) =>
-  useApi<{ refund_id: string; permit_no: string; reason: string }[]>(
+  useApi<{ refund_id: string; permit_no: string; reason: string; block_id: string | null }[]>(
     ["refunds"],
     enabled ? "/workbench/refunds" : null,
   );
 export const useApproveRefunds = () =>
   useAction<{ refund_ids: string[] }>(
     (body) => ({ path: "/workbench/refunds/approve", body }),
+    ["refunds", "tasks"],
+  );
+/** Reject refunds with a reason; the permit holder is told the reason. */
+export const useRejectRefunds = () =>
+  useAction<{ refund_ids: string[]; note: string }>(
+    (body) => ({ path: "/workbench/refunds/reject", body }),
     ["refunds", "tasks"],
   );
 

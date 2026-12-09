@@ -39,31 +39,6 @@ class AuditOut(BaseModel):
     trace_id: str | None
 
 
-class AuditAppendIn(BaseModel):
-    actor_type: str
-    actor_id: str
-    on_behalf_of: str | None = None
-    action: str
-    resource: str
-    outcome: str = "allowed"
-    details: dict[str, Any] = Field(default_factory=dict)
-
-
-@router.post("/audit", response_model=AuditOut, status_code=201)
-async def audit_append(body: AuditAppendIn, session: Session) -> AuditOut:
-    row = await append_audit(
-        session,
-        actor_type=body.actor_type,
-        actor_id=body.actor_id,
-        on_behalf_of=body.on_behalf_of,
-        action=body.action,
-        resource=body.resource,
-        outcome=body.outcome,
-        details=body.details,
-    )
-    return AuditOut.model_validate(row, from_attributes=True)
-
-
 @router.get("/audit", response_model=list[AuditOut])
 async def audit_list(
     session: Session,
@@ -274,6 +249,7 @@ async def recent_events(after: int = 0, type: str | None = None) -> list[dict[st
 class StaffActionIn(BaseModel):
     action: str
     resource: str
+    on_behalf_of: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -285,6 +261,7 @@ async def record_staff_action(
         session,
         actor_type="officer",
         actor_id=officer.id,
+        on_behalf_of=body.on_behalf_of,
         action=body.action,
         resource=body.resource,
         outcome="allowed",

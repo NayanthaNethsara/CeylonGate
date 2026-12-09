@@ -37,6 +37,8 @@ class CaseSummary(BaseModel):
     sla_due_at: datetime | None
     sla_status: Literal["ok", "due_soon", "breached", "none"]
     created_at: datetime
+    # When the case last changed state: for a case waiting on an officer, since when it waits.
+    waiting_since: datetime
 
 
 def _aware(moment: datetime) -> datetime:
@@ -72,6 +74,7 @@ def _summary(case: Case, now: datetime | None = None) -> CaseSummary:
         sla_due_at=case.sla_due_at,
         sla_status=_sla_status(case, current),
         created_at=case.created_at,
+        waiting_since=case.updated_at,
     )
 
 

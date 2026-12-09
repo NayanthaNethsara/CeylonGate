@@ -595,6 +595,7 @@ export const en = {
   "staff.nav.staff": "Staff and roles",
   "staff.nav.policies": "Services and policies",
   "staff.nav.oversight": "Oversight",
+  "staff.nav.assist_citizen": "Assist a citizen",
 
   "staff.roles.warden": "Wildlife warden",
   "staff.roles.immigration_officer": "Immigration officer",
@@ -1294,4 +1295,44 @@ export const en = {
   "impact.unavailable": "Impact figures unavailable.",
   "impact.publicLink": "View public impact numbers",
   "impact.backToLogin": "Back to sign in",
+
+  "staff.assist.eyebrow": "Counter assistance",
+  "staff.assist.title": "Assist a citizen",
+  "staff.assist.description":
+    "Help a citizen in person with large text, voice, and printed receipts. Sessions expire automatically after 30 minutes.",
+  "staff.assist.startTitle": "Start counter session",
+  "staff.assist.startDesc":
+    "Confirm the citizen's identity before opening their account at the counter.",
+  "staff.assist.nicLabel": "Citizen NIC number",
+  "staff.assist.nicPlaceholder": "e.g. 903450342V",
+  "staff.assist.methodLabel": "Identity verification",
+  "staff.assist.methodSms": "SMS code to citizen's registered phone",
+  "staff.assist.methodNic": "NIC card checked in person (no phone)",
+  "staff.assist.reasonLabel": "Reason for in-person NIC check",
+  "staff.assist.reasonPlaceholder": "e.g. Citizen does not carry a mobile phone",
+  "staff.assist.flaggedWarning":
+    "Sessions started without an SMS code are flagged for supervisor review in the audit log.",
+  "staff.assist.startButton": "Start session",
+  "staff.assist.starting": "Starting…",
+  "staff.assist.otpTitle": "Enter SMS verification code",
+  "staff.assist.otpDesc": "Ask {name} to read the 6-digit code sent to their registered mobile.",
+  "staff.assist.otpLabel": "6-digit code",
+  "staff.assist.verifyButton": "Verify & open counter",
+  "staff.assist.verifying": "Verifying…",
+  "staff.assist.activeBanner": "Assisting {name}",
+  "staff.assist.timeLeft": "{minutes}m {seconds}s left",
+  "staff.assist.flaggedBadge": "Flagged for review",
+  "staff.assist.largeTextOn": "Large text: On",
+  "staff.assist.largeTextOff": "Large text: Off",
+  "staff.assist.endSession": "End session",
+  "staff.assist.newCitizen": "New citizen",
+  "staff.assist.blockedNotice":
+    "Consent changes, deleting assistant memory, and full data export are disabled at the counter. Citizens manage those from their own account.",
+  "staff.assist.receiptsTitle": "Counter receipts",
+  "staff.assist.receiptsDesc":
+    "Each confirmed action is sent by SMS and email and can be printed here.",
+  "staff.assist.noReceipts": "No actions confirmed yet in this session.",
+  "staff.assist.printReceipts": "Print receipt",
+  "staff.assist.receiptMeta": "Receipt {id} · Officer {officer} · {time}",
+  "staff.assist.sessionEnded": "This counter session has ended ({status}).",
 } as const;

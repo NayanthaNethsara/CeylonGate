@@ -122,6 +122,12 @@ export const router = createBrowserRouter([
           Component: (await import("@/views/staff/capacity-page")).CapacityPage,
         }),
       },
+      {
+        path: "/staff/assist",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/assist-citizen-page")).AssistCitizenPage,
+        }),
+      },
       { path: "/admin", element: <Navigate to="/admin/partners" replace /> },
       {
         path: "/admin/partners",

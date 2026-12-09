@@ -597,6 +597,7 @@ export const ta = {
   "staff.nav.staff": "ஊழியர்கள் & பதவிகள்",
   "staff.nav.policies": "சேவைகள் & கொள்கைகள்",
   "staff.nav.oversight": "மேற்பார்வை",
+  "staff.nav.assist_citizen": "குடிமகனுக்கு உதவு",
 
   "staff.roles.warden": "வனவிலங்குக் காப்பாளர்",
   "staff.roles.immigration_officer": "குடிவரவு அதிகாரி",
@@ -1305,4 +1306,44 @@ export const ta = {
   "impact.unavailable": "தாக்க விவரங்கள் கிடைக்கவில்லை.",
   "impact.publicLink": "பொது தாக்க எண்களைக் காண்க",
   "impact.backToLogin": "உள்நுழைவுக்குத் திரும்பு",
+
+  "staff.assist.eyebrow": "முகப்பு உதவி",
+  "staff.assist.title": "குடிமகனுக்கு உதவுங்கள்",
+  "staff.assist.description":
+    "பெரிய எழுத்து, குரல் மற்றும் அச்சிடக்கூடிய ரசீதுகளுடன் நேரில் குடிமகனுக்கு உதவுங்கள். 30 நிமிடங்களில் அமர்வு முடிவடையும்.",
+  "staff.assist.startTitle": "முகப்பு அமர்வைத் தொடங்கு",
+  "staff.assist.startDesc": "கணக்கைத் திறக்கும் முன் குடிமகனின் அடையாளத்தை உறுதிசெய்யவும்.",
+  "staff.assist.nicLabel": "குடிமகன் NIC எண்",
+  "staff.assist.nicPlaceholder": "எ.கா. 903450342V",
+  "staff.assist.methodLabel": "அடையாளச் சரிபார்ப்பு",
+  "staff.assist.methodSms": "குடிமகனின் தொலைபேசிக்கு SMS குறியீடு",
+  "staff.assist.methodNic": "NIC அட்டை நேரில் சரிபார்க்கப்பட்டது (தொலைபேசி இல்லை)",
+  "staff.assist.reasonLabel": "நேரில் சரிபார்த்ததற்கான காரணம்",
+  "staff.assist.reasonPlaceholder": "எ.கா. குடிமகனிடம் கைபேசி இல்லை",
+  "staff.assist.flaggedWarning":
+    "SMS குறியீடு இல்லாமல் தொடங்கப்படும் அமர்வுகள் தணிக்கைப் பதிவில் மதிப்பாய்வுக்குக் குறிக்கப்படும்.",
+  "staff.assist.startButton": "அமர்வைத் தொடங்கு",
+  "staff.assist.starting": "தொடங்குகிறது…",
+  "staff.assist.otpTitle": "SMS சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்",
+  "staff.assist.otpDesc":
+    "பதிவு செய்யப்பட்ட தொலைபேசிக்கு அனுப்பப்பட்ட 6 இலக்கக் குறியீட்டை {name} இடம் கேட்டு உள்ளிடவும்.",
+  "staff.assist.otpLabel": "6 இலக்கக் குறியீடு",
+  "staff.assist.verifyButton": "சரிபார்த்து முகப்பைத் திற",
+  "staff.assist.verifying": "சரிபார்க்கிறது…",
+  "staff.assist.activeBanner": "{name} க்கு உதவுகிறது",
+  "staff.assist.timeLeft": "{minutes}நி {seconds}வி மீதம்",
+  "staff.assist.flaggedBadge": "மதிப்பாய்வுக்குக் குறிக்கப்பட்டது",
+  "staff.assist.largeTextOn": "பெரிய எழுத்து: இயக்கம்",
+  "staff.assist.largeTextOff": "பெரிய எழுத்து: நிறுத்தம்",
+  "staff.assist.endSession": "அமர்வை முடி",
+  "staff.assist.newCitizen": "புதிய குடிமகன்",
+  "staff.assist.blockedNotice":
+    "சம்மத மாற்றங்கள், நினைவக நீக்கம் மற்றும் தரவு ஏற்றுமதி முகப்பில் தடுக்கப்பட்டுள்ளன. குடிமக்கள் தங்கள் கணக்கிலிருந்து இவற்றைச் செய்ய வேண்டும்.",
+  "staff.assist.receiptsTitle": "முகப்பு ரசீதுகள்",
+  "staff.assist.receiptsDesc":
+    "உறுதிப்படுத்தப்பட்ட ஒவ்வொரு செயலும் SMS மற்றும் மின்னஞ்சலில் அனுப்பப்பட்டு இங்கே அச்சிடலாம்.",
+  "staff.assist.noReceipts": "இந்த அமர்வில் இன்னும் எந்த செயலும் உறுதிப்படுத்தப்படவில்லை.",
+  "staff.assist.printReceipts": "ரசீதை அச்சிடு",
+  "staff.assist.receiptMeta": "ரசீது {id} · அதிகாரி {officer} · {time}",
+  "staff.assist.sessionEnded": "இந்த முகப்பு அமர்வு முடிந்துவிட்டது ({status}).",
 } satisfies Record<TranslationKey, string>;

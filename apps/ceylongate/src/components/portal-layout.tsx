@@ -198,12 +198,15 @@ export function Portal({
   subtitle,
   actions,
   footer,
+  viewportFit = false,
   children,
 }: {
   nav: PortalNav;
   subtitle?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
+  /** App-like pages (chat) fill exactly one screen on desktop; their own panes scroll. */
+  viewportFit?: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -211,7 +214,11 @@ export function Portal({
     <SidebarProvider>
       <SkipToContent />
       <PortalSidebar nav={nav} />
-      <SidebarInset id="main-content" tabIndex={-1}>
+      <SidebarInset
+        id="main-content"
+        tabIndex={-1}
+        className={cn(viewportFit && "lg:h-dvh lg:overflow-hidden")}
+      >
         <IdentityStrip />
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur-md sm:px-6">
           <SidebarTrigger />
@@ -226,7 +233,12 @@ export function Portal({
             {actions}
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">
+        <div
+          className={cn(
+            "mx-auto flex w-full max-w-screen-2xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6",
+            viewportFit && "gap-4 lg:min-h-0",
+          )}
+        >
           {children}
         </div>
         <SiteFooter>{footer ?? t("common.sandboxNotice")}</SiteFooter>

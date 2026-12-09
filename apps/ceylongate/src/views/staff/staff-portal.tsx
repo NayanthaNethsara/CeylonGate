@@ -8,7 +8,15 @@ import { useI18n } from "@/lib/i18n/context";
 import { useMe, usePortalEvents } from "@/lib/queries";
 import { StaffInboxButton } from "@/views/staff/staff-inbox-button";
 
-export function StaffPortal({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+export function StaffPortal({
+  actions,
+  viewportFit,
+  children,
+}: {
+  actions?: ReactNode;
+  viewportFit?: boolean;
+  children: ReactNode;
+}) {
   const { t } = useI18n();
   const me = useMe().data;
   const staff = me?.staff;
@@ -16,6 +24,7 @@ export function StaffPortal({ actions, children }: { actions?: ReactNode; childr
 
   return (
     <Portal
+      viewportFit={viewportFit}
       nav={{
         label: t("staff.nav.toolsGroup"),
         items: navFor(me?.kind === "staff" ? me.tools : [], t),

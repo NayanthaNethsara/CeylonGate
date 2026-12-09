@@ -1,12 +1,12 @@
 import {
   Building2Icon,
-  HistoryIcon,
   ClipboardCheckIcon,
+  HistoryIcon,
   InboxIcon,
   LayoutGridIcon,
+  MessagesSquareIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
-  TerminalSquareIcon,
   TrainFrontIcon,
   TreesIcon,
   UserCheckIcon,
@@ -38,9 +38,9 @@ const TOOL_LINKS: Record<string, ToolNavEntry> = {
   },
   command_box: {
     labelKey: "staff.nav.command_box",
-    fallbackLabel: "Command Box",
-    to: "/staff/command",
-    icon: TerminalSquareIcon,
+    fallbackLabel: "Field updates",
+    to: "/staff/updates",
+    icon: MessagesSquareIcon,
   },
   permit_requests: {
     labelKey: "staff.nav.permit_requests",

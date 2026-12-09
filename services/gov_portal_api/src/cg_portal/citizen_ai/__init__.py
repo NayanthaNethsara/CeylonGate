@@ -9,10 +9,12 @@ from cg_portal.citizen_ai.runtime import (
     reply_group_safari_request,
     submit_group_safari_request,
 )
+from cg_portal.citizen_ai.tts import TTSResult, synthesize_speech
 from cg_portal.citizen_ai.voice import VoiceTranscriptResult, transcribe_citizen_audio
 
 __all__ = [
     "PendingBooking",
+    "TTSResult",
     "VoiceTranscriptResult",
     "cancel_booking",
     "citizen_turn",
@@ -22,5 +24,6 @@ __all__ = [
     "open_refund_request",
     "reply_group_safari_request",
     "submit_group_safari_request",
+    "synthesize_speech",
     "transcribe_citizen_audio",
 ]

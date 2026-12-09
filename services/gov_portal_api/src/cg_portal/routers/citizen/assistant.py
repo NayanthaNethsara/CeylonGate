@@ -7,9 +7,11 @@ from pydantic import BaseModel, Field
 
 from cg_portal.access import CurrentCitizen
 from cg_portal.citizen_ai import (
+    TTSResult,
     cancel_booking,
     citizen_turn,
     confirm_booking,
+    synthesize_speech,
     transcribe_citizen_audio,
 )
 from cg_portal.citizen_ai.notifications import list_notifications
@@ -76,6 +78,17 @@ async def voice_transcribe(body: VoiceTranscribeIn, nic: CurrentCitizen) -> Voic
         transcript=result.transcript,
         detected_language=result.detected_language,
     )
+
+
+class VoiceSpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    language: Literal["si", "ta", "en"] = "en"
+
+
+@router.post("/voice/speak", response_model=TTSResult)
+async def voice_speak(body: VoiceSpeakIn, nic: CurrentCitizen) -> TTSResult:
+    await enforce_rate_limit(f"citizen_ai:{user_ref(nic)}", 30, 60)
+    return await synthesize_speech(body.text, body.language)
 
 
 @router.post("/sessions/{session_id}/pending/{booking_id}/confirm")

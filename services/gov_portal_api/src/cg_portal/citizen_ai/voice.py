@@ -1,8 +1,10 @@
 import base64
 import binascii
+import json
 import logging
-from typing import Literal
+from typing import Any, Literal
 
+import httpx
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.telemetry import tracer
@@ -103,15 +105,153 @@ async def _generate_transcript(
         return VoiceTranscriptResult(transcript=raw, detected_language=language_hint)
 
 
+_AUDIO_FORMAT_BY_MIME: dict[str, tuple[str, str]] = {
+    "audio/webm": ("webm", "audio.webm"),
+    "audio/ogg": ("ogg", "audio.ogg"),
+    "audio/mp4": ("mp4", "audio.mp4"),
+    "audio/mpeg": ("mp3", "audio.mp3"),
+    "audio/wav": ("wav", "audio.wav"),
+    "audio/aac": ("aac", "audio.aac"),
+}
+
+
+def _parse_transcript_payload(
+    raw: str, language_hint: Literal["si", "ta", "en"]
+) -> VoiceTranscriptResult:
+    cleaned = raw.strip()
+    if not cleaned:
+        return VoiceTranscriptResult(transcript="", detected_language=language_hint)
+    try:
+        parsed = VoiceTranscriptResult.model_validate_json(cleaned)
+        return VoiceTranscriptResult(
+            transcript=parsed.transcript.strip(),
+            detected_language=parsed.detected_language,
+        )
+    except ValidationError:
+        return VoiceTranscriptResult(transcript=cleaned, detected_language=language_hint)
+
+
+async def _transcribe_gemma_audio(
+    audio_bytes: bytes,
+    normalized_mime: str,
+    language_hint: Literal["si", "ta", "en"],
+    model_name: str,
+    base_url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> VoiceTranscriptResult:
+    audio_format, _filename = _AUDIO_FORMAT_BY_MIME.get(normalized_mime, ("wav", "audio.wav"))
+    encoded = base64.b64encode(audio_bytes).decode("ascii")
+    prompt = (
+        f"UI language hint: {language_hint}. "
+        "Return strict JSON matching {transcript, detected_language} "
+        "with detected_language in si|ta|en."
+    )
+    payload: dict[str, Any] = {
+        "model": model_name,
+        "temperature": 0.0,
+        "messages": [
+            {"role": "system", "content": _VOICE_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "input_audio",
+                        "input_audio": {"data": encoded, "format": audio_format},
+                    },
+                ],
+            },
+        ],
+    }
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+        response = await client.post(f"{base_url.rstrip('/')}/chat/completions", json=payload)
+        response.raise_for_status()
+        content = ((response.json().get("choices") or [{}])[0].get("message") or {}).get(
+            "content"
+        ) or ""
+    return _parse_transcript_payload(content, language_hint)
+
+
+async def _transcribe_whisper(
+    audio_bytes: bytes,
+    normalized_mime: str,
+    language_hint: Literal["si", "ta", "en"],
+    base_url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> VoiceTranscriptResult:
+    _fmt, filename = _AUDIO_FORMAT_BY_MIME.get(normalized_mime, ("wav", "audio.wav"))
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+        response = await client.post(
+            f"{base_url.rstrip('/')}/audio/transcriptions",
+            data={"model": "whisper-1", "language": language_hint},
+            files={"file": (filename, audio_bytes, normalized_mime)},
+        )
+        response.raise_for_status()
+        body = response.json()
+    text = str(body.get("text") or "").strip()
+    detected = str(body.get("language") or language_hint).lower()
+    lang: Literal["si", "ta", "en"] = detected if detected in ("si", "ta", "en") else language_hint  # type: ignore[assignment]
+    return VoiceTranscriptResult(transcript=text, detected_language=lang)
+
+
+async def _transcribe_self_hosted(
+    audio_bytes: bytes,
+    normalized_mime: str,
+    language_hint: Literal["si", "ta", "en"],
+    *,
+    stt_url: str,
+    stt_model: str,
+    whisper_url: str,
+) -> VoiceTranscriptResult:
+    if not stt_url and not whisper_url:
+        raise CGError("SERVICE_UNAVAILABLE", "Voice transcription is not configured right now.")
+    last_error: Exception | None = None
+    if stt_url:
+        try:
+            result = await _transcribe_gemma_audio(
+                audio_bytes, normalized_mime, language_hint, stt_model, stt_url
+            )
+            if result.transcript or not whisper_url:
+                return result
+        except (httpx.HTTPError, json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Gemma audio transcription failed: %s", type(exc).__name__)
+            last_error = exc
+    if whisper_url:
+        try:
+            return await _transcribe_whisper(
+                audio_bytes, normalized_mime, language_hint, whisper_url
+            )
+        except (httpx.HTTPError, json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Whisper fallback transcription failed: %s", type(exc).__name__)
+            last_error = exc
+    raise CGError("UPSTREAM_ERROR", "Could not transcribe voice audio right now.") from last_error
+
+
 async def transcribe_citizen_audio(
     audio_base64: str,
     mime_type: str,
     language_hint: Literal["si", "ta", "en"] = "en",
 ) -> VoiceTranscriptResult:
-    """Transcribe an ephemeral citizen voice clip using Gemini multimodal audio."""
+    """Transcribe an ephemeral citizen voice clip via Gemma/Whisper (self-hosted) or Gemini."""
     normalized_mime = normalize_audio_mime(mime_type)
     audio_bytes = decode_audio_base64(audio_base64)
     settings = get_settings()
+
+    if settings.ai_stack == "self_hosted":
+        with tracer("cg_portal.citizen_ai.voice").start_as_current_span(
+            "citizen.voice.transcribe"
+        ) as span:
+            span.set_attribute("gen_ai.request.model", settings.stt_model)
+            span.set_attribute("cg.audio_bytes", len(audio_bytes))
+            return await _transcribe_self_hosted(
+                audio_bytes,
+                normalized_mime,
+                language_hint,
+                stt_url=settings.stt_model_url.strip(),
+                stt_model=settings.stt_model,
+                whisper_url=settings.whisper_url.strip(),
+            )
+
     if not settings.google_api_key:
         raise CGError("SERVICE_UNAVAILABLE", "Voice transcription is not configured right now.")
 

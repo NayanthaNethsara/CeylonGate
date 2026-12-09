@@ -10,6 +10,7 @@ from cg_portal.citizen_ai.guardrails.policy import (
     check_user_input,
     localized_refusal,
 )
+from cg_portal.citizen_ai.guardrails.shieldgemma import ShieldGemmaClient
 from cg_portal.citizen_ai.tools.context import ToolContext
 
 
@@ -23,10 +24,15 @@ def _latest_user_text(llm_request: LlmRequest) -> str:
 
 
 def build_adk_callbacks(
-    ctx: ToolContext, armor_client: ModelArmorClient | None = None
+    ctx: ToolContext, armor_client: ModelArmorClient | ShieldGemmaClient | None = None
 ) -> dict[str, Any]:
     """Create ADK before_model, before_tool, and after_model guardrail callbacks."""
-    armor = armor_client or ModelArmorClient()
+    if armor_client is not None:
+        armor: ModelArmorClient | ShieldGemmaClient = armor_client
+    elif get_settings().ai_stack == "self_hosted":
+        armor = ShieldGemmaClient()
+    else:
+        armor = ModelArmorClient()
 
     async def before_model_callback(
         _callback_context: Any, llm_request: LlmRequest

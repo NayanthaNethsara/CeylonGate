@@ -18,6 +18,12 @@ export type CitizenVoiceTranscript = {
   detected_language: "si" | "ta" | "en";
 };
 
+export type CitizenVoiceAudio = {
+  audio_base64: string;
+  mime_type: string;
+  provider: string;
+};
+
 export type ConfirmedBooking = {
   status?: string;
   fee_lkr?: number;

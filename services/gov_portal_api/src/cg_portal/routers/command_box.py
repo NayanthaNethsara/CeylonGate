@@ -1,7 +1,6 @@
 from datetime import date
 from typing import Annotated, Any
 
-from cg_common.errors import CGError
 from cg_common.structured import generate_structured
 from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter, Depends, Query
@@ -54,8 +53,9 @@ async def history(grant: Publish, session: Session) -> list[StateChangeOut]:
 
 
 @router.get("/park-status")
-async def park_status(_grant: Publish) -> list[dict[str, Any]]:
-    return await gateway("GET", "/internal/wildlife/parks/yala/status")
+async def park_status(grant: Publish) -> list[dict[str, Any]]:
+    grant.require_wildlife()
+    return await gateway("GET", f"/internal/wildlife/parks/{grant.park}/status")
 
 
 @router.get("/park-slots")
@@ -64,10 +64,10 @@ async def park_slots(
     day: Annotated[date | None, Query(alias="date")] = None,
     block: str | None = None,
 ) -> list[dict[str, Any]]:
-    if grant.staff.department_id != "wildlife":
-        raise CGError("FORBIDDEN", "Park slots are available to wildlife staff only")
-    params = {"park": "yala", "date": (day or clock.today()).isoformat()}
+    grant.require_wildlife()
+    params = {"park": grant.park, "date": (day or clock.today()).isoformat()}
     if block:
+        grant.require_block(block)
         params["block"] = block
     return await gateway("GET", "/internal/wildlife/slots", params=params)
 

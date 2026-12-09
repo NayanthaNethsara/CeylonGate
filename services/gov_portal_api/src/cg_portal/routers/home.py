@@ -3,12 +3,12 @@ from typing import Any
 
 from cg_common.errors import CGError
 from cg_common.events import publish_event
+from cg_common.parks import PARK_OFFICES, in_park, park_for_office
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cg_portal import clock
 from cg_portal.access import CurrentStaff, officer
-from cg_portal.catalogue import PARK_OFFICES
 from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
 from cg_portal.models import Staff, TaskDone
@@ -47,8 +47,8 @@ def _due_key(item: TaskItem) -> datetime:
     return item.due_at if item.due_at.tzinfo else item.due_at.replace(tzinfo=UTC)
 
 
-async def _closures() -> list[dict[str, Any]]:
-    blocks = await gateway("GET", "/internal/wildlife/parks/yala/status")
+async def _closures(park: str) -> list[dict[str, Any]]:
+    blocks = await gateway("GET", f"/internal/wildlife/parks/{park}/status")
     return [block for block in blocks if block["status"] == "closed" or block["closed_to"]]
 
 
@@ -74,12 +74,15 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link=f"/staff/workbench?case={case['id']}",
                 )
             )
-    if staff.role == "warden" and staff.office_id == PARK_OFFICES["yala"]:
+    park = park_for_office(staff.office_id) if staff.role == "warden" else None
+    if park is not None:
         for case in await sovereign(
             "GET",
             "/internal/cases",
             params={"state": "awaiting_officer", "skill": "group_permit_request"},
         ):
+            if not in_park(case.get("block"), park):
+                continue
             items.append(
                 TaskItem(
                     id=case["id"],
@@ -90,7 +93,13 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link=f"/staff/workbench?case={case['id']}",
                 )
             )
-        refunds = await gateway("GET", "/internal/wildlife/refunds", params={"status": "pending"})
+        refunds = [
+            refund
+            for refund in await gateway(
+                "GET", "/internal/wildlife/refunds", params={"status": "pending"}
+            )
+            if in_park(refund.get("block_id"), park)
+        ]
         if refunds:
             items.append(
                 TaskItem(
@@ -105,7 +114,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/staff#refunds",
                 )
             )
-        for block in await _closures():
+        for block in await _closures(park):
             if block["closed_to"]:
                 items.append(
                     TaskItem(
@@ -194,6 +203,20 @@ async def mark_done(task_id: str, staff: CurrentStaff, session: Session) -> list
     return await tasks_for(session, staff)
 
 
+async def _active_closures(staff: Staff) -> int:
+    """Closed blocks in the officer's park; head office staff see every park."""
+    park = park_for_office(staff.office_id)
+    if park is not None:
+        parks = [park]
+    elif staff.department_id == "wildlife":
+        parks = list(PARK_OFFICES)
+    else:
+        return 0
+    return sum(
+        1 for name in parks for block in await _closures(name) if block["status"] == "closed"
+    )
+
+
 @router.get("/home/summary", response_model=Summary)
 async def summary(staff: CurrentStaff, session: Session) -> Summary:
     tasks = await tasks_for(session, staff)
@@ -221,7 +244,7 @@ async def summary(staff: CurrentStaff, session: Session) -> Summary:
         ],
         open_tasks=len(tasks),
         decided_by_policy_today=stats["auto_approved_today"],
-        active_closures=sum(1 for block in await _closures() if block["status"] == "closed"),
+        active_closures=await _active_closures(staff),
         bookings_today=bookings_today,
         notices=notices,
     )

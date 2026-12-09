@@ -30,6 +30,7 @@ from cg_sandboxes.services.wildlife import (
     get_group_request,
     get_park_status,
     get_permit_detail,
+    get_refund_record,
     issue_and_commit_permit,
     list_parks_summary,
     list_permits,
@@ -123,6 +124,11 @@ async def decide_group_request(
 @router.get("/refunds", response_model=list[RefundOut])
 async def list_refunds(session: Session, status: str | None = None) -> list[RefundOut]:
     return await list_refund_records(session, status=status)
+
+
+@router.get("/refunds/{refund_id}", response_model=RefundOut)
+async def get_refund(refund_id: str, session: Session) -> RefundOut:
+    return await get_refund_record(session, refund_id)
 
 
 @router.post("/refunds", response_model=RefundOut, status_code=201)

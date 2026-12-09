@@ -24,6 +24,7 @@ from tests.system import (
     acting_as,
     as_citizen,
     as_officer,
+    as_warden,
     close_block,
 )
 
@@ -179,7 +180,7 @@ async def test_refund_needs_the_permit_owner_and_the_signed_officer_approves(
         "POST",
         f"/internal/wildlife/refunds/{refund.json()['refund_id']}/decision",
         json={"status": "approved", "approved_by": "stf_someone_else"},
-        actor=as_officer("stf_perera"),
+        actor=as_warden(),
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["approved_by"] == "stf_perera"

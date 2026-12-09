@@ -383,9 +383,28 @@ async def decide_group_request_action(
     return GroupRequestOut.model_validate(request, from_attributes=True)
 
 
+def _refund_out(refund: Refund, block_id: str | None) -> RefundOut:
+    return RefundOut(
+        refund_id=refund.refund_id,
+        permit_no=refund.permit_no,
+        reason=refund.reason,
+        status=refund.status,
+        approved_by=refund.approved_by,
+        block_id=block_id,
+    )
+
+
 async def list_refund_records(session: AsyncSession, status: str | None = None) -> list[RefundOut]:
     rows = await WildlifeRepository(session).list_refunds(status=status)
-    return [RefundOut.model_validate(row, from_attributes=True) for row in rows]
+    return [_refund_out(refund, block_id) for refund, block_id in rows]
+
+
+async def get_refund_record(session: AsyncSession, refund_id: str) -> RefundOut:
+    repo = WildlifeRepository(session)
+    refund = await repo.get_refund(refund_id)
+    if refund is None:
+        raise CGError("NOT_FOUND", f"Refund {refund_id} not found")
+    return _refund_out(refund, await repo.refund_block(refund))
 
 
 async def create_refund_record(session: AsyncSession, body: RefundIn) -> RefundOut:
@@ -400,7 +419,7 @@ async def create_refund_record(session: AsyncSession, body: RefundIn) -> RefundO
     refund = Refund(refund_id=reference("RF"), permit_no=body.permit_no, reason=body.reason)
     repo.add_refund(refund)
     await repo.commit()
-    return RefundOut.model_validate(refund, from_attributes=True)
+    return _refund_out(refund, slot.block_id if slot else None)
 
 
 async def decide_refund_record(
@@ -410,9 +429,11 @@ async def decide_refund_record(
     refund = await repo.get_refund(refund_id)
     if refund is None:
         raise CGError("NOT_FOUND", f"Refund {refund_id} not found")
-    if refund.status == "pending" and body.status == "approved":
+    if refund.status != "pending":
+        raise CGError("CONFLICT", f"This refund is already {refund.status}")
+    if body.status == "approved":
         await _release_permit(session, refund.permit_no, "refunded")
     refund.status = body.status
     refund.approved_by = body.approved_by
     await repo.commit()
-    return RefundOut.model_validate(refund, from_attributes=True)
+    return _refund_out(refund, await repo.refund_block(refund))

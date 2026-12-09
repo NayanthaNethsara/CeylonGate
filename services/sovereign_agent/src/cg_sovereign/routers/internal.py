@@ -39,6 +39,8 @@ class CaseSummary(BaseModel):
     created_at: datetime
     # When the case last changed state: for a case waiting on an officer, since when it waits.
     waiting_since: datetime
+    # The park block of a group permit request, so each park's warden sees their own.
+    block: str | None = None
 
 
 def _aware(moment: datetime) -> datetime:
@@ -75,6 +77,7 @@ def _summary(case: Case, now: datetime | None = None) -> CaseSummary:
         sla_status=_sla_status(case, current),
         created_at=case.created_at,
         waiting_since=case.updated_at,
+        block=case.request.get("block") if case.skill == "group_permit_request" else None,
     )
 
 

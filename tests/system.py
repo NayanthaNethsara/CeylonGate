@@ -120,8 +120,15 @@ async def deliver_events() -> int:
         total += moved
 
 
-def as_officer(staff_id: str) -> Actor:
-    return Actor(kind="officer", id=staff_id, role="test")
+def as_officer(staff_id: str, *, office: str | None = None) -> Actor:
+    return Actor(kind="officer", id=staff_id, role="test", office=office)
+
+
+def as_warden(staff_id: str = "stf_perera") -> Actor:
+    """A Yala warden: park changes need the office that runs the park."""
+    return Actor(
+        kind="officer", id=staff_id, role="warden", department="wildlife", office="off_yala"
+    )
 
 
 def as_citizen(nic: str) -> Actor:
@@ -144,7 +151,7 @@ async def close_block(gateway: Gateway, block: str = "yala-b5", day: str = "2026
             "to_date": day,
             "reason": "Flooded track",
         },
-        actor=as_officer("stf_perera"),
+        actor=as_warden(),
     )
     assert closed.status_code == 200, closed.text
 

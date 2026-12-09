@@ -1,7 +1,9 @@
 from datetime import date
 from typing import Annotated, Any
 
+from cg_common.errors import CGError
 from cg_common.ids import user_ref
+from cg_common.parks import PARK_OFFICES
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -140,5 +142,7 @@ async def reply_group_safari(
 
 
 @router.get("/park-status")
-async def park_status(_nic: CurrentCitizen) -> list[dict[str, Any]]:
-    return await gateway("GET", "/internal/wildlife/parks/yala/status")
+async def park_status(_nic: CurrentCitizen, park: str = "yala") -> list[dict[str, Any]]:
+    if park not in PARK_OFFICES:
+        raise CGError("VALIDATION_ERROR", f"Unknown park: {park}")
+    return await gateway("GET", f"/internal/wildlife/parks/{park}/status")

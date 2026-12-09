@@ -9,6 +9,7 @@ from typing import Any, Literal
 from cg_common.errors import CGError
 from cg_common.internal import Actor
 from cg_common.outbox import add_event
+from cg_common.parks import park_office
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +43,12 @@ async def affected(service: str, target: str, date_from: date, date_to: date) ->
     if service == "railways":
         return await railways.affected_bookings(target, date_from, date_to)
     return await wildlife.affected_permits(target, date_from, date_to)
+
+
+def require_park_office(officer: Actor, block_id: str | None) -> None:
+    """A warden acts only for the park their office runs."""
+    if block_id is None or officer.office != park_office(block_id):
+        raise CGError("FORBIDDEN", "This park is run by another office")
 
 
 async def _apply(change: StateChangeIn) -> Any:
@@ -107,6 +114,8 @@ async def change_state(
     """Close or open a park block, or cancel, delay or restore a train."""
     if change.action not in ACTIONS_BY_SERVICE[change.service]:
         raise CGError("VALIDATION_ERROR", f"{change.action} is not a {change.service} change")
+    if change.service == "wildlife":
+        require_park_office(officer, change.target)
     result = await _apply(change)
     effect = None
     if change.action in ("close_block", "cancel_run") and change.from_date:
@@ -159,7 +168,14 @@ async def decide_refund(
     officer: Actor,
     refund_id: str,
     status: Literal["approved", "rejected"],
+    note: str | None = None,
 ) -> dict[str, Any]:
+    note = note.strip() if note else None
+    if status == "rejected" and not note:
+        raise CGError(
+            "VALIDATION_ERROR", "Say why the refund is rejected; the permit holder is told"
+        )
+    require_park_office(officer, (await wildlife.refund(refund_id)).get("block_id"))
     refund = await wildlife.decide_refund(refund_id, status, decided_by=officer.id)
     # Tell the citizen who holds the permit; the event commits with the audit entry below.
     holders = await AuditRepository(session).list_bookings_by_ref("wildlife", refund["permit_no"])
@@ -175,6 +191,7 @@ async def decide_refund(
                 "refund_id": refund_id,
                 "permit_no": refund["permit_no"],
                 "status": status,
+                "note": note,
             },
         )
     await record_action(
@@ -182,6 +199,6 @@ async def decide_refund(
         officer,
         f"wildlife.refund.{status}",
         refund_id,
-        details={"permit_no": refund["permit_no"]},
+        details={"permit_no": refund["permit_no"], "note": note},
     )
     return refund

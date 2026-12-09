@@ -63,6 +63,13 @@ def _as_officer(staff_id: str) -> Actor:
     return Actor(kind="officer", id=staff_id, role="demo")
 
 
+def _as_yala_warden(staff_id: str) -> Actor:
+    """Only the office that runs a park may change its blocks."""
+    return Actor(
+        kind="officer", id=staff_id, role="warden", department="wildlife", office="off_yala"
+    )
+
+
 def _acting_as(actor: Actor) -> dict[str, str]:
     return {IDENTITY_HEADER: sign_actor(actor)}
 
@@ -103,7 +110,7 @@ async def run_demo_stage9(gateway: Any, *, base_date: date | None = None) -> lis
             "to_date": day,
             "reason": "Flooded track",
         },
-        actor=_as_officer("stf_perera"),
+        actor=_as_yala_warden("stf_perera"),
     )
     assert closed.status_code == 200, closed.text
     assert await gateway.deliver_events() > 0

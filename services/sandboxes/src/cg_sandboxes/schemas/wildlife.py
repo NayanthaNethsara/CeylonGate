@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -43,6 +43,7 @@ class PermitIn(BaseModel):
     pax: int = Field(gt=0, le=6)
     travellers: list[str] = Field(min_length=1, max_length=6)
     channel: Channel
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class ParkOut(BaseModel):
@@ -64,6 +65,17 @@ class PermitOut(BaseModel):
     fee_lkr: int
     channel: str
     status: str
+
+
+class PermitListItem(BaseModel):
+    permit_no: str
+    slot_id: str
+    pax: int
+    fee_lkr: int
+    channel: str
+    status: str
+    group_request: bool = False
+    created_at: datetime
 
 
 class PermitDetailOut(BaseModel):

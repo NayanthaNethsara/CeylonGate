@@ -184,9 +184,7 @@ def timer_note(task: CitizenTask, which: str, until: str = "") -> str:
     return templates.get(task.language, templates["en"]).format(title=task.title, until=until)
 
 
-async def post_chat_note(
-    task: CitizenTask, text: str, *, db: AsyncSession | None = None
-) -> None:
+async def post_chat_note(task: CitizenTask, text: str, *, db: AsyncSession | None = None) -> None:
     """Write a note into the chat the request came from, or the citizen's latest chat."""
     await _post_note(task, text, db=db)
 

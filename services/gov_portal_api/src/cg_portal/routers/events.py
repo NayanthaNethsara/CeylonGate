@@ -21,11 +21,11 @@ SSE_TICKET_PREFIX = "sse:ticket:"
 
 @router.post("/events/ticket")
 async def issue_event_ticket(staff: CurrentStaff) -> dict[str, Any]:
-    """Issue a short-lived, single-use ticket so browsers do not put bearer tokens in EventSource URLs."""
+    """Issue a short-lived, single-use ticket for staff SSE streams."""
     ticket = secrets.token_urlsafe(32)
     payload = json.dumps({"staff_id": staff.id})
-    await get_cache().client().set(
-        f"{SSE_TICKET_PREFIX}{ticket}", payload, ex=SSE_TICKET_TTL_SECONDS
+    await (
+        get_cache().client().set(f"{SSE_TICKET_PREFIX}{ticket}", payload, ex=SSE_TICKET_TTL_SECONDS)
     )
     return {"ticket": ticket, "expires_in": SSE_TICKET_TTL_SECONDS}
 

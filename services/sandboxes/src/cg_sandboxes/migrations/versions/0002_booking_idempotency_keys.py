@@ -44,9 +44,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        op.f("ix_sbx_wl_permits_idempotency_key"), table_name="wl_permits", schema="sbx"
-    )
+    op.drop_index(op.f("ix_sbx_wl_permits_idempotency_key"), table_name="wl_permits", schema="sbx")
     op.drop_column("wl_permits", "idempotency_key", schema="sbx")
     op.drop_index(
         op.f("ix_sbx_rail_bookings_idempotency_key"), table_name="rail_bookings", schema="sbx"

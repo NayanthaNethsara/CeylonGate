@@ -123,6 +123,12 @@ export const router = createBrowserRouter([
         }),
       },
       {
+        path: "/staff/activity",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/my-activity-page")).MyActivityPage,
+        }),
+      },
+      {
         path: "/staff/assist",
         lazy: async () => ({
           Component: (await import("@/views/staff/assist-citizen-page")).AssistCitizenPage,

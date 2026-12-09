@@ -80,6 +80,8 @@ export const useSwitchService = () =>
 export const useAuditorMetrics = (period: string) =>
   useApi<AuditorMetrics>(["metrics", period], `/auditor/metrics?period=${period}`);
 export const useAudit = () => useApi<AuditRow[]>(["audit"], "/auditor/audit?limit=15");
+/** The signed-in officer's own audited actions (the portal scopes them to the officer). */
+export const useMyActivity = () => useApi<AuditRow[]>(["my-activity"], "/auditor/audit?limit=100");
 export const useRefusals = () => useApi<AuditRow[]>(["refusals"], "/auditor/refusals?limit=10");
 export const useVerify = () => useApi<ChainReport>(["verify"], "/auditor/verify");
 export const useAuditTrace = (traceId: string | null) =>

@@ -84,6 +84,8 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
     "/staff/command": (tools) => tools.includes("command_box"),
     "/staff/workbench": (tools) => tools.includes("workbench") || tools.includes("permit_requests"),
     "/staff/capacity": (tools) => tools.includes("capacity"),
+    "/staff/assist": (tools) => tools.includes("assist_citizen"),
+    "/staff/activity": (tools) => tools.includes("my_activity"),
     "/admin/partners": (tools) => tools.includes("partners"),
     "/admin/staff": (tools) => tools.includes("staff"),
     "/admin/policies": (tools) => tools.includes("policies"),

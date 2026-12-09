@@ -11,6 +11,7 @@ import type {
   ParsedChange,
   RailBookingRow,
   RailwaysSummary,
+  StaffNotification,
   StateChangeRecord,
   Suggestion,
   SupervisorTrain,
@@ -22,6 +23,15 @@ import type {
 import { useAccessToken, useAction, useApi, useIdToken } from "./core";
 
 export const useMe = () => useApi<Me>(["me"], "/me", "portal", "reference");
+export const useStaffNotifications = (enabled = true) =>
+  useApi<StaffNotification[]>(
+    ["staff-notifications"],
+    enabled ? "/me/notifications" : null,
+    "portal",
+    "live",
+  );
+export const useMarkStaffNotificationsRead = () =>
+  useAction<void>(() => ({ path: "/me/notifications/read" }), ["staff-notifications"]);
 export const useTasks = () => useApi<TaskItem[]>(["tasks"], "/tasks", "portal", "live");
 export function useMarkTaskDone() {
   const token = useAccessToken();

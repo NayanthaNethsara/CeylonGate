@@ -290,3 +290,14 @@ export type RailBookingRow = {
   checked_in_at: string | null;
   created_at: string;
 };
+
+/** A case that now waits on this officer (`GET /me/notifications`). */
+export type StaffNotification = {
+  id: string;
+  kind: "new" | "answered";
+  title: string;
+  body: string;
+  case_id: string | null;
+  unread: boolean;
+  created_at: string;
+};

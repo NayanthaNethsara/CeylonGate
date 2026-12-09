@@ -143,6 +143,25 @@ async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
     reread = await gateway.portal.get(f"/staff/assist/sessions/{assist['id']}", headers=warden)
     assert reread.json()["chat"] is None
 
+    # Days later the block closes: the officer who booked it at the counter hears about it.
+    from cg_portal.models import StaffNotification
+    from sqlalchemy import select
+
+    from tests.system import close_block
+
+    await close_block(gateway)
+    await gateway.deliver_events()
+    async with portal_database().session() as session:
+        helper = (await session.get(AssistedSession, assist["id"])).staff_id
+        notes = (
+            await session.scalars(
+                select(StaffNotification).where(StaffNotification.kind == "counter_update")
+            )
+        ).all()
+    assert [(note.staff_id, note.title) for note in notes] == [
+        (helper, "A safari booked at your counter was hit by a block closure")
+    ]
+
 
 async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_and_rbac(
     gateway: Gateway,
@@ -393,3 +412,49 @@ async def test_demo_counter_code_works_only_in_development(gateway: Gateway, mon
         f"/staff/assist/sessions/{demo['id']}/verify", json={"code": "000000"}, headers=warden
     )
     assert verified.status_code == 200 and verified.json()["demo_code"] is None
+
+
+async def test_officer_who_helped_hears_the_decision_on_a_counter_request(
+    gateway: Gateway,
+) -> None:
+    from cg_common.ids import user_ref
+    from cg_portal.citizen_ai.requests import REFUND, apply_update, counter_officer, open_request
+    from cg_portal.db import get_database
+    from cg_portal.models import StaffNotification
+    from sqlalchemy import select
+
+    owner = user_ref(NIC)
+    await open_request(
+        owner_ref=owner,
+        kind=REFUND,
+        external_ref="rfd_counter_1",
+        title="Closure refund for permit WLP-9",
+        detail={"permit_no": "WLP-9", **counter_officer("stf_perera")},
+        state="pending",
+    )
+    # A request the citizen sent themselves names no officer.
+    await open_request(
+        owner_ref=owner,
+        kind=REFUND,
+        external_ref="rfd_own_1",
+        title="Closure refund for permit WLP-10",
+        detail={"permit_no": "WLP-10"},
+        state="pending",
+    )
+    for ref in ("rfd_counter_1", "rfd_own_1"):
+        await apply_update(
+            kind=REFUND, external_ref=ref, state="approved", status_message="Refund approved."
+        )
+    # The same decision arriving again tells nobody twice.
+    await apply_update(kind=REFUND, external_ref="rfd_counter_1", state="approved")
+
+    async with get_database().session() as session:
+        notes = (
+            await session.scalars(
+                select(StaffNotification).where(StaffNotification.kind == "counter_update")
+            )
+        ).all()
+    assert [(note.staff_id, note.title) for note in notes] == [
+        ("stf_perera", "Closure refund you helped with: approved")
+    ]
+    assert "WLP-9" in notes[0].body and NIC not in notes[0].body

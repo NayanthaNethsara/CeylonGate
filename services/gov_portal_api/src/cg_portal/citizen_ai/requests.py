@@ -21,6 +21,7 @@ from cg_portal.models import (
     CitizenPendingAction,
     CitizenSession,
     CitizenTask,
+    StaffNotification,
     utcnow,
 )
 
@@ -212,6 +213,44 @@ async def withdraw_choices(db: AsyncSession, choice_ids: list[str]) -> None:
         )
 
 
+_COUNTER_LABELS = {GROUP_PERMIT: "Group safari request", REFUND: "Closure refund"}
+_COUNTER_DISRUPTIONS = {
+    PARK_CLOSURE: "A safari booked at your counter was hit by a block closure",
+    TRAIN_CANCELLED: "A train booked at your counter was cancelled",
+}
+
+
+def counter_officer(staff_id: str | None) -> dict[str, str]:
+    """The detail that marks a request as sent at a counter, naming the officer who helped."""
+    return {"assisted_by": staff_id} if staff_id else {}
+
+
+def tell_counter_officer(session: AsyncSession, task: CitizenTask) -> None:
+    """A request sent at a counter: the officer who helped hears each officer decision on it, so
+    they can answer when the citizen comes back. The citizen is told on their own channels."""
+    staff_id = (task.detail or {}).get("assisted_by")
+    if not staff_id:
+        return
+    if task.kind in _COUNTER_DISRUPTIONS:
+        title = _COUNTER_DISRUPTIONS[task.kind]
+        body = f"{task.title}. The citizen has been told and chooses what happens next."
+    else:
+        label = _COUNTER_LABELS.get(task.kind, "Counter request")
+        state = task.state.replace("-", " ")
+        message = f" {task.status_message}" if task.status_message else ""
+        title = f"{label} you helped with: {state}"
+        body = f"{task.title}.{message} The citizen has been told."
+    session.add(
+        StaffNotification(
+            id=new_id("snt"),
+            staff_id=str(staff_id),
+            kind="counter_update",
+            title=title[:200],
+            body=body,
+        )
+    )
+
+
 def waiting_on(state: str) -> str:
     if state in CLOSED_STATES:
         return "none"
@@ -372,6 +411,8 @@ async def apply_update(
         if left_citizen:
             await withdraw_choices(session, new_detail.get("choices") or [])
             task.detail = {key: value for key, value in new_detail.items() if key != "choices"}
+        if changed_state and not from_citizen:
+            tell_counter_officer(session, task)
         if should_commit:
             await session.commit()
         else:

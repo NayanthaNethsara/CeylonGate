@@ -1165,6 +1165,12 @@ export const ta = {
   "admin.oversight.recordDetail": "{target} · {date} · {units} அலகுகள் · {channel}",
   "admin.oversight.loadingRecords": "முன்பதிவுகள் ஏற்றப்படுகின்றன…",
   "admin.oversight.noRecords": "இன்னும் முன்பதிவுகள் அல்லது அனுமதிகள் வழங்கப்படவில்லை.",
+  "admin.oversight.assistedReviews": "மதிப்பாய்வுக்குக் குறிக்கப்பட்ட முகப்பு அமர்வுகள்",
+  "admin.oversight.assistedReviewsDesc":
+    "SMS குறியீட்டிற்குப் பதிலாக அதிகாரி நேரடியாக அடையாள அட்டையைச் சரிபார்த்த முகப்பு அமர்வுகள்",
+  "admin.oversight.assistedReceipts": "{count} ரசீது(கள்)",
+  "admin.oversight.loadingAssistedReviews": "முகப்பு அமர்வுகள் ஏற்றப்படுகின்றன…",
+  "admin.oversight.noAssistedReviews": "நேரடி அடையாள அட்டை சரிபார்ப்பு அமர்வுகள் எதுவும் இல்லை.",
   "admin.oversight.refusedCalls": "மறுக்கப்பட்ட அழைப்புகள்",
   "admin.oversight.refusedCount": "இந்தக் காலத்தில் {count} மறுக்கப்பட்டன",
   "admin.oversight.noRefusedCalls": "மறுக்கப்பட்ட அழைப்புகள் எதுவும் பதிவு செய்யப்படவில்லை.",

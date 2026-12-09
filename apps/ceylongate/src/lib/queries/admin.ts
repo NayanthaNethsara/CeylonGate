@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   Application,
+  AssistedReviewRow,
   AuditorMetrics,
   AuditRow,
   AuditTrace,
@@ -105,6 +106,8 @@ export const useLiveTasks = () =>
   useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks", "portal", "live");
 export const useRecords = () => useApi<Booking[]>(["records"], "/auditor/records");
 export const useAuditorImpact = () => useApi<ImpactReport>(["auditor-impact"], "/auditor/impact");
+export const useAssistedReviews = () =>
+  useApi<AssistedReviewRow[]>(["assisted-reviews"], "/auditor/assisted-reviews");
 export const usePublicImpact = () =>
   useQuery({
     queryKey: ["portal", "public-impact"],

@@ -235,3 +235,18 @@ export type ImpactReport = {
     rate: number | null;
   };
 };
+
+export type AssistedReviewRow = {
+  id: string;
+  staff_id: string;
+  staff_name: string;
+  department_id: string;
+  office_id: string;
+  citizen_name: string;
+  citizen_user_ref: string;
+  verification_method: string;
+  in_person_reason: string | null;
+  status: string;
+  receipt_count: number;
+  created_at: string;
+};

@@ -190,6 +190,9 @@ async def data_log(
     return DataLogPage(entries=entries, next_before=page[-1]["seq"] if has_more and page else None)
 
 
+EXPORT_LIMIT = 500
+
+
 @router.get("/export")
 async def export_my_data(nic: CurrentCitizen, session: Session) -> JSONResponse:
     """Right of access export under Sri Lanka PDPA No. 9 of 2022."""
@@ -197,15 +200,17 @@ async def export_my_data(nic: CurrentCitizen, session: Session) -> JSONResponse:
     profile = await gateway("GET", "/internal/citizen/profile", actor=citizen(nic))
     bookings = await list_citizen_bookings(nic)
     consents_list = await gateway("GET", "/internal/consents", params={"user_ref": owner})
-    audit_rows = await gateway(
+    audit_raw = await gateway(
         "GET",
         "/internal/audit",
         params={
             "on_behalf_of": owner,
-            "limit": 500,
+            "limit": EXPORT_LIMIT + 1,
             "exclude_actions": ",".join(NOT_PERSONAL_ACTIONS),
         },
     )
+    audit_truncated = len(audit_raw) > EXPORT_LIMIT
+    audit_rows = audit_raw[:EXPORT_LIMIT]
     tasks = list(
         await session.scalars(
             select(CitizenTask)
@@ -213,14 +218,16 @@ async def export_my_data(nic: CurrentCitizen, session: Session) -> JSONResponse:
             .order_by(CitizenTask.created_at.desc())
         )
     )
-    notifications = list(
+    notifications_raw = list(
         await session.scalars(
             select(CitizenNotification)
             .where(CitizenNotification.user_ref == owner)
             .order_by(CitizenNotification.created_at.desc())
-            .limit(500)
+            .limit(EXPORT_LIMIT + 1)
         )
     )
+    notifications_truncated = len(notifications_raw) > EXPORT_LIMIT
+    notifications = notifications_raw[:EXPORT_LIMIT]
     sessions = list(
         await session.scalars(
             select(CitizenSession)
@@ -293,6 +300,14 @@ async def export_my_data(nic: CurrentCitizen, session: Session) -> JSONResponse:
             entry.model_dump(mode="json")
             for entry in _format_data_log_entries(audit_rows, consents_list)
         ],
+        "limits": {
+            "notifications": EXPORT_LIMIT,
+            "activity_log": EXPORT_LIMIT,
+        },
+        "truncated": {
+            "notifications": notifications_truncated,
+            "activity_log": audit_truncated,
+        },
     }
     return JSONResponse(
         content=jsonable_encoder(payload),

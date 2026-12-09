@@ -443,6 +443,14 @@ async def create_booking(session: AsyncSession, body: BookingIn) -> BookingOut:
             select(RailBooking).where(RailBooking.idempotency_key == body.idempotency_key)
         )
         if existing is not None:
+            if (existing.run_id, existing.channel, list(existing.traveller_ids or [])) != (
+                body.run_id,
+                body.channel,
+                body.travellers,
+            ):
+                raise CGError(
+                    "CONFLICT", "Idempotency key already used with different booking details"
+                )
             return BookingOut(
                 pnr=existing.pnr,
                 run_id=existing.run_id,

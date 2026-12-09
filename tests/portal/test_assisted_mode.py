@@ -184,6 +184,12 @@ async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_
     )
     assert started_audit["details"]["flagged_for_review"] is True
 
+    reviews = (await gateway.portal.get("/auditor/assisted-reviews", headers=auditor)).json()
+    match = next(row for row in reviews if row["id"] == assist["id"])
+    assert match["staff_name"] == "K. Perera"
+    assert match["in_person_reason"] == "Citizen does not carry a mobile phone"
+    assert "citizen_nic_sealed" not in match
+
     # Force expiry and verify operations are refused.
     async with portal_database().session() as session:
         row = await session.scalar(

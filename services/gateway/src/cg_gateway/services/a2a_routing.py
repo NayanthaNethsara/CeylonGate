@@ -166,6 +166,7 @@ async def sync_route(
     message: str | None,
     *,
     commit: bool = True,
+    publish: bool = True,
 ) -> None:
     """Persist A2A route state, record completion fees, and publish SSE events."""
     route.status = state
@@ -188,12 +189,13 @@ async def sync_route(
             ref_id=route.task_id,
             commit=commit,
         )
-    await publish_event(
-        "case.updated",
-        {
-            "partner_id": route.partner_id,
-            "task_id": route.task_id,
-            "state": state,
-            "skill": route.skill,
-        },
-    )
+    if publish:
+        await publish_event(
+            "case.updated",
+            {
+                "partner_id": route.partner_id,
+                "task_id": route.task_id,
+                "state": state,
+                "skill": route.skill,
+            },
+        )

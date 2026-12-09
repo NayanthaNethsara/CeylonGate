@@ -85,6 +85,15 @@ async def _issue_permit(session: AsyncSession, body: PermitIn) -> Permit:
     if body.idempotency_key:
         existing = await repo.get_permit_by_idempotency_key(body.idempotency_key)
         if existing is not None:
+            if (
+                existing.slot_id,
+                existing.pax,
+                existing.channel,
+                list(existing.traveller_ids or []),
+            ) != (body.slot_id, body.pax, body.channel, body.travellers):
+                raise CGError(
+                    "CONFLICT", "Idempotency key already used with different permit details"
+                )
             return existing
     slot = await repo.get_slot_for_update(body.slot_id)
     if slot is None:

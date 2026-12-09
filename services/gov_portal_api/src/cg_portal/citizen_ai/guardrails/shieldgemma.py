@@ -83,7 +83,7 @@ class ShieldGemmaClient:
                         "model": model,
                         "temperature": 0.0,
                         "max_tokens": 8,
-                        # ShieldGemma templates reject a separate system role; send a single user turn.
+                        # ShieldGemma rejects a system role; send one user turn.
                         "messages": [{"role": "user", "content": formatted}],
                     },
                 )

@@ -117,6 +117,8 @@ export type CitizenRequest = {
   /** The latest update, in the language the citizen used when they sent the request. */
   note: string | null;
   unread: boolean;
+  /** The chat the request was sent from, where its updates and choices appear. */
+  chat_id: string | null;
   created_at: string;
   updated_at: string;
   closed_at: string | null;

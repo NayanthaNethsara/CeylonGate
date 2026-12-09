@@ -209,7 +209,9 @@ Each Python service follows the same layers:
 
 ```
 main.py           app factory, lifespan (connect, check the schema is at the latest migration,
-                  seed an empty dev database, background jobs), readiness checks
+                  seed an empty dev database, background jobs when RUN_WORKERS), readiness checks
+jobs.py           the service's background jobs (gateway, portal, sovereign agent)
+worker.py         runs those jobs in a process of its own: python -m <package>.worker
 migrations/       Alembic history for the service's schema (version table lives in that schema)
 routers/          HTTP routes: validation, access checks, response models
 services/         business logic shared by routes and background jobs
@@ -220,6 +222,10 @@ seed.py           demo data
 ```
 
 The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence).
+
+Background jobs (webhook retries, the capacity scan, policy pushes, missing briefs) are `cg_common.jobs.Job`s. Each tick takes a PostgreSQL advisory lock named after the job, so with several copies of a service only one works per tick. By default they run inside the API process (`RUN_WORKERS=true`), which is how local dev and the single-host demo (`docker-compose.prod.yml`) run. `docker-compose.yml` sets `RUN_WORKERS=false` on the API containers and runs the jobs in `gateway-worker`, `gov-portal-api-worker` and `sovereign-agent-worker`, built from the same images; production does the same once it runs more than one copy of a service or heavier background work.
+
+Nothing a request needs lives in process memory between requests: the citizen assistant rebuilds each turn's ADK session from the stored messages, and each process holds one Redis subscription for all of its open event streams (`cg_common.events`), so any copy of a service can serve any request.
 
 Every government service answers `GET /healthz` (the process is up) and `GET /readyz` (its database, and Redis for the gateway and portal, answer; otherwise 503 with the names of the failed checks). Docker Compose health checks use `/readyz`.
 
@@ -237,7 +243,7 @@ To change a table: edit the model, run `make migration pkg=cg_gateway m="add par
 
 All Python services read one `Settings` class (`cg_common.config`) from the environment or `.env`; `.env.example` lists every variable. Groups:
 
-- Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`
+- Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`, `RUN_WORKERS`
 - Secrets: `INTERNAL_TOKEN_{PORTAL,GATEWAY,SOVEREIGN}`, `PORTAL_IDENTITY_KEY` and `PORTAL_IDENTITY_PUBLIC_KEY` (PEM, path or one line with `\n`), `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
 - Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs (`.env.example` holds the local values `ceylongate-web` and `cinnamon-web`), `STAFF_MFA_*`
 - Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`

@@ -8,7 +8,7 @@ The core design is sound and worth keeping: one governed front door, a declarati
 
 Since the first review the platform has gained migrations, CI, per-service internal tokens with a signed acting identity, versioned policy pushes, a fully separate Cinnamon partner, one typed adapter per ministry with the gateway as the only caller, AI-free critical paths, filtered event streams, officer MCP tools and readiness checks.
 
-What is left is operational: single-transaction gateway writes with reconciliation (4), replica-safe background jobs (7), an explicit owner type on A2A routes (10), per-service settings (14) and transaction control outside repositories (15). None of these block a single-instance demo; 4 and 7 must be done before a pilot runs more than one replica or real money moves.
+What is left is operational: single-transaction gateway writes with reconciliation (4), an explicit owner type on A2A routes (10), per-service settings (14) and transaction control outside repositories (15). None of these block a single-instance demo; 4 must be done before real money moves.
 
 ## Status
 
@@ -22,7 +22,7 @@ Priorities: **P0** before any real deployment, **P1** before scaling or onboardi
 | 4 | One transaction per gateway call; reconcile cross-service writes | P0 | **Open** (see below) |
 | 5 | Migrations | P0 | Done: Alembic per service, compose migration jobs, `require_current` at start-up |
 | 6 | AI off the critical path of rule-decided workflows | P0 | Done: cases and capacity suggestions continue without the model; text is filled in later |
-| 7 | Background jobs safe with more than one replica | P1 | **Open** (see below) |
+| 7 | Background jobs safe with more than one replica | P1 | Done: every job runs through `cg_common.jobs`, which takes a PostgreSQL advisory lock per job and tick, so one process works per tick; `docker-compose.yml` runs them in `<service>-worker` containers (`RUN_WORKERS=false` on the API containers); the single-host demo still runs them inside the API |
 | 8 | CI | P1 | Done: `.github/workflows/ci.yml` |
 | 9 | Typed ministry routes instead of generic passthroughs | P1 | Done: `cg_gateway/ministries/`, typed wildlife routes, `record_action`; the sovereign agent goes through the gateway |
 | 10 | Explicit owner type on A2A routes | P1 | **Open** (see below) |
@@ -63,10 +63,6 @@ A full sweep for dead code, unneeded complexity and bugs.
 **4. Make each gateway call one transaction, and reconcile cross-service writes.**
 A booking commits up to five times (key `last_used_at`, booking row, consent use plus idempotency key, audit entry, meter event). If anything fails after the sandbox call, the ministry system has a booking the gateway does not index, or a booking exists without its audit entry.
 *Recommendation:* commit the gateway's rows (booking, consent use, idempotency, meter, audit) in one transaction after the sandbox call. Pass the idempotency key to the sandbox so a retried call returns the same PNR. Add a small reconciliation job that compares recent sandbox bookings with `gw.bookings`.
-
-**7. Make background jobs safe with more than one replica.**
-The webhook retry loop (gateway), the capacity scan and policy job (portal) and the brief job (sovereign agent) run in every replica. The capacity scan already tolerates duplicates (unique target), but two gateway replicas would send duplicate webhooks.
-*Recommendation:* claim webhook rows with `SELECT ... FOR UPDATE SKIP LOCKED` and commit per row; run the portal and sovereign jobs under a PostgreSQL advisory lock so one replica works per tick.
 
 **10. Give A2A routes an explicit owner type.**
 Citizen tasks store the citizen's `user_ref` in `A2ARoute.partner_id`, and the code branches on `partner_id.startswith("usr_")`.

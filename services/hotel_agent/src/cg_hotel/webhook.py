@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from cg_hotel.errors import HotelError
-from cg_hotel.planner import update_task_from_webhook
+from cg_hotel.planner import apply_booking_event, update_task_from_webhook
 from cg_hotel.signing import verify_detached_signature
 
 router = APIRouter(tags=["webhooks"])
@@ -27,4 +27,6 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
             str(data.get("state", "working")),
             data.get("status_message"),
         )
+    if event.get("type") in ("booking.disrupted", "refund.decided"):
+        updated = apply_booking_event(str(event["type"]), data)
     return {"received": True, "event_type": event.get("type"), "updated": updated}

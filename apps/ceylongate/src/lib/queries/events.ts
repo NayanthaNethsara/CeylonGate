@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { PORTAL_URL } from "@/lib/api/client";
+import { PORTAL_URL, portal } from "@/lib/api/client";
 import { useAccessToken, useIdToken } from "./core";
 
 const EVENT_INVALIDATIONS: Record<string, string[]> = {
@@ -68,26 +68,73 @@ export function usePortalEvents(enabled: boolean): void {
 
   useEffect(() => {
     if (!enabled || !token) return;
-    const params = new URLSearchParams({ access_token: token });
-    if (idToken) params.set("id_token", idToken);
-    const url = `${PORTAL_URL}/events?${params.toString()}`;
-    const source = new EventSource(url);
-    const listeners: Array<[string, () => void]> = Object.entries(EVENT_INVALIDATIONS).map(
-      ([eventName, keys]) => {
-        const handler = () => {
-          for (const key of keys) {
-            void client.invalidateQueries({ queryKey: ["portal", key] });
-          }
-        };
-        source.addEventListener(eventName, handler);
-        return [eventName, handler];
-      },
-    );
-    return () => {
+    let cancelled = false;
+    let source: EventSource | null = null;
+    let listeners: Array<[string, () => void]> = [];
+    let retryTimer: number | null = null;
+    let retryDelayMs = 2000;
+
+    function detach(): void {
+      if (!source) return;
       for (const [eventName, handler] of listeners) {
         source.removeEventListener(eventName, handler);
       }
       source.close();
+      source = null;
+      listeners = [];
+    }
+
+    function scheduleReconnect(): void {
+      if (cancelled || retryTimer !== null) return;
+      const delay = retryDelayMs;
+      retryDelayMs = Math.min(retryDelayMs * 2, 10_000);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        void connect();
+      }, delay);
+    }
+
+    async function connect(): Promise<void> {
+      try {
+        const { ticket } = await portal<{ ticket: string; expires_in: number }>("/events/ticket", {
+          method: "POST",
+          token,
+          idToken,
+        });
+        if (cancelled) return;
+        const url = `${PORTAL_URL}/events?ticket=${encodeURIComponent(ticket)}`;
+        const nextSource = new EventSource(url);
+        source = nextSource;
+        listeners = Object.entries(EVENT_INVALIDATIONS).map(([eventName, keys]) => {
+          const handler = () => {
+            for (const key of keys) {
+              void client.invalidateQueries({ queryKey: ["portal", key] });
+            }
+          };
+          nextSource.addEventListener(eventName, handler);
+          return [eventName, handler];
+        });
+        nextSource.onopen = () => {
+          retryDelayMs = 2000;
+        };
+        nextSource.onerror = () => {
+          detach();
+          scheduleReconnect();
+        };
+      } catch {
+        scheduleReconnect();
+      }
+    }
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      detach();
     };
   }, [client, enabled, idToken, token]);
 }

@@ -24,6 +24,9 @@ DEPARTMENTS = [
 
 OFFICES = [
     ("off_yala", "wildlife", "Yala"),
+    ("off_udawalawe", "wildlife", "Udawalawe"),
+    ("off_wilpattu", "wildlife", "Wilpattu"),
+    ("off_horton", "wildlife", "Horton Plains"),
     ("off_wildlife_hq", "wildlife", "Battaramulla"),
     ("off_imm_battaramulla", "immigration", "Battaramulla"),
     ("off_imm_kandy", "immigration", "Kandy"),

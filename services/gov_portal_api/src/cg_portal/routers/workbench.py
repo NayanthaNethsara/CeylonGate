@@ -1,11 +1,11 @@
 from typing import Annotated, Any, Literal
 
 from cg_common.errors import CGError
+from cg_common.parks import in_park
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from cg_portal.access import Grant, requires
-from cg_portal.catalogue import PARK_OFFICES, park_office
+from cg_portal.access import Grant, requires, staff_park
 from cg_portal.clients import gateway, sovereign
 
 router = APIRouter(prefix="/workbench", tags=["workbench"])
@@ -22,8 +22,13 @@ async def _case(grant: Grant, case_id: str) -> dict[str, Any]:
     if case["summary"]["skill"] != _skill(grant):
         raise CGError("FORBIDDEN", "This case belongs to another department")
     if case["summary"]["skill"] == "group_permit_request":
-        grant.require_office(park_office(str(case["request"]["block"])))
+        grant.require_block(str(case["request"]["block"]))
     return case
+
+
+def _mine(grant: Grant, block: str | None) -> bool:
+    """A permit request or refund belongs to the warden whose office runs its park."""
+    return grant.scope_rule == "all" or in_park(block, grant.park)
 
 
 @router.get("/cases")
@@ -31,7 +36,10 @@ async def cases(grant: Decide, state: str | None = "awaiting_officer") -> list[d
     params = {"skill": _skill(grant)}
     if state:
         params["state"] = state
-    return await sovereign("GET", "/internal/cases", params=params)
+    rows = await sovereign("GET", "/internal/cases", params=params)
+    if grant.qualifier != "permits":
+        return rows
+    return [row for row in rows if _mine(grant, row.get("block"))]
 
 
 @router.get("/cases/{case_id}")
@@ -41,7 +49,7 @@ async def case(case_id: str, grant: Decide) -> dict[str, Any]:
 
 class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "counter_offer"]
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=1000)
     start_time: str | None = None
     travellers: list[str] | None = None
 
@@ -80,28 +88,50 @@ async def stats(_grant: Decide) -> dict[str, Any]:
 def _require_warden(grant: Grant) -> None:
     if grant.qualifier != "permits":
         raise CGError("FORBIDDEN", "Refunds are decided by wardens")
-    grant.require_office(PARK_OFFICES["yala"])
+    staff_park(grant.staff)  # A warden whose office runs no park has no refunds to decide.
+
+
+async def pending_refunds(grant: Grant) -> list[dict[str, Any]]:
+    """Pending closure refunds for the park this warden's office runs."""
+    rows = await gateway("GET", "/internal/wildlife/refunds", params={"status": "pending"})
+    return [row for row in rows if _mine(grant, row.get("block_id"))]
 
 
 @router.get("/refunds")
 async def refunds(grant: Decide) -> list[dict[str, Any]]:
     _require_warden(grant)
-    return await gateway("GET", "/internal/wildlife/refunds", params={"status": "pending"})
+    return await pending_refunds(grant)
 
 
 class RefundBatchIn(BaseModel):
     refund_ids: list[str] = Field(min_length=1)
 
 
-@router.post("/refunds/approve")
-async def approve_refunds(body: RefundBatchIn, grant: Decide) -> list[dict[str, Any]]:
+class RefundRejectIn(RefundBatchIn):
+    note: str = Field(min_length=5, max_length=500)
+
+
+async def _decide_refunds(
+    grant: Grant, refund_ids: list[str], status: str, note: str | None = None
+) -> list[dict[str, Any]]:
     _require_warden(grant)
     return [
         await gateway(
             "POST",
             f"/internal/wildlife/refunds/{refund_id}/decision",
             actor=grant.actor,
-            json={"status": "approved"},
+            json={"status": status, "note": note},
         )
-        for refund_id in body.refund_ids
+        for refund_id in refund_ids
     ]
+
+
+@router.post("/refunds/approve")
+async def approve_refunds(body: RefundBatchIn, grant: Decide) -> list[dict[str, Any]]:
+    return await _decide_refunds(grant, body.refund_ids, "approved")
+
+
+@router.post("/refunds/reject")
+async def reject_refunds(body: RefundRejectIn, grant: Decide) -> list[dict[str, Any]]:
+    """Reject refunds with a reason; each permit holder is told the reason."""
+    return await _decide_refunds(grant, body.refund_ids, "rejected", body.note)

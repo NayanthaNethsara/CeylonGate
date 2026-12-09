@@ -1,4 +1,3 @@
-import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -7,11 +6,11 @@ from typing import Any, Literal
 from cg_common.errors import CGError
 from cg_common.ids import new_id
 from cg_common.internal import Actor
+from cg_common.parks import block_label, park_for_office
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import Grant
-from cg_portal.catalogue import park_office
 from cg_portal.clients import gateway
 from cg_portal.demand import HORIZON_DAYS
 from cg_portal.models import StateChange
@@ -35,7 +34,7 @@ class ParsedChange(BaseModel):
         "generate_runs",
         "no_change",
     ]
-    target: str = Field(pattern=r"^(yala-b[1-5]|\d{4})$")
+    target: str = Field(pattern=r"^([a-z]+-b\d+|\d{4})$")
     from_date: date | None = None
     to_date: date | None = None
     delay_minutes: int | None = None
@@ -219,7 +218,9 @@ async def interpret_command(
     parsed = await generate_fn(
         "OFFICER",
         PROMPT,
-        f"Today is {today.isoformat()} ({today:%A}).\nLanguage: {body.language}\nText: {body.text}",
+        f"Today is {today.isoformat()} ({today:%A}).\n"
+        f"Park: {park_for_office(grant.staff.office_id) or 'none'}\n"
+        f"Language: {body.language}\nText: {body.text}",
         ParsedChanges,
     )
     if parsed is None:
@@ -259,7 +260,7 @@ async def confirm_draft(
         raise CGError("FORBIDDEN", "You can only publish changes for your own department")
     for change in changes:
         if change.service == "wildlife":
-            grant.require_office(park_office(change.target))
+            grant.require_block(change.target)
     published: list[dict[str, Any]] = []
     for change in changes:
         if change.action == "no_change":
@@ -295,11 +296,8 @@ async def apply_manual_block_status(
     *,
     today: date,
 ) -> dict[str, Any]:
-    if grant.staff.department_id != "wildlife":
-        raise CGError("FORBIDDEN", "Park blocks are updated by wildlife staff only")
-    if not re.fullmatch(r"yala-b[1-5]", block_id):
-        raise CGError("VALIDATION_ERROR", "Unknown Yala block")
-    grant.require_office(park_office(block_id))
+    grant.require_wildlife()
+    grant.require_block(block_id)
 
     closing = body.status == "closed"
     from_date = (body.from_date or today) if closing else None
@@ -322,7 +320,7 @@ async def apply_manual_block_status(
             "reason": reason if closing else None,
         },
     )
-    block_name = f"Block {block_id.replace('yala-b', '')}"
+    block_name = block_label(block_id)
     summary_text = (
         f"Manual update: close {block_name} from {from_date.isoformat()} to "
         f"{to_date.isoformat()}" + (f" ({reason})" if reason else "")

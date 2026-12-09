@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from cg_common.parks import PARK_OFFICES, park_office
+
+__all__ = ["PARK_OFFICES", "park_office"]
+
 Permission = Literal[
     "publish_field_update",
     "decide_case",
@@ -187,10 +191,3 @@ ETA_RULES = [
     ("R5_ACCOMMODATION", "No accommodation for the first night (asks the partner)"),
     ("R6_STAY_LENGTH", "Stay over the day limit"),
 ]
-
-
-PARK_OFFICES = {"yala": "off_yala"}
-
-
-def park_office(target: str) -> str:
-    return PARK_OFFICES[target.split("-")[0]]

@@ -60,8 +60,11 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -127,6 +130,7 @@ services:
         required: false
     environment:
       <<: *gov-env
+      RUN_WORKERS: "false"
     depends_on:
       gateway-migrate:
         condition: service_completed_successfully
@@ -142,6 +146,25 @@ services:
     networks:
       - gov-net
       - edge-net
+
+  gateway-worker:
+    <<: *gateway-image
+    restart: unless-stopped
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_gateway.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      gateway-migrate:
+        condition: service_completed_successfully
+      postgres-gov:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - gov-net
 
   sovereign-agent-migrate:
     <<: *sovereign-agent-image
@@ -165,6 +188,7 @@ services:
         required: false
     environment:
       <<: *gov-env
+      RUN_WORKERS: "false"
     depends_on:
       sovereign-agent-migrate:
         condition: service_completed_successfully
@@ -173,6 +197,23 @@ services:
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/readyz', timeout=2)"]
       <<: *healthcheck
+    networks:
+      - gov-net
+
+  sovereign-agent-worker:
+    <<: *sovereign-agent-image
+    restart: unless-stopped
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_sovereign.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      sovereign-agent-migrate:
+        condition: service_completed_successfully
+      postgres-gov:
+        condition: service_healthy
     networks:
       - gov-net
 
@@ -200,6 +241,7 @@ services:
         required: false
     environment:
       <<: *gov-env
+      RUN_WORKERS: "false"
     depends_on:
       gov-portal-api-migrate:
         condition: service_completed_successfully
@@ -210,6 +252,27 @@ services:
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/readyz', timeout=2)"]
       <<: *healthcheck
+    networks:
+      - gov-net
+
+  gov-portal-api-worker:
+    <<: *gov-portal-api-image
+    restart: unless-stopped
+    command: ["uv", "run", "--no-sync", "python", "-m", "cg_portal.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *gov-env
+    depends_on:
+      gov-portal-api-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+      sovereign-agent:
+        condition: service_healthy
     networks:
       - gov-net
 
@@ -274,3 +337,4 @@ networks:
 
 volumes:
   postgres_gov_data:
+  redis_data:

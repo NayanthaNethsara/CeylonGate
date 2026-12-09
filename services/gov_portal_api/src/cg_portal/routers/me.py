@@ -19,9 +19,16 @@ from cg_portal.repositories import StaffRepository
 router = APIRouter(tags=["me"])
 
 TOOLS = {
-    "warden": ["my_work", "park_ops", "command_box", "permit_requests", "assist_citizen"],
-    "immigration_officer": ["my_work", "workbench", "assist_citizen"],
-    "railways_supervisor": ["my_work", "command_box", "capacity", "assist_citizen"],
+    "warden": [
+        "my_work",
+        "park_ops",
+        "command_box",
+        "permit_requests",
+        "assist_citizen",
+        "my_activity",
+    ],
+    "immigration_officer": ["my_work", "workbench", "assist_citizen", "my_activity"],
+    "railways_supervisor": ["my_work", "command_box", "capacity", "assist_citizen", "my_activity"],
     "dept_admin": ["my_work", "staff", "policies"],
     "platform_admin": ["my_work", "partners", "staff", "policies"],
     "auditor": ["my_work", "oversight"],

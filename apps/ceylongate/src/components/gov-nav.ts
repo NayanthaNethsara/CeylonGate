@@ -1,5 +1,6 @@
 import {
   Building2Icon,
+  HistoryIcon,
   ClipboardCheckIcon,
   InboxIcon,
   LayoutGridIcon,
@@ -82,6 +83,12 @@ const TOOL_LINKS: Record<string, ToolNavEntry> = {
     fallbackLabel: "Oversight",
     to: "/admin/oversight",
     icon: ShieldCheckIcon,
+  },
+  my_activity: {
+    labelKey: "staff.nav.my_activity",
+    fallbackLabel: "My activity",
+    to: "/staff/activity",
+    icon: HistoryIcon,
   },
   assist_citizen: {
     labelKey: "staff.nav.assist_citizen",

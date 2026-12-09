@@ -116,12 +116,16 @@ async def bookings(
     return await _call("GET", "/bookings", params=params)
 
 
-async def book(run_id: str, travellers: list[str], channel: str) -> dict[str, Any]:
-    return await _call(
-        "POST",
-        "/bookings",
-        json={"run_id": run_id, "travellers": travellers, "channel": channel},
-    )
+async def book(
+    run_id: str,
+    travellers: list[str],
+    channel: str,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"run_id": run_id, "travellers": travellers, "channel": channel}
+    if idempotency_key:
+        body["idempotency_key"] = idempotency_key
+    return await _call("POST", "/bookings", json=body)
 
 
 async def booking(pnr: str) -> dict[str, Any]:

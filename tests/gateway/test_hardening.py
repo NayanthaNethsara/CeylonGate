@@ -320,3 +320,112 @@ async def test_a2a_proxy_passes_client_ip_for_allowlist(gateway: Gateway) -> Non
         json=body,
     )
     assert response.json()["error"]["data"]["code"] == "IP_NOT_ALLOWED"
+
+
+async def test_gateway_booking_uses_single_transaction_and_sandbox_idempotency(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.ministries import railways as gw_railways
+    from cg_gateway.ministries import wildlife as gw_wildlife
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    gateway_engine = get_database().engine
+    gateway_commits = 0
+    original_commit = AsyncSession.commit
+
+    async def counting_commit(self: AsyncSession) -> None:
+        nonlocal gateway_commits
+        if self.bind is gateway_engine:
+            gateway_commits += 1
+        await original_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", counting_commit)
+
+    agent = await gateway.partner_token(*HILL)
+    guest = guest_token()
+    consent, tokens = await consent_for(gateway, agent, [TRAIN_ITEM], FAMILY, guest)
+    obo = await gateway.obo_token(guest, agent)
+
+    gateway_commits = 0
+    booked = await gateway.tool(
+        "railways.book_seats",
+        obo,
+        {"run_id": RUN, "travellers": tokens, "idempotency_key": "single-tx-rail-1"},
+        consent,
+    )
+    assert booked["status"] == "booked"
+    assert gateway_commits == 1
+
+    # Sandbox idempotency prevents duplicate seats if gateway retries after sandbox write.
+    runs_before = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    avail_before = next(row for row in runs_before if row["run_id"] == RUN)["available_partner"]
+    first_sbx = await gw_railways.book(
+        RUN, ["C01X338815"], "partner", idempotency_key="sbx-idem-rail-1"
+    )
+    second_sbx = await gw_railways.book(
+        RUN, ["C01X338815"], "partner", idempotency_key="sbx-idem-rail-1"
+    )
+    assert second_sbx["pnr"] == first_sbx["pnr"]
+    runs_after = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
+    avail_after = next(row for row in runs_after if row["run_id"] == RUN)["available_partner"]
+    assert avail_before - avail_after == 1
+
+    from tests.system import SLOT
+
+    first_permit = await gw_wildlife.issue_permit(
+        SLOT, 2, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+    )
+    second_permit = await gw_wildlife.issue_permit(
+        SLOT, 2, ["C01X338815"], "partner", idempotency_key="sbx-idem-wl-1"
+    )
+    assert second_permit["permit_no"] == first_permit["permit_no"]
+
+
+async def test_reconcile_bookings_heals_status_and_reports_orphans(gateway: Gateway) -> None:
+    from cg_gateway.db import get_database
+    from cg_gateway.ministries import railways as gw_railways
+    from cg_gateway.ministries import wildlife as gw_wildlife
+    from cg_gateway.models import AuditEntry, Booking
+    from cg_gateway.services.reconciliation import reconcile_bookings
+    from sqlalchemy import select
+
+    # Create a citizen booking via the gateway, then cancel it only in the sandbox to simulate drift.
+    booked = (
+        await gateway.internal(
+            "POST",
+            "/internal/citizen/tools/railways.book_seats",
+            json={"args": {"run_id": RUN, "travellers": ["903450342V"]}},
+            actor=as_citizen("903450342V"),
+        )
+    ).json()
+    await gw_railways.cancel(booked["pnr"])
+
+    # Create an orphan sandbox permit bypassing gw.bookings, plus a counter booking that is ignored.
+    orphan = await gw_wildlife.issue_permit(
+        "yala-b5-2026-12-06-morning", 2, ["C01X338815"], "partner"
+    )
+    await gw_railways.book(RUN, ["COUNTER-1"], "counter")
+
+    async with get_database().session() as session:
+        report = await reconcile_bookings(session)
+        assert report["missing_in_gateway"] >= 1
+        assert report["status_healed"] >= 1
+
+        healed_row = await session.scalar(
+            select(Booking).where(Booking.sandbox_ref == booked["pnr"])
+        )
+        assert healed_row is not None and healed_row.status == "cancelled"
+
+        audit_row = await session.scalar(
+            select(AuditEntry)
+            .where(AuditEntry.action == "reconciliation.bookings")
+            .order_by(AuditEntry.seq.desc())
+            .limit(1)
+        )
+        assert audit_row is not None
+        assert any(
+            item["ref"] == orphan["permit_no"]
+            for item in audit_row.details["missing_in_gateway"]
+        )
+        assert booked["pnr"] in audit_row.details["status_healed"]

@@ -113,7 +113,6 @@ async def credential(session: AsyncSession, ctx: CallContext) -> None:
         if not any(address in ipaddress.ip_network(cidr) for cidr in key.ip_allowlist):
             raise CGError("IP_NOT_ALLOWED", "Calls from this address are not allowed")
     key.last_used_at = now
-    await session.commit()
     ctx.credential = key
     ctx.billable = key.environment == "production"
 

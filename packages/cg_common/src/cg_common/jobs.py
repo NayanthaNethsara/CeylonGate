@@ -40,7 +40,8 @@ def lock_key(name: str) -> int:
 async def run_once(database: Database, job: Job) -> bool:
     """Run one tick of the job if no other process holds its lock. Returns whether it ran."""
     key = lock_key(job.name)
-    async with database.engine.connect() as lock_connection:
+    async with database.engine.connect() as raw_conn:
+        lock_connection = await raw_conn.execution_options(isolation_level="AUTOCOMMIT")
         locked = await lock_connection.scalar(
             text("SELECT pg_try_advisory_lock(:key)"), {"key": key}
         )

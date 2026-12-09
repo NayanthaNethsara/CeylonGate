@@ -83,7 +83,7 @@ up:
 	docker compose up --build --remove-orphans
 
 up-gov:
-	docker compose up --build --remove-orphans postgres-gov redis sandboxes gateway sovereign-agent gov-portal-api ceylongate
+	docker compose up --build --remove-orphans postgres-gov redis sandboxes gateway gateway-worker sovereign-agent sovereign-agent-worker gov-portal-api gov-portal-api-worker ceylongate
 
 rebuild:
 	docker compose up -d --build $(s)

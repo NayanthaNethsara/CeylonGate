@@ -157,7 +157,7 @@ submitted -> working -> input_required <-> working -> awaiting_officer -> comple
 - **ETA application.** Rules in `rules.yaml` (passport validity, name mismatch, overstay, watchlist, stay length) run per traveller against the immigration records. Travellers with no flags are approved by policy. Missing accommodation moves the task to `input_required` with a `proof_of_accommodation` request the partner agent answers. Flagged travellers go to an officer with an AI-written brief (if the model is down the case still goes to the officer, with a timeline note, and the brief is added in the background once the model is back); the officer decides in the workbench (a note is required to disagree with the AI recommendation). Each traveller's outcome is a signed ES256 JWS verifiable with the gateway's `/.well-known/jwks.json`.
 - **Group safari permit.** Always goes to the warden, with an AI brief. The warden approves, rejects or counter-offers a start time; a counter-offer goes back to the requester as `input_required`.
 
-Every officer decision or question writes a `case.updated` event to the sovereign agent's outbox in the same transaction (stream `cg.cases`, see 5.9). The gateway's `gateway-cases` consumer syncs the route, bills on completion, and sends a signed webhook to the partner (with retries) or, for citizens, writes `task.updated` to `cg.tasks`, which the portal's `portal-tasks` consumer turns into a chat note, a memory update and a mock email.
+Every officer decision or question writes a `case.updated` event to the sovereign agent's outbox in the same transaction (stream `cg.cases`, see 5.9). The gateway's `gateway-cases` consumer syncs the route, bills on completion, and sends a signed webhook to the partner (with retries) or, for citizens, writes `task.updated` to `cg.tasks`, which the portal's `portal-tasks` consumer turns into a request update, a chat note and a mock email (see 5.3).
 
 ### 5.3 Citizen assistant
 
@@ -167,7 +167,9 @@ Every officer decision or question writes a `case.updated` event to the sovereig
 2. **PII vault.** NICs, passports and phone numbers are replaced with tokens (`SELF`, `NIC_1`, ...) before anything reaches the model; the vault is sealed in the session row.
 3. **Agents.** An ADK `LoopAgent` runs a coordinator with railways, wildlife and account specialists, then a response verifier that can send the draft back once.
 4. **Confirm before acting.** Tools that change anything (bookings, cancellations, group requests, refunds, consent withdrawal) only create a sealed `CitizenPendingAction`. Nothing happens until the citizen presses Confirm, which claims the action under a row lock and executes it through the gateway.
-5. **Memory.** Sessions keep a rolling summary and recent messages; per-citizen memory keeps preferred language, companions and open requests.
+5. **Memory.** Sessions keep a rolling summary and recent messages; per-citizen memory keeps preferred language, companions and recent trip facts.
+6. **Requests that wait.** A group safari request or a closure refund waits on a warden, sometimes for days. Each one is a row in `portal.citizen_tasks` (`cg_portal/citizen_ai/requests.py`): its state, who it waits on (`officer`, `citizen` or `none` once closed), when it last changed, and whether the citizen has seen the change. The row is opened when the citizen sends the request, and updated from `cg.tasks` events: `task.updated` for group safaris, `refund.decided` from the gateway when a warden decides a refund. An officer's change is marked unread, written into the chat the request came from (or the citizen's latest chat) in the citizen's language, and emailed. The same state arriving twice changes nothing. Every turn, the open and recently closed requests are read fresh into the assistant's context, and the coordinator has `list_my_requests` and `check_request`; its prompt forbids guessing an outcome, so an undecided request is reported as still with the officer, since a given date. The citizen app lists them at `GET /citizen/requests` (`POST /citizen/requests/read` clears the unread mark).
+7. **Retention.** A chat can be continued for `retention.chat_days` (30) after its last use. The `portal.retention` job (hourly) deletes chats past that, except one a request was sent from while the request is open or closed less than that long ago; closed requests after `retention.closed_request_days` (90); and citizen emails after `retention.notification_days` (90). These are policy values (5.6) that are read by the portal and never pushed. `DELETE /citizen/memory` deletes every chat, the citizen's memory and their closed requests at once; open requests stay so an officer's reply still reaches them.
 
 ### 5.4 Officer field updates (Command Box)
 
@@ -181,7 +183,7 @@ Every run and slot has a citizen reserve (`citizen_quota.*` ratio, default 30%).
 
 ### 5.6 Policy governance
 
-Policy values (fees, limits, quota ratios, consent lifetime, ETA thresholds) live in `portal.policy_values`. A department or platform admin proposes a change with a reason and an effective date; a different platform admin must approve it (enforced by a database check constraint). Approved changes apply on their effective date and are pushed to the gateway (`/internal/policies`), the sovereign agent (`/internal/rules`) and, through the gateway, the sandboxes (`/admin/quota`).
+Policy values (fees, limits, quota ratios, consent lifetime, ETA thresholds, citizen data retention) live in `portal.policy_values`. A department or platform admin proposes a change with a reason and an effective date; a different platform admin must approve it (enforced by a database check constraint). Approved changes apply on their effective date and are pushed to the gateway (`/internal/policies`), the sovereign agent (`/internal/rules`) and, through the gateway, the sandboxes (`/admin/quota`).
 
 Only the portal may push policy. Each push is a snapshot (`cg_common.policy.PolicySnapshot`): the policy version, the approved change that produced it, and the values. The version is the sum of the per-key versions in `portal.policy_values`, so it rises by one with every applied change. Each enforcer stores the version it last applied (reserved key `_snapshot`) and applies a newer snapshot, ignores the same one and refuses an older one with `CONFLICT`, so a stale or replayed push cannot roll policy back. The gateway records `policy.applied` in the audit chain, and commits only after the sandboxes accept any quota change. The portal pushes at start-up and on every run of its 60-second policy job, so an enforcer that missed a push catches up within a minute.
 
@@ -209,7 +211,7 @@ Updates that must reach another service, even when it is down, go through a tran
 | Stream | Producer | Event | Consumer group | Does |
 |---|---|---|---|---|
 | `cg.cases` | sovereign agent | `case.updated` | `gateway-cases` | sync the A2A route, bill, partner webhook or `task.updated` for a citizen, audit |
-| `cg.tasks` | gateway | `task.updated` | `portal-tasks` | chat note, citizen memory, mock email |
+| `cg.tasks` | gateway | `task.updated`, `refund.decided` | `portal-tasks` | update the citizen's request, chat note, mock email |
 
 Delivery is at least once. Handlers that commit more than once (the audit append commits) can repeat their earlier writes if a copy crashes mid-event; route sync is idempotent, and the citizen event commits together with the audit row. Tests run the relays and consumers with `Gateway.deliver_events()` in `tests/system.py`.
 

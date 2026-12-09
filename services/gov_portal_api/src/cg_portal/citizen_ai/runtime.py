@@ -15,6 +15,7 @@ from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.access import citizen
+from cg_portal.citizen_ai.background import prepare_counter_offer, settle_booking
 from cg_portal.citizen_ai.guardrails import (
     ModelArmorClient,
     build_adk_callbacks,
@@ -416,7 +417,9 @@ async def _dispatch_confirmed(
 async def confirm_booking(nic: str, session_id: str, booking_id: str) -> dict[str, Any]:
     """Claim a prepared proposal and execute it on the citizen's behalf."""
     row, args = await store.pop_pending_action(nic, session_id, booking_id, "confirmed")
-    return await _dispatch_confirmed(nic, row.user_ref, session_id, row.tool, args, row.summary)
+    result = await _dispatch_confirmed(nic, row.user_ref, session_id, row.tool, args, row.summary)
+    await settle_booking(row.user_ref, args.get("booking_id") or args.get("permit_no"))
+    return result
 
 
 async def cancel_booking(nic: str, session_id: str, booking_id: str) -> None:
@@ -498,6 +501,8 @@ async def handle_a2a_async_update(
         status_message=status_message or "",
         detail=detail,
     )
+    if task is not None:
+        await prepare_counter_offer(owner_ref, task)
     text = (note_text(task) if task else None) or " · ".join(
         part for part in (f"Government update for {skill} ({state})", status_message) if part
     )

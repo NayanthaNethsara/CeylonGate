@@ -8,6 +8,7 @@ from cg_common.streams import Consumer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai import handle_a2a_async_update, handle_refund_decided
+from cg_portal.citizen_ai.background import prepare_disruption
 from cg_portal.citizen_ai.notifications import NOTIFY_STREAM, deliver
 from cg_portal.db import get_database
 from cg_portal.demand import scan
@@ -57,6 +58,9 @@ async def citizen_task_update(session: AsyncSession, event: dict[str, Any]) -> N
     """Someone in government moved a citizen's request: update it, note it in their chat, and
     email them."""
     data = event["data"]
+    if event["type"] == "booking.disrupted":
+        await prepare_disruption(session, data)
+        return
     if event["type"] == "refund.decided":
         await handle_refund_decided(
             data["user_ref"],

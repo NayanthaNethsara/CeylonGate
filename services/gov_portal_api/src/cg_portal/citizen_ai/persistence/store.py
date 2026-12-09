@@ -79,6 +79,37 @@ async def get_or_create_session(
         return row, vault
 
 
+async def chat_for_background(owner_ref: str, language: str, title: str) -> str:
+    """The chat a background update goes to: the citizen's latest, or a new one titled for it.
+
+    A new chat starts with an empty vault, since the citizen's NIC is only known when they are
+    signed in; the vault is sealed without it."""
+    async with get_database().session() as db:
+        latest = await db.scalar(
+            select(CitizenSession)
+            .where(CitizenSession.user_ref == owner_ref)
+            .order_by(CitizenSession.last_seen_at.desc())
+            .limit(1)
+        )
+        now = utcnow()
+        if latest is not None and _ensure_aware(latest.expires_at) > now:
+            return latest.id
+        row = CitizenSession(
+            id=new_id("cses"),
+            user_ref=owner_ref,
+            language=language,
+            sealed_vault=PiiVault(self_nic="").seal_to_str(),
+            summary=title,
+            summarized_up_to_id=0,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + await _chat_lifetime(db),
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
 async def save_session_state(
     session_id: str,
     vault: PiiVault,
@@ -140,7 +171,14 @@ async def create_pending_action(
     session_id: str, nic: str, tool: str, args: dict[str, Any], summary: str
 ) -> PendingBooking:
     """Persist a sealed confirmation proposal in the portal database."""
-    owner_ref = user_ref(nic)
+    return await create_pending_for(user_ref(nic), session_id, tool, args, summary)
+
+
+async def create_pending_for(
+    owner_ref: str, session_id: str, tool: str, args: dict[str, Any], summary: str
+) -> PendingBooking:
+    """A proposal for a citizen who is not in the chat: the background agent prepares it, and
+    only the citizen's own Confirm runs it."""
     action_id = new_id("pbk")
     async with get_database().session() as db:
         row = CitizenPendingAction(

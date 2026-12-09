@@ -180,7 +180,14 @@ The other direction works the same way. When a case reaches an officer, the sove
 
 Wardens and railways supervisors type what changed, in Sinhala, Tamil or English. The officer model parses it into structured changes (close or open a block, cancel, delay or restore a train, ...) restricted to the officer's own department and office. The draft shows the number of partner and citizen bookings affected. On confirm the portal calls the gateway's `/internal/state-changes`, which updates the ministry system, audits it and publishes `state.changed` for partners and dashboards. A manual park-operations page does the same without AI.
 
-When a block closes, permit holders can ask for a refund (the citizen assistant's `request_closure_refund`, or `POST /citizen/bookings/{id}/decline-alternative`). The wildlife system accepts a refund only for an issued permit on a block that is closed on the permit's date; the warden approves it in the workbench.
+When a closure or cancellation hits a booking, the gateway tells whoever holds it, whichever channel it came through, in the same transaction as the audit entry (`_tell_holders` in `cg_gateway/services/operations.py`):
+
+- **Citizen booking:** a `booking.disrupted` event on `cg.tasks`; the portal opens a request and prepares choices in the citizen's chat.
+- **Partner booking:** a signed `booking.disrupted` webhook to that partner, staged with the change and retried until delivered. It names the booking, the reason and `next_steps` (`wildlife.reschedule_permit` and `wildlife.request_closure_refund`, or `railways.rebook_booking` and `railways.cancel_booking`). The public `state.changed` feed only drives live dashboards.
+
+Permit holders can then ask for a refund: citizens through the assistant's `request_closure_refund` or `POST /citizen/bookings/{id}/decline-alternative`, partners through the MCP tool `wildlife.request_closure_refund` (their own bookings only, no fee). The wildlife system accepts a refund only for an issued permit on a block that is closed on the permit's date; the warden approves it in the workbench. The decision goes back the same way: `refund.decided` on `cg.tasks` for a citizen, a signed `refund.decided` webhook for a partner.
+
+A request sent at a counter (Assist a citizen) records the officer who helped (`assisted_by` in the request's detail). Each officer decision on it also lands in that officer's inbox, so they can answer when the citizen comes back; the citizen is told on their own channels. A booking made at a counter keeps the officer too (`gw.bookings.assisted_by`), so a later closure or cancellation that hits it reaches that officer's inbox as well.
 
 ### 5.5 Capacity and citizen quota
 

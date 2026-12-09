@@ -21,6 +21,7 @@ import {
   useCitizenNotifications,
   useDataLog,
   useWithdrawAllConsents,
+  useForgetCitizenAssistant,
   useWithdrawConsent,
 } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
@@ -188,6 +189,8 @@ export function PrivacyPage() {
   const withdrawConsent = useWithdrawConsent();
   const withdrawAll = useWithdrawAllConsents();
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+  const forget = useForgetCitizenAssistant();
+  const [confirmForget, setConfirmForget] = useState(false);
 
   const allConsents = consents.data ?? [];
   const activeConsents = allConsents.filter((consent) => consent.status === "in_use");
@@ -319,6 +322,64 @@ export function PrivacyPage() {
                     )}
                   </div>
                 )}
+              </div>
+            </SectionCard>
+
+            <SectionCard
+              title={t("privacy.forget.title")}
+              description={t("privacy.forget.description")}
+            >
+              <div className="flex flex-col gap-3">
+                {forget.error && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertDescription>{localizeApiError(forget.error)}</AlertDescription>
+                  </Alert>
+                )}
+                {forget.isSuccess && !confirmForget && (
+                  <Alert role="status">
+                    <AlertDescription>{t("privacy.forget.done")}</AlertDescription>
+                  </Alert>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {confirmForget ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={forget.isPending}
+                        onClick={() =>
+                          forget.mutate(undefined, { onSuccess: () => setConfirmForget(false) })
+                        }
+                      >
+                        {forget.isPending
+                          ? t("privacy.forget.deleting")
+                          : t("privacy.forget.confirm")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={forget.isPending}
+                        onClick={() => setConfirmForget(false)}
+                      >
+                        {t("common.cancel")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        forget.reset();
+                        setConfirmForget(true);
+                      }}
+                    >
+                      {t("privacy.forget.button")}
+                    </Button>
+                  )}
+                </div>
               </div>
             </SectionCard>
 

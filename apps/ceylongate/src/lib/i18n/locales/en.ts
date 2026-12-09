@@ -359,6 +359,18 @@ export const en = {
   "bookings.privacyCardBody":
     "Review your partner permissions, government data access log, and recent service notifications.",
   "bookings.openPrivacy": "Open Privacy & Data",
+  "requests.title": "Your requests",
+  "requests.description":
+    "Requests a warden is reviewing. You get a message here, in the assistant and by email when one changes.",
+  "requests.loading": "Loading your requests…",
+  "requests.empty": "No requests waiting.",
+  "requests.waitingOfficer": "With the warden",
+  "requests.waitingCitizen": "Needs your answer",
+  "requests.closed": "Closed",
+  "requests.lastChange": "Last change {date}",
+  "requests.new": "New",
+  "requests.markSeen": "Mark as seen",
+  "requests.answer": "Answer in the assistant",
   "bookings.spokenSummary":
     "{service} reference {ref} on {date} for {units} people. Status {status}.",
   "bookings.rebook": "Rebook",
@@ -469,6 +481,13 @@ export const en = {
   "privacy.loadingConsents": "Loading partner consents…",
   "privacy.emptyConsents": "You have not granted consent to any business.",
   "privacy.notificationsTitle": "Service notifications",
+  "privacy.forget.title": "Assistant chats and memory",
+  "privacy.forget.description":
+    "Chats are kept for 30 days after you last use them. The assistant also remembers your companions and recent trips. You can delete all of it now. Requests still with a warden stay, so their reply reaches you.",
+  "privacy.forget.button": "Delete chats and memory",
+  "privacy.forget.confirm": "Confirm: delete everything",
+  "privacy.forget.deleting": "Deleting…",
+  "privacy.forget.done": "Your chats and assistant memory are deleted.",
   "privacy.loadingNotifications": "Loading email notifications…",
   "privacy.emptyNotifications": "No notifications yet.",
   "privacy.dataLogTitle": "Activity on your records",

@@ -37,7 +37,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ServiceEntry } from "@/lib/api";
+import type { Policies, ServiceEntry } from "@/lib/api";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { useI18n } from "@/lib/i18n/context";
 import {
   useDecideChange,
@@ -49,6 +50,32 @@ import {
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AdminPortal } from "@/views/admin/admin-portal";
+
+type PolicyValue = Policies["values"][number];
+
+type RuleGroupId = "citizenShare" | "fees" | "partners" | "timers" | "retention" | "eta" | "other";
+
+const RULE_GROUPS: { id: RuleGroupId; titleKey: TranslationKey }[] = [
+  { id: "citizenShare", titleKey: "admin.policies.group.citizenShare" },
+  { id: "fees", titleKey: "admin.policies.group.fees" },
+  { id: "partners", titleKey: "admin.policies.group.partners" },
+  { id: "timers", titleKey: "admin.policies.group.timers" },
+  { id: "retention", titleKey: "admin.policies.group.retention" },
+  { id: "eta", titleKey: "admin.policies.etaRules" },
+  { id: "other", titleKey: "admin.policies.group.other" },
+];
+
+function ruleGroupOf(key: string): RuleGroupId {
+  const prefix = key.split(".")[0];
+  if (prefix === "citizen_quota" || prefix === "quota" || prefix === "limits")
+    return "citizenShare";
+  if (prefix === "fee") return "fees";
+  if (prefix === "partner" || prefix === "consent") return "partners";
+  if (prefix === "timers") return "timers";
+  if (prefix === "retention") return "retention";
+  if (prefix === "eta") return "eta";
+  return "other";
+}
 
 function formatPolicyValue(value: number, unit: string): string {
   if (unit === "ratio") return `${Math.round(value * 100)}%`;
@@ -97,6 +124,72 @@ export function PoliciesPage() {
   const pendingRuleIds = new Set(
     pendingChanges.map((item) => item.key.split(".")[1]).filter(Boolean),
   );
+
+  const etaRules = policies.data?.eta_rules ?? [];
+  const ruleGroups = RULE_GROUPS.map((group) => ({
+    ...group,
+    rules: allValues.filter((rule) => ruleGroupOf(rule.key) === group.id),
+  })).filter((group) => group.rules.length > 0 || (group.id === "eta" && etaRules.length > 0));
+
+  function canProposeFor(department: string): boolean {
+    return canPropose && (proposeGrant?.scope_rule === "all" || department === myDepartment);
+  }
+
+  function renderRule({
+    id,
+    label,
+    code,
+    rule,
+    pending = false,
+  }: {
+    id: string;
+    label: string;
+    code?: string;
+    rule?: PolicyValue;
+    pending?: boolean;
+  }) {
+    return (
+      <li key={id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+          {code && <span className="font-mono text-[11px] text-muted-foreground">{code}</span>}
+          <span className="text-sm text-foreground">{label}</span>
+          {rule && rule.scheduled.length > 0 && (
+            <span className="text-xs text-primary">
+              {t("admin.policies.scheduled", {
+                items: rule.scheduled
+                  .map((item) =>
+                    t("admin.policies.scheduledItem", {
+                      value: formatPolicyValue(item.value, rule.unit),
+                      date: formatDate(item.effective_from),
+                    }),
+                  )
+                  .join(", "),
+              })}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {pending && <Badge variant="destructive">{t("admin.policies.changePending")}</Badge>}
+          {rule && (
+            <span className="text-sm font-semibold whitespace-nowrap tabular-nums">
+              {formatPolicyValue(rule.value, rule.unit)}
+            </span>
+          )}
+          {rule && canProposeFor(rule.department) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => startProposalFor(rule.key, rule.value)}
+            >
+              {t("admin.policies.proposeChange")}
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  }
 
   function startProposalFor(key: string, currentValue: number) {
     setSelectedKey(key);
@@ -352,80 +445,45 @@ export function PoliciesPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("admin.policies.platformRules")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ItemGroup className="gap-2">
-              {allValues.map((rule) => {
-                const allowed =
-                  canPropose &&
-                  (proposeGrant?.scope_rule === "all" || rule.department === myDepartment);
-                return (
-                  <Item key={rule.key} variant="muted" size="sm">
-                    <ItemContent>
-                      <ItemDescription>{rule.label}</ItemDescription>
-                      <ItemTitle>{formatPolicyValue(rule.value, rule.unit)}</ItemTitle>
-                      {rule.scheduled.length > 0 && (
-                        <ItemDescription className="text-primary">
-                          {t("admin.policies.scheduled", {
-                            items: rule.scheduled
-                              .map((item) =>
-                                t("admin.policies.scheduledItem", {
-                                  value: formatPolicyValue(item.value, rule.unit),
-                                  date: formatDate(item.effective_from),
-                                }),
-                              )
-                              .join(", "),
-                          })}
-                        </ItemDescription>
-                      )}
-                    </ItemContent>
-                    {allowed && (
-                      <ItemActions>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => startProposalFor(rule.key, rule.value)}
-                        >
-                          {t("admin.policies.proposeChange")}
-                        </Button>
-                      </ItemActions>
-                    )}
-                  </Item>
-                );
-              })}
-            </ItemGroup>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("admin.policies.etaRules")}</CardTitle>
-            <CardDescription>{t("admin.policies.etaRulesDesc")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ItemGroup className="gap-2">
-              {(policies.data?.eta_rules ?? []).map((rule) => (
-                <Item key={rule.rule_id} variant="muted" size="sm">
-                  <ItemContent>
-                    <ItemTitle>{rule.rule_id}</ItemTitle>
-                    <ItemDescription>{rule.text}</ItemDescription>
-                  </ItemContent>
-                  {pendingRuleIds.has(rule.rule_id) && (
-                    <ItemActions>
-                      <Badge variant="destructive">{t("admin.policies.changePending")}</Badge>
-                    </ItemActions>
-                  )}
-                </Item>
-              ))}
-            </ItemGroup>
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("admin.policies.platformRules")}</CardTitle>
+        </CardHeader>
+        <CardContent className="gap-x-12 lg:columns-2">
+          {ruleGroups.map((group) => (
+            <section key={group.id} className="mb-6 break-inside-avoid">
+              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                {t(group.titleKey)}
+              </h3>
+              {group.id === "eta" && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("admin.policies.etaRulesDesc")}
+                </p>
+              )}
+              <ul className="mt-2 divide-y divide-border/60 border-y border-border/60">
+                {group.id === "eta" &&
+                  etaRules.map((rule) => {
+                    const value = allValues.find((item) => item.key.split(".")[1] === rule.rule_id);
+                    return renderRule({
+                      id: rule.rule_id,
+                      code: rule.rule_id,
+                      label: rule.text,
+                      rule: value,
+                      pending: pendingRuleIds.has(rule.rule_id),
+                    });
+                  })}
+                {group.rules
+                  .filter(
+                    (rule) =>
+                      group.id !== "eta" ||
+                      !etaRules.some((item) => item.rule_id === rule.key.split(".")[1]),
+                  )
+                  .map((rule) => renderRule({ id: rule.key, label: rule.label, rule }))}
+              </ul>
+            </section>
+          ))}
+        </CardContent>
+      </Card>
 
       {canPropose && proposableKeys.length > 0 && (
         <Card id="propose">

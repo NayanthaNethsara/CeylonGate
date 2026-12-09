@@ -270,7 +270,7 @@ export function StaffPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+      <div className="grid items-start gap-4 2xl:grid-cols-[1fr_360px]">
         <Card>
           <CardHeader>
             <CardTitle>{t("admin.staff.rolesTitle")}</CardTitle>
@@ -331,7 +331,7 @@ export function StaffPage() {
           </CardHeader>
           <form onSubmit={handleInvite} className="contents">
             <CardContent>
-              <FieldGroup>
+              <FieldGroup className="max-w-xl">
                 {inviteStaff.error && (
                   <Alert variant="destructive">
                     <AlertDescription>{localizeApiError(inviteStaff.error)}</AlertDescription>

@@ -362,7 +362,10 @@ export function ParkOperationsPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {slot.available_citizen} / {slot.citizen_quota}
+                    {slot.available_citizen}
+                    <span className="ml-1.5 text-xs text-muted-foreground">
+                      {t("staff.park.citizenHeld", { count: slot.citizen_quota })}
+                    </span>
                   </TableCell>
                   <TableCell className="tabular-nums">{slot.available_partner}</TableCell>
                   <TableCell className="tabular-nums">

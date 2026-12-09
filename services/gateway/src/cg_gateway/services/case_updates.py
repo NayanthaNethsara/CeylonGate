@@ -21,6 +21,8 @@ TASKS_STREAM = "cg.tasks"
 async def handle_case_update(session: AsyncSession, event: dict[str, Any]) -> None:
     """Sync the task's route, then tell its owner: a citizen through `cg.tasks` (the portal
     reads it), a partner through its signed webhook, which has its own retries."""
+    if event["type"] != "case.updated":
+        return  # Other case events (`case.needs_officer`) are for the portal's officers.
     body = event["data"]
     route = await A2ARouteRepository(session).get_route(body["task_id"])
     if route is None or route.partner_id != body["partner_id"]:

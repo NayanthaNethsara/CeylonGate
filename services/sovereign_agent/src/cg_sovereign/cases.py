@@ -16,7 +16,7 @@ from cg_sovereign.clients import (
     traveller_records,
     wildlife_slots,
 )
-from cg_sovereign.events import publish_case_update
+from cg_sovereign.events import publish_case_update, publish_officer_needed
 from cg_sovereign.models import Case, PendingQuery
 from cg_sovereign.policy import (
     TravellerFacts,
@@ -208,6 +208,7 @@ async def _evaluate_eta(session: AsyncSession, case: Case) -> None:
         "policy",
         f"{approved} approved by policy, {len(flagged)} flagged for an officer",
     )
+    publish_officer_needed(session, case)
     if not has_brief:
         note(session, case, "ai", BRIEF_UNAVAILABLE)
 
@@ -324,6 +325,7 @@ async def submit_group_permit(
     move(session, case, "submitted", "partner_agent", "Submitted by partner agent")
     move(session, case, "working", "policy", "Checks started")
     move(session, case, "awaiting_officer", "policy", "Group permits always go to the warden")
+    publish_officer_needed(session, case)
     if not await attach_brief(session, case, slots):
         note(session, case, "ai", BRIEF_UNAVAILABLE)
     await session.commit()
@@ -358,7 +360,13 @@ async def answer_input(session: AsyncSession, case: Case, data: dict[str, Any]) 
         await _evaluate_eta(session, case)
     else:
         case.request = {**case.request, "officer_answer": data}
+        asked_by = None
+        if query is not None:
+            query.answer = data
+            query.answered_at = datetime.now(UTC)
+            asked_by = (query.fields or {}).get("asked_by")
         move(session, case, "awaiting_officer", "partner_agent", "Answer returned to the officer")
+        publish_officer_needed(session, case, asked_by=asked_by)
     await session.commit()
     return case
 
@@ -417,7 +425,7 @@ async def officer_request_info(
             id=new_id("qry"),
             case_id=case.id,
             query_type="officer_question",
-            fields={"question": question},
+            fields={"question": question, "asked_by": officer_id},
         )
     )
     move(session, case, "input_required", officer_id, "Officer asked for more information")

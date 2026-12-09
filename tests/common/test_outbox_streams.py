@@ -112,9 +112,10 @@ async def test_a_warden_decision_reaches_a_citizen_whose_portal_was_down(
     # Sovereign agent and gateway do their part while the portal is down.
     from cg_gateway.jobs import consumers as gateway_consumers
 
+    # Two case events: the request reached the warden, then the warden decided.
     async with sovereign_database().session() as session:
-        assert await relay(session, SovereignOutbox, "sovereign-agent") == 1
-    assert await gateway_consumers()[0].process_once() == 1
+        assert await relay(session, SovereignOutbox, "sovereign-agent") == 2
+    assert await gateway_consumers()[0].process_once() == 2
     async with get_database().session() as session:
         assert await relay(session, OutboxEvent, "gateway") == 1
 
@@ -129,7 +130,8 @@ async def test_a_warden_decision_reaches_a_citizen_whose_portal_was_down(
     redis = get_cache().client()
     entry = (await redis.xrange("cg.tasks"))[0]
     await redis.xadd("cg.tasks", entry[1])
-    tasks, notifier = portal_consumers()
+    by_group = {consumer.group: consumer for consumer in portal_consumers()}
+    tasks, notifier = by_group["portal-tasks"], by_group["portal-notifier"]
     assert await tasks.process_once() == 2
     async with portal_database().session() as session:
         await relay(session, PortalOutbox, "gov-portal-api")

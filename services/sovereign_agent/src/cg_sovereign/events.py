@@ -56,3 +56,24 @@ def publish_case_update(session: AsyncSession, case: Case) -> None:
             "status_message": status_text(case),
         },
     )
+
+
+def publish_officer_needed(session: AsyncSession, case: Case, asked_by: str | None = None) -> None:
+    """Tell the portal a case now waits on an officer, so the officer hears about it even when
+    they are not looking: the officer who asked, when an answer to their question came back,
+    otherwise every officer who decides this kind of case. Call before the commit."""
+    add_event(
+        session,
+        OutboxEvent,
+        stream=CASES_STREAM,
+        type="case.needs_officer",
+        subject=case.id,
+        data={
+            "case_id": case.id,
+            "skill": case.skill,
+            "partner_name": case.partner_name,
+            "reason": "answered" if asked_by else "new",
+            "asked_by": asked_by,
+            "sla_due_at": case.sla_due_at.isoformat() if case.sla_due_at else None,
+        },
+    )

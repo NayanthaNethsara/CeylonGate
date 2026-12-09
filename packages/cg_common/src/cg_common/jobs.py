@@ -14,7 +14,7 @@ import signal
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,8 +71,25 @@ async def run_forever(database: Database, job: Job) -> None:
             logger.exception("%s job failed", job.name)
 
 
-def start_jobs(database: Database, jobs: Sequence[Job]) -> list[asyncio.Task[None]]:
-    return [asyncio.create_task(run_forever(database, job), name=f"job:{job.name}") for job in jobs]
+class LongRunning(Protocol):
+    """A background loop with no interval of its own, such as a stream consumer."""
+
+    group: str
+
+    async def run_forever(self) -> None: ...
+
+
+def start_jobs(
+    database: Database, jobs: Sequence[Job], consumers: Sequence[LongRunning] = ()
+) -> list[asyncio.Task[None]]:
+    tasks = [
+        asyncio.create_task(run_forever(database, job), name=f"job:{job.name}") for job in jobs
+    ]
+    tasks += [
+        asyncio.create_task(consumer.run_forever(), name=f"consumer:{consumer.group}")
+        for consumer in consumers
+    ]
+    return tasks
 
 
 async def stop_jobs(tasks: Sequence[asyncio.Task[None]]) -> None:
@@ -87,6 +104,7 @@ async def run_worker(
     service: str,
     database: Database,
     jobs: Sequence[Job],
+    consumers: Sequence[LongRunning] = (),
     *,
     start: Callable[[], Awaitable[None]] | None = None,
     stop: Callable[[], Awaitable[None]] | None = None,
@@ -99,8 +117,9 @@ async def run_worker(
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stopping.set)
-    tasks = start_jobs(database, jobs)
-    logger.info("%s worker running: %s", service, ", ".join(job.name for job in jobs))
+    tasks = start_jobs(database, jobs, consumers)
+    names = [job.name for job in jobs] + [consumer.group for consumer in consumers]
+    logger.info("%s worker running: %s", service, ", ".join(names))
     try:
         await stopping.wait()
     finally:

@@ -335,6 +335,8 @@ export type AssistedReceipt = {
 };
 
 export type AssistedSessionView = {
+  /** The fixed counter code while no SMS gateway exists (development only). */
+  demo_code?: string | null;
   id: string;
   staff_id: string;
   citizen_name: string | null;

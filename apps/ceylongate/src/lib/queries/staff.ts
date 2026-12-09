@@ -268,6 +268,12 @@ export const useAssistedSession = (sessionId: string | null) =>
     ["assisted-session", sessionId ?? ""],
     sessionId ? `/staff/assist/sessions/${sessionId}` : null,
   );
+/** The officer's open counter session, so a reload picks it up again. */
+export const useCurrentAssistedSession = () =>
+  useApi<AssistedSessionView | null>(
+    ["assisted-session", "current"],
+    "/staff/assist/sessions/current",
+  );
 export const useStartAssistedSession = () =>
   useAction<
     { nic: string; verification_method: "sms_otp" | "nic_in_person"; in_person_reason?: string },

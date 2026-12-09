@@ -204,7 +204,7 @@ export function KeysPage() {
       <PageHeader
         eyebrow={t("partner.keys.eyebrow", {
           env: envLabel,
-          scopes: grantedScopes.join(", ") || t("partner.keys.none"),
+          scopes: grantedScopes.length ? String(grantedScopes.length) : t("partner.keys.none"),
         })}
         title={t("partner.keys.title")}
         description={t("partner.keys.description")}

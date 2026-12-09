@@ -334,7 +334,8 @@ export function PartnersPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("admin.partners.colPartner")}</TableHead>
-                  <TableHead>{t("admin.partners.colAccess")}</TableHead>
+                  <TableHead>{t("admin.partners.colScopes")}</TableHead>
+                  <TableHead className="text-right">{t("admin.partners.colRateLimit")}</TableHead>
                   <TableHead className="text-right">{t("admin.partners.colCallsToday")}</TableHead>
                   <TableHead className="text-right">{t("admin.partners.colFeesMonth")}</TableHead>
                   <TableHead className="text-right">{t("admin.partners.colAccess")}</TableHead>
@@ -351,6 +352,9 @@ export function PartnersPage() {
                         {partner.scopes.length > 0
                           ? partner.scopes.join(" · ")
                           : t("admin.partners.noneYet")}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap tabular-nums">
+                        {t("admin.partners.perMinute", { count: partner.rate_limit_per_min })}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {partner.calls_today}

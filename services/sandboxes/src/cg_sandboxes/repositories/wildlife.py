@@ -1,7 +1,7 @@
 from datetime import date
 
 from cg_common.errors import CGError
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_sandboxes.models import Block, GroupRequest, Park, Permit, Refund, Slot
@@ -40,7 +40,8 @@ class WildlifeRepository:
             query = query.where(Slot.date == slot_date)
         if block_id is not None:
             query = query.where(Slot.block_id == block_id)
-        rows = await self.session.execute(query.order_by(Slot.date, Slot.block_id, Slot.session))
+        session_order = case((Slot.session == "morning", 0), else_=1)
+        rows = await self.session.execute(query.order_by(Slot.date, Slot.block_id, session_order))
         return [(slot, block) for slot, block in rows.all()]
 
     async def get_slot(self, slot_id: str) -> Slot | None:

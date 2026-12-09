@@ -102,10 +102,13 @@ export function PortalShell({
 
 export function GovHeader({
   subtitle,
+  nav,
   children,
   className,
 }: {
   subtitle?: ReactNode;
+  /** Primary navigation: its own full-width row on small screens, inline from lg up. */
+  nav?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
@@ -125,7 +128,8 @@ export function GovHeader({
           </>
         )}
       </div>
-      <div className="ml-auto flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+      {nav}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {children}
       </div>
     </header>
@@ -135,13 +139,15 @@ export function GovHeader({
 export function Persona({ role, name }: { role?: string; name: string }) {
   const auth = useStoredAuth();
   return (
-    <div className="flex items-center gap-2 border border-border/60 bg-muted/60 px-3 py-1">
+    <div className="hidden max-w-xs min-w-0 items-center gap-2 border border-border/60 bg-muted/60 px-3 py-1 sm:flex xl:max-w-md">
       {role && (
         <Badge variant="secondary" className="hidden h-5 px-2 text-[10px] sm:inline-flex">
           {role}
         </Badge>
       )}
-      <span className="text-xs font-medium text-foreground">{name || auth?.displayName}</span>
+      <span className="truncate text-xs font-medium text-foreground">
+        {name || auth?.displayName}
+      </span>
     </div>
   );
 }
@@ -213,7 +219,9 @@ export function Portal({
           <span className="md:hidden">
             <Brand />
           </span>
-          {subtitle && <span className="hidden min-w-0 md:inline">{subtitle}</span>}
+          {subtitle && (
+            <span className="hidden min-w-0 flex-1 basis-0 truncate xl:block">{subtitle}</span>
+          )}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             {actions}
           </div>

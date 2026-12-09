@@ -43,35 +43,38 @@ export function CitizenLayout({
   const resolvedFooter = footer ?? t("common.sandboxNotice");
 
   const header = (
-    <GovHeader>
-      <nav
-        aria-label={t("nav.primaryLabel")}
-        className="order-last w-full border-t border-border/50 pt-2 lg:order-none lg:mr-auto lg:ml-4 lg:w-auto lg:border-t-0 lg:pt-0"
-      >
-        <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
-          <li>
-            <ServicesMenu />
-          </li>
-          {primaryPages.map((item) => (
-            <li key={item.to}>
-              <NavLink
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  cn(
-                    "inline-flex items-center border-b-2 py-1 text-sm font-medium whitespace-nowrap transition-colors",
-                    isActive
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )
-                }
-              >
-                {t(item.labelKey)}
-              </NavLink>
+    <GovHeader
+      nav={
+        <nav
+          aria-label={t("nav.primaryLabel")}
+          className="order-last -mx-4 w-[calc(100%+2rem)] [scrollbar-width:none] overflow-x-auto border-t border-border/50 px-4 pt-2 sm:-mx-6 sm:w-[calc(100%+3rem)] sm:px-6 lg:order-none lg:mx-0 lg:ml-4 lg:w-auto lg:overflow-visible lg:border-t-0 lg:px-0 lg:pt-0"
+        >
+          <ul className="flex items-center gap-x-6 gap-y-1 lg:flex-wrap">
+            <li>
+              <ServicesMenu />
             </li>
-          ))}
-        </ul>
-      </nav>
+            {primaryPages.map((item) => (
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    cn(
+                      "inline-flex items-center border-b-2 py-1 text-sm font-medium whitespace-nowrap transition-colors",
+                      isActive
+                        ? "border-primary text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
+                    )
+                  }
+                >
+                  {t(item.labelKey)}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      }
+    >
       <CitizenNotificationsButton />
       <CitizenAccountMenu
         name={me?.name ?? profile.data?.name}

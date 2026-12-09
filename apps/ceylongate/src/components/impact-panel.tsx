@@ -117,16 +117,20 @@ export function ImpactPanel({
             />
             <div className="flex flex-col gap-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
               <span>
-                {t("impact.oneTapRatio", {
-                  confirmed: formatCount(data.one_tap.confirmed, hiddenLabel),
-                  offered: formatCount(data.one_tap.offered, hiddenLabel),
-                })}
+                {data.one_tap.confirmed === null || data.one_tap.offered === null
+                  ? `${t("impact.stat.oneTap")}: ${hiddenLabel}`
+                  : t("impact.oneTapRatio", {
+                      confirmed: formatCount(data.one_tap.confirmed, hiddenLabel),
+                      offered: formatCount(data.one_tap.offered, hiddenLabel),
+                    })}
               </span>
               <span>
-                {t("impact.remindersRatio", {
-                  answered: formatCount(data.reminders.answered, hiddenLabel),
-                  sent: formatCount(data.reminders.sent, hiddenLabel),
-                })}
+                {data.reminders.answered === null || data.reminders.sent === null
+                  ? `${t("impact.stat.reminders")}: ${hiddenLabel}`
+                  : t("impact.remindersRatio", {
+                      answered: formatCount(data.reminders.answered, hiddenLabel),
+                      sent: formatCount(data.reminders.sent, hiddenLabel),
+                    })}
               </span>
             </div>
           </div>

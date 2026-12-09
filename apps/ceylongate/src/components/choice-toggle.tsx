@@ -21,7 +21,7 @@ export function ChoiceToggle<T extends string>({
       spacing={0}
       value={[value]}
       onValueChange={(next) => next[0] && onChange(next[0] as T)}
-      className="border-0 bg-muted p-1"
+      className="max-w-full flex-wrap border-0 bg-muted p-1"
     >
       {choices.map((choice) => (
         <ToggleGroupItem

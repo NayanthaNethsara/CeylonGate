@@ -24,6 +24,7 @@ from cg_portal.routers import (
     home,
     me,
     officer_mcp,
+    public,
     railways,
     supervisor,
     workbench,
@@ -81,5 +82,6 @@ for module in (
     citizen,
     events,
     officer_mcp,
+    public,
 ):
     app.include_router(module.router)

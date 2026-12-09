@@ -5,6 +5,7 @@ import type {
   AssistedSessionView,
   CaseDetail,
   CaseSummary,
+  FieldConversation,
   HomeSummary,
   LoadForecast,
   Me,
@@ -77,10 +78,18 @@ export const useTrainStatus = (enabled = true) =>
 export const useCommandHistory = () =>
   useApi<StateChangeRecord[]>(["command-history"], "/command-box/history");
 
+/** Send a message to the field update assistant; it returns the new draft. */
 export const useInterpret = () =>
-  useAction<{ text: string; language: string }, StateChangeRecord>(
+  useAction<{ text: string; conversation_id?: string | null }, StateChangeRecord>(
     (body) => ({ path: "/command-box/interpret", body }),
-    [],
+    ["field-conversations", "field-conversation"],
+  );
+export const useFieldConversations = () =>
+  useApi<FieldConversation[]>(["field-conversations"], "/command-box/conversations");
+export const useFieldConversation = (conversationId: string | null) =>
+  useApi<StateChangeRecord[]>(
+    ["field-conversation", conversationId ?? ""],
+    conversationId ? `/command-box/conversations/${conversationId}` : null,
   );
 export const useConfirmChange = () =>
   useAction<{ id: string; changes?: ParsedChange[] }, StateChangeRecord>(
@@ -88,7 +97,17 @@ export const useConfirmChange = () =>
       path: `/command-box/${id}/confirm`,
       body: changes ? { changes } : {},
     }),
-    ["park", "park-slots", "train-status", "load", "command-history", "tasks", "summary"],
+    [
+      "park",
+      "park-slots",
+      "train-status",
+      "load",
+      "command-history",
+      "tasks",
+      "summary",
+      "field-conversations",
+      "field-conversation",
+    ],
   );
 export const useSetBlockStatus = () =>
   useAction<
@@ -110,7 +129,7 @@ export const useSetBlockStatus = () =>
 export const useCancelChange = () =>
   useAction<{ id: string }, StateChangeRecord>(
     ({ id }) => ({ path: `/command-box/${id}/cancel` }),
-    [],
+    ["field-conversations", "field-conversation"],
   );
 
 export const useCases = (state: string | null = "awaiting_officer") =>

@@ -88,14 +88,31 @@ export type ParsedChange = {
 
 export type StateChangeRecord = {
   id: string;
+  conversation_id: string | null;
   raw_text: string;
-  status: "draft" | "confirmed" | "cancelled";
+  language: string;
+  /** `replaced`: a later message in the conversation redrafted it. */
+  status: "draft" | "replaced" | "confirmed" | "cancelled";
   changes: ParsedChange[];
   effects: { target: string; total: number; partner: number; citizen: number }[];
   source: string;
   message: string | null;
+  /** The assistant's answer, in the language the officer wrote in. */
+  reply: string | null;
+  warnings: string[];
+  officer_name: string | null;
   created_at: string;
   published_at: string | null;
+};
+
+/** One field-update conversation in the officer's history. */
+export type FieldConversation = {
+  id: string;
+  title: string;
+  status: StateChangeRecord["status"];
+  messages: number;
+  started_at: string;
+  updated_at: string;
 };
 
 export type CaseSummary = {

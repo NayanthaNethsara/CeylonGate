@@ -126,7 +126,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                         ),
                         detail="Reminder set when the closure was published",
                         due_at=datetime.fromisoformat(f"{block['closed_to']}T09:00:00+05:30"),
-                        link="/staff/command",
+                        link="/staff/updates",
                     )
                 )
     if staff.role == "railways_supervisor":

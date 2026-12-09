@@ -144,7 +144,7 @@ export function ParkOperationsPage() {
         title={t("staff.park.title")}
         description={t("staff.park.description")}
         action={
-          <Link to="/staff/command" className={buttonVariants({ variant: "outline" })}>
+          <Link to="/staff/updates" className={buttonVariants({ variant: "outline" })}>
             {t("staff.park.aiCommandBox")}
           </Link>
         }

@@ -450,6 +450,8 @@ async def warden_decide(
 ) -> Case:
     if case.skill != "group_permit_request" or case.state != "awaiting_officer":
         raise CGError("CONFLICT", "This case is not waiting for a warden decision")
+    if case.recommendation and decision != case.recommendation and not (note and note.strip()):
+        raise CGError("VALIDATION_ERROR", "A note is required when you disagree with the advice")
     status = {"approve": "approved", "counter_offer": "counter_offered", "reject": "rejected"}
     await decide_group_request(case, status[decision], officer_id, start_time)
     case.decision = decision

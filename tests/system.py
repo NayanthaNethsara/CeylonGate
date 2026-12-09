@@ -97,6 +97,8 @@ async def deliver_events() -> int:
     from cg_gateway.db import get_database as gateway_database
     from cg_gateway.models import OutboxEvent as GatewayOutbox
     from cg_portal import jobs as portal_jobs
+    from cg_portal.db import get_database as portal_database
+    from cg_portal.models import OutboxEvent as PortalOutbox
     from cg_sovereign.db import get_database as sovereign_database
     from cg_sovereign.models import OutboxEvent as SovereignOutbox
 
@@ -108,6 +110,8 @@ async def deliver_events() -> int:
             moved += await relay(session, SovereignOutbox, "sovereign-agent")
         async with gateway_database().session() as session:
             moved += await relay(session, GatewayOutbox, "gateway")
+        async with portal_database().session() as session:
+            moved += await relay(session, PortalOutbox, "gov-portal-api")
         for consumer in consumers:
             moved += await consumer.process_once()
         if moved == 0:

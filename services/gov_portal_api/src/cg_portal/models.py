@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
-from cg_common.outbox import ProcessedEventMixin
+from cg_common.outbox import OutboxMixin, ProcessedEventMixin
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -206,16 +206,30 @@ class CitizenTask(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
-class CitizenEmailOutbox(Base):
-    __tablename__ = "citizen_email_outbox"
+class CitizenNotification(Base):
+    """A message sent to a citizen by email or SMS: the inbox the mock providers write to, and
+    the record of what was sent (`cg_portal.citizen_ai.notifications`). One row per channel;
+    `event_id` and `channel` together are unique, so a redelivered request sends nothing twice."""
+
+    __tablename__ = "citizen_notifications"
+    __table_args__ = (UniqueConstraint("event_id", "channel"), {"schema": SCHEMA})
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(40))
     user_ref: Mapped[str] = mapped_column(String(40), index=True)
+    channel: Mapped[str] = mapped_column(String(8))
+    provider: Mapped[str] = mapped_column(String(24))
     recipient_label: Mapped[str] = mapped_column(String(120))
-    subject: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(200), default="")
     body: Mapped[str] = mapped_column(Text)
     event_type: Mapped[str] = mapped_column(String(40))
     ref_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OutboxEvent(OutboxMixin, Base):
+    """Events waiting to be published to Redis Streams (`cg_common.outbox`)."""
+
+    __tablename__ = "outbox"
 
 
 class ProcessedEvent(ProcessedEventMixin, Base):

@@ -101,9 +101,11 @@ async def test_profile_companions_and_persistent_bookings(gateway: Gateway) -> N
     assert confirmed.json()["pax"] == 3
     assert confirmed.json()["fee_lkr"] == 0
 
-    # Mock email notification was recorded
-    emails = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
-    assert any(email["event_type"] == "booking.confirmed" for email in emails)
+    # The confirmation email goes out through the notification queue: email only, no SMS.
+    assert await gateway.deliver_events() > 0
+    sent = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    confirmations = [item for item in sent if item["event_type"] == "booking.confirmed"]
+    assert [item["channel"] for item in confirmations] == ["email"]
 
 
 async def test_citizen_tool_validation_consents_refund_and_log(gateway: Gateway) -> None:

@@ -12,9 +12,9 @@ from cg_portal.citizen_ai.requests import (
 )
 from cg_portal.db import get_database
 from cg_portal.models import (
-    CitizenEmailOutbox,
     CitizenMemory,
     CitizenMessage,
+    CitizenNotification,
     CitizenSession,
     CitizenTask,
     utcnow,
@@ -127,9 +127,12 @@ async def test_retention_keeps_chats_with_live_requests(gateway: Gateway) -> Non
         refund = await db.scalar(select(CitizenTask).where(CitizenTask.external_ref == "RF-OLD"))
         refund.closed_at = utcnow() - timedelta(days=100)
         db.add(
-            CitizenEmailOutbox(
-                id="eml_old",
+            CitizenNotification(
+                id="ntf_old",
+                event_id="evt_old",
                 user_ref=OWNER,
+                channel="email",
+                provider="mock-email",
                 recipient_label="x",
                 subject="old",
                 body="old",
@@ -140,7 +143,7 @@ async def test_retention_keeps_chats_with_live_requests(gateway: Gateway) -> Non
         await db.commit()
 
         counts = await purge(db)
-        assert counts == {"chats": 1, "requests": 1, "emails": 1}
+        assert counts == {"chats": 1, "requests": 1, "messages": 1}
         assert await db.get(CitizenSession, stale.id) is None
         assert await db.get(CitizenSession, linked.id) is not None
         messages = await db.scalars(

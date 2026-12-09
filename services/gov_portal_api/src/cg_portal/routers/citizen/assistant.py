@@ -12,7 +12,7 @@ from cg_portal.citizen_ai import (
     confirm_booking,
     transcribe_citizen_audio,
 )
-from cg_portal.citizen_ai.notifications import list_mock_emails
+from cg_portal.citizen_ai.notifications import list_notifications
 from cg_portal.citizen_ai.persistence import (
     delete_session,
     forget_citizen,
@@ -105,7 +105,7 @@ async def remove_session(session_id: str, nic: CurrentCitizen) -> None:
 
 @router.get("/notifications")
 async def notifications(nic: CurrentCitizen) -> list[dict[str, Any]]:
-    return await list_mock_emails(user_ref(nic))
+    return await list_notifications(user_ref(nic))
 
 
 @router.get("/requests")

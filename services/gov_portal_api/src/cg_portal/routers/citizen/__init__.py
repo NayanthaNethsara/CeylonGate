@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 
 from cg_portal.routers.citizen import assistant, bookings, privacy, profile, railways, wildlife
-from cg_portal.routers.citizen.assistant import internal_router
 
 router = APIRouter(prefix="/citizen", tags=["citizen"])
 for subrouter in (
@@ -14,4 +13,4 @@ for subrouter in (
 ):
     router.include_router(subrouter)
 
-__all__ = ["router", "internal_router"]
+__all__ = ["router"]

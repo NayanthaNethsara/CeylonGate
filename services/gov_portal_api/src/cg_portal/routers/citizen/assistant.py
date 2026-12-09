@@ -1,7 +1,7 @@
 from typing import Any, Literal
 
 from cg_common.ids import user_ref
-from cg_common.web import enforce_rate_limit, internal_only
+from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -10,16 +10,12 @@ from cg_portal.citizen_ai import (
     cancel_booking,
     citizen_turn,
     confirm_booking,
-    handle_a2a_async_update,
     transcribe_citizen_audio,
 )
 from cg_portal.citizen_ai.notifications import list_mock_emails
 from cg_portal.citizen_ai.persistence import delete_session, get_session_view, list_sessions
 
 router = APIRouter()
-internal_router = APIRouter(
-    prefix="/internal/citizen", tags=["citizen-internal"], dependencies=[internal_only("gateway")]
-)
 
 
 class TurnIn(BaseModel):
@@ -104,24 +100,3 @@ async def remove_session(session_id: str, nic: CurrentCitizen) -> None:
 @router.get("/notifications")
 async def notifications(nic: CurrentCitizen) -> list[dict[str, Any]]:
     return await list_mock_emails(user_ref(nic))
-
-
-class CitizenA2AUpdateIn(BaseModel):
-    user_ref: str
-    task_id: str
-    skill: str
-    case_id: str
-    state: str
-    status_message: str | None = None
-
-
-@internal_router.post("/a2a-update")
-async def a2a_update(body: CitizenA2AUpdateIn) -> dict[str, Any]:
-    return await handle_a2a_async_update(
-        body.user_ref,
-        body.task_id,
-        body.skill,
-        body.case_id,
-        body.state,
-        body.status_message,
-    )

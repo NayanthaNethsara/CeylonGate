@@ -11,7 +11,7 @@ from cg_common.web import create_service_app
 from fastapi import FastAPI
 
 from cg_portal.db import get_database
-from cg_portal.jobs import JOBS
+from cg_portal.jobs import JOBS, consumers
 from cg_portal.policies import push_values
 from cg_portal.routers import (
     admin_partners,
@@ -47,7 +47,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             await push_values(session)
         except CGError as error:
             logger.warning("policy values not pushed at start-up: %s", error.message)
-    jobs = start_jobs(database, JOBS) if get_settings().run_workers else []
+    jobs = start_jobs(database, JOBS, consumers()) if get_settings().run_workers else []
     yield
     await stop_jobs(jobs)
     await cache.aclose()
@@ -83,4 +83,3 @@ for module in (
     officer_mcp,
 ):
     app.include_router(module.router)
-app.include_router(citizen.internal_router)

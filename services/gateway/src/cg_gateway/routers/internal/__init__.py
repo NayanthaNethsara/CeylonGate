@@ -24,5 +24,4 @@ for subrouter in (
 ):
     router.include_router(subrouter, dependencies=[internal_only("portal")])
 router.include_router(wildlife.reads, dependencies=[internal_only("portal", "sovereign")])
-for subrouter in (a2a.updates_router, cases.router):
-    router.include_router(subrouter, dependencies=[internal_only("sovereign")])
+router.include_router(cases.router, dependencies=[internal_only("sovereign")])

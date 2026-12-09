@@ -19,6 +19,29 @@ export function Brand({ name = "CeylonGate", to = "/" }: { name?: string; to?: s
   );
 }
 
+/**
+ * Renders text with every "CeylonGate" in the logo font, so the product name
+ * always reads as our own mark, even in the middle of a sentence.
+ */
+export function BrandText({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(/(CeylonGate)/).map((part, index) =>
+        part === "CeylonGate" ? (
+          <span
+            key={index}
+            className="font-display text-[1.06em] font-semibold tracking-[-0.01em] normal-case"
+          >
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 export function GovernmentLine({ prefix }: { prefix?: string }) {
   return (
     <span className="text-xs text-muted-foreground">

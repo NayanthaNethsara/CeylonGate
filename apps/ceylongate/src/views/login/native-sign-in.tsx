@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
-import { Loader2Icon } from "lucide-react";
+import { ExternalLink, Loader2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -197,7 +197,7 @@ export function NativeSignIn({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {error && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
@@ -229,8 +229,11 @@ export function NativeSignIn({
       ))}
 
       {busy && !step && (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+        <p
+          role="status"
+          className="flex items-center gap-3 border border-dashed border-border px-4 py-5 text-sm text-muted-foreground"
+        >
+          <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden="true" />
           {t("login.native.connecting")}
         </p>
       )}
@@ -254,7 +257,7 @@ export function NativeSignIn({
 
       {step && selected && (
         <form onSubmit={submit}>
-          <FieldGroup className="gap-3.5">
+          <FieldGroup className="gap-5">
             {sortedParams(selected).map((param, index) => (
               <Field key={`${selected.authenticatorId}-${param.param}`}>
                 <FieldLabel htmlFor={`auth-${param.param}`}>{labelFor(param)}</FieldLabel>
@@ -275,8 +278,8 @@ export function NativeSignIn({
                 />
               </Field>
             ))}
-            <Field>
-              <Button type="submit" size="lg" disabled={busy}>
+            <Field className="pt-1">
+              <Button type="submit" size="lg" className="w-full" disabled={busy}>
                 {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
                 {selected.authenticator && step.stepType === "MULTI_OPTIONS_PROMPT"
                   ? t("login.native.continueWith", { name: selected.authenticator })
@@ -296,17 +299,17 @@ export function NativeSignIn({
         </form>
       )}
 
-      <Button
+      <button
         type="button"
-        variant="link"
-        className="h-auto self-center p-0 text-center text-xs font-medium tracking-normal whitespace-normal normal-case"
+        className="inline-flex items-center gap-1.5 self-start text-left text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
         onClick={() => {
           rememberReturnTo(destination);
           void startRedirectLogin(audience);
         }}
       >
         {t("login.native.useRedirect")}
-      </Button>
+        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+      </button>
     </div>
   );
 }

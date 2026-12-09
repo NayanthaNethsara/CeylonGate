@@ -2,19 +2,17 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Loader2Icon } from "lucide-react";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { GovHeader, PortalShell } from "@/components/portal-layout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearStoredAuth, completeRedirectLogin, consumeReturnTo } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n/context";
 import { isConsentPath, resolvePostLoginPath, resolveSessionIdentity } from "@/lib/session";
+import { AuthCard, AuthHeading, AuthLayout } from "@/views/login/auth-shell";
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { locale, t, localizeAuthError } = useI18n();
+  const { t, localizeAuthError } = useI18n();
   const [searchParams] = useSearchParams();
   const [exchangeError, setExchangeError] = useState<string | null>(null);
 
@@ -62,39 +60,31 @@ export function AuthCallbackPage() {
   const error = validationError ?? exchangeError;
 
   return (
-    <PortalShell
-      header={
-        <GovHeader>
-          <LanguageSwitcher />
-        </GovHeader>
-      }
-      footer={t("common.sandboxNotice")}
-    >
-      <main lang={locale} className="flex flex-1 items-center justify-center p-6">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>{t("login.callback.signingIn")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {error ? (
-              <>
-                <Alert variant="destructive">
-                  <AlertTitle>{t("errors.auth.failedTitle")}</AlertTitle>
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-                <Link to="/login" className={buttonVariants()}>
-                  {t("common.tryAgain")}
-                </Link>
-              </>
-            ) : (
-              <p className="flex items-center gap-2 text-muted-foreground">
-                <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-                {t("login.callback.completing")}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </main>
-    </PortalShell>
+    <AuthLayout>
+      <AuthCard>
+        <AuthHeading title={t("login.callback.signingIn")} />
+        <div className="flex flex-col gap-4">
+          {error ? (
+            <>
+              <Alert variant="destructive">
+                <AlertTitle>{t("errors.auth.failedTitle")}</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+              <Link to="/login" className={`${buttonVariants({ size: "lg" })} w-full`}>
+                {t("common.tryAgain")}
+              </Link>
+            </>
+          ) : (
+            <p
+              role="status"
+              className="flex items-center gap-3 border border-dashed border-border px-4 py-5 text-sm text-muted-foreground"
+            >
+              <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+              {t("login.callback.completing")}
+            </p>
+          )}
+        </div>
+      </AuthCard>
+    </AuthLayout>
   );
 }

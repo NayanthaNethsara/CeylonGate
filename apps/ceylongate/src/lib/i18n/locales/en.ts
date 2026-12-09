@@ -147,13 +147,21 @@ export const en = {
   "audit.consent.withdrawn_all": "You withdrew all business permissions",
   "audit.consent.denied": "You declined a business's request",
   "audit.citizen.add_companion": "Saved a travel companion",
-  "login.eyebrow": "National service gateway",
-  "login.heroTitle": "One gateway for Sri Lanka’s public services",
+  "login.eyebrow": "Official government services",
+  "login.heroTitle": "Sri Lanka’s public services, all in one place",
   "login.heroDescription":
-    "Railways, wildlife parks, and travel authorisations in Sinhala, Tamil, or English.",
-  "login.servicesTitle": "Services available now",
-  "login.servicesList":
-    "Sri Lanka Railways · Department of Wildlife Conservation · Department of Immigration and Emigration",
+    "Skip the queues and the paperwork. Sort your trip and permits online, in the language you’re most comfortable with.",
+  "login.value.assistant.title": "An assistant that does the legwork",
+  "login.value.assistant.desc":
+    "Ask in plain words. It works in the background and tells you when there is an update.",
+  "login.value.business.title": "Built for businesses",
+  "login.value.business.desc":
+    "Connect your systems or AI agents to book for customers, with their consent.",
+  "login.value.officer.title": "Faster for officers",
+  "login.value.officer.desc": "Requests in one place, every decision recorded for audit.",
+  "login.trust.free": "No platform fee for citizens",
+  "login.trust.consent": "Businesses act only with your approval",
+  "login.trust.secure": "Signed in through the government identity server",
   "login.privacyNote":
     "Your records stay with the department that holds them. A business can act for you only after you approve it.",
   "login.cardTitle": "Sign in",
@@ -174,8 +182,6 @@ export const en = {
   "login.submitting": "Signing in…",
   "login.cardDescription": "Choose how you use CeylonGate.",
   "login.applyPartnerLink": "apply for partner access",
-  "login.authFootnote":
-    "Authenticated via the government identity server (seeded profiles enabled in demo).",
   "login.native.connecting": "Connecting to the government identity server…",
   "login.native.chooseWay": "Choose how to continue",
   "login.native.continueWith": "Continue with {name}",

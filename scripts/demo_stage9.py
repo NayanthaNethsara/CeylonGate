@@ -314,7 +314,7 @@ async def run_demo_stage9(gateway: Any, *, base_date: date | None = None) -> lis
     expired_req = await _find_request(gateway, citizen, "group_permit", ref=task_two_id)
     assert expired_req["state"] == "expired" and expired_req["waiting_on"] == "none"
     case_detail = (await gateway.sovereign.get(f"/internal/cases/{case_two['id']}")).json()
-    assert case_detail["summary"]["state"] == "input_required"
+    assert case_detail["summary"]["state"] == "rejected"
     assert any(
         entry["note"] == "Citizen did not answer, request closed."
         for entry in case_detail["timeline"]

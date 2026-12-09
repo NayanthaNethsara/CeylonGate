@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
 from cg_portal.access import CurrentStaff, permissions_for
-from cg_portal.db import Session
+from cg_portal.db import get_database
 from cg_portal.event_access import Viewer, visible_to_staff
 from cg_portal.models import Staff
 
@@ -33,7 +33,6 @@ async def issue_event_ticket(staff: CurrentStaff) -> dict[str, Any]:
 @router.get("/events")
 async def staff_events(
     request: Request,
-    session: Session,
     ticket: str = Query(min_length=1),
     last_event_id: str | None = Header(default=None),
 ) -> EventSourceResponse:
@@ -45,10 +44,13 @@ async def staff_events(
     raw = await get_cache().client().getdel(f"{SSE_TICKET_PREFIX}{ticket}")
     if raw is None:
         raise CGError("UNAUTHENTICATED", "Invalid or expired event stream ticket")
-    staff = await session.get(Staff, json.loads(raw)["staff_id"])
-    if staff is None or staff.status == "suspended":
-        raise CGError("FORBIDDEN", "Staff account is not active")
-    viewer = Viewer.of(staff, await permissions_for(session, staff))
+    staff_id = json.loads(raw)["staff_id"]
+    # Open a short-lived session and release it before the long-lived SSE stream begins.
+    async with get_database().session() as session:
+        staff = await session.get(Staff, staff_id)
+        if staff is None or staff.status == "suspended":
+            raise CGError("FORBIDDEN", "Staff account is not active")
+        viewer = Viewer.of(staff, await permissions_for(session, staff))
     return EventSourceResponse(
         event_stream(request, last_event_id, lambda event: visible_to_staff(viewer, event)),
         ping=15,

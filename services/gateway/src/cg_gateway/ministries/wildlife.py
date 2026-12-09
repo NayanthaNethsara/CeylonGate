@@ -43,8 +43,8 @@ async def slots(
     return await _call("GET", "/slots", params=query(park=park, date=on, block=block))
 
 
-async def permits(status: str | None = None) -> list[dict[str, Any]]:
-    return await _call("GET", "/permits", params=query(status=status))
+async def permits(status: str | None = None, limit: int | None = None) -> list[dict[str, Any]]:
+    return await _call("GET", "/permits", params=query(status=status, limit=limit))
 
 
 async def issue_permit(

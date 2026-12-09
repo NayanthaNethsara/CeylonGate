@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from cg_sandboxes.db import Session
 from cg_sandboxes.schemas.wildlife import (
@@ -67,7 +67,9 @@ async def search_slots(
 
 @router.get("/permits", response_model=list[PermitListItem])
 async def read_permits(
-    session: Session, status: str | None = None, limit: int = 100
+    session: Session,
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
 ) -> list[PermitListItem]:
     return await list_permits(session, status=status, limit=limit)
 

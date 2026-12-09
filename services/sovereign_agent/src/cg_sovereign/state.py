@@ -10,7 +10,7 @@ TRANSITIONS: dict[str | None, set[str]] = {
     None: {"submitted"},
     "submitted": {"working", "rejected"},
     "working": {"input_required", "completed", "awaiting_officer", "rejected"},
-    "input_required": {"working"},
+    "input_required": {"working", "rejected"},
     "awaiting_officer": {"completed", "rejected", "input_required"},
     "completed": set(),
     "rejected": set(),

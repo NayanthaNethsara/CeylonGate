@@ -352,6 +352,8 @@ async def apply_update(
         )
         if task is None:
             return None
+        if task.state in CLOSED_STATES and not from_citizen:
+            return task
         new_detail = {**(task.detail or {}), **(detail or {})}
         session_change = bool(session_id and not task.origin_session_id)
         if task.state == state and task.detail == new_detail and not session_change:

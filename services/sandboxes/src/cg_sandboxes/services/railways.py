@@ -508,6 +508,7 @@ async def list_bookings(
     status: str | None = None,
     channel: str | None = None,
     pnr: str | None = None,
+    limit: int = 100,
 ) -> list[RailBookingListItem]:
     query = (
         select(RailBooking, Run, Train)
@@ -522,7 +523,7 @@ async def list_bookings(
         query = query.where(RailBooking.channel == channel)
     if pnr:
         query = query.where(RailBooking.pnr.ilike(f"%{pnr.strip()}%"))
-    rows = await session.execute(query.order_by(RailBooking.created_at.desc()).limit(100))
+    rows = await session.execute(query.order_by(RailBooking.created_at.desc()).limit(limit))
     return [
         RailBookingListItem(
             pnr=booking.pnr,

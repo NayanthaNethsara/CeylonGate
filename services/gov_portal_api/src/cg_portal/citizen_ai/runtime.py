@@ -543,6 +543,8 @@ async def handle_a2a_async_update(
         detail=detail,
         db=session,
     )
+    if task is not None and task.state == "expired" and state == "rejected":
+        return {"updated": False, "task_id": task_id, "state": task.state}
     if task is not None:
         await prepare_counter_offer(owner_ref, task, session=session)
     text = (note_text(task) if task else None) or " · ".join(

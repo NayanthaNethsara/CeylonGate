@@ -99,10 +99,11 @@ async def deliver_events() -> int:
     from cg_portal import jobs as portal_jobs
     from cg_portal.db import get_database as portal_database
     from cg_portal.models import OutboxEvent as PortalOutbox
+    from cg_sovereign import jobs as sovereign_jobs
     from cg_sovereign.db import get_database as sovereign_database
     from cg_sovereign.models import OutboxEvent as SovereignOutbox
 
-    consumers = [*gateway_jobs.consumers(), *portal_jobs.consumers()]
+    consumers = [*gateway_jobs.consumers(), *portal_jobs.consumers(), *sovereign_jobs.consumers()]
     total = 0
     while True:
         moved = 0

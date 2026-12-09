@@ -220,9 +220,9 @@ export function PartnerApplyPage() {
                         </span>
                         {t(group.serviceKey)}
                       </span>
-                      <div className="flex flex-col gap-3 sm:pt-1">
+                      <div className="flex flex-col gap-3 sm:pt-1 lg:flex-row lg:flex-wrap lg:gap-x-6 lg:gap-y-2.5">
                         {group.scopes.map(({ scope, labelKey }) => (
-                          <Field key={scope} orientation="horizontal">
+                          <Field key={scope} orientation="horizontal" className="lg:w-auto">
                             <Checkbox
                               id={`apply-${scope}`}
                               checked={requestedScopes.includes(scope)}

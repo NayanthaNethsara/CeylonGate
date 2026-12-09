@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
+from cg_common.outbox import ProcessedEventMixin
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -181,3 +182,9 @@ class CitizenEmailOutbox(Base):
     event_type: Mapped[str] = mapped_column(String(40))
     ref_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProcessedEvent(ProcessedEventMixin, Base):
+    """Stream events this service has handled, so a repeat is skipped (`cg_common.streams`)."""
+
+    __tablename__ = "processed_events"

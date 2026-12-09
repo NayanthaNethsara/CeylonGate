@@ -1,4 +1,3 @@
-import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,8 +19,8 @@ from cg_sovereign.cases import (
     submit_eta,
     submit_group_permit,
 )
-from cg_sovereign.clients import gateway
 from cg_sovereign.db import get_database
+from cg_sovereign.events import status_text
 from cg_sovereign.models import Case
 
 A2A_STATE = {
@@ -32,35 +31,6 @@ A2A_STATE = {
     "completed": TaskState.TASK_STATE_COMPLETED,
     "rejected": TaskState.TASK_STATE_REJECTED,
 }
-
-PUBLIC_STATE = {
-    "submitted": "submitted",
-    "working": "working",
-    "awaiting_officer": "working",
-    "input_required": "input-required",
-    "completed": "completed",
-    "rejected": "rejected",
-}
-
-
-def status_text(case: Case) -> str:
-    if case.state == "awaiting_officer":
-        return (
-            "With an immigration officer"
-            if case.skill == "eta_application"
-            else "With the Yala warden"
-        )
-    if case.state == "input_required":
-        if case.skill == "group_permit_request":
-            return f"The warden offers a {case.request.get('offered_start')} start. Do you accept?"
-        if case.officer_question:
-            return case.officer_question
-        return "Please send proof of accommodation for the first night"
-    if case.state == "completed":
-        return "Decision made. Signed outcome attached."
-    if case.state == "rejected":
-        return "The request was refused."
-    return "Checks in progress"
 
 
 def input_request(case: Case) -> dict[str, Any] | None:
@@ -105,21 +75,6 @@ def status_message(case: Case, task_id: str, context_id: str):
     if request is not None:
         parts.append(new_data_part(request))
     return new_message(parts, role=Role.ROLE_AGENT, task_id=task_id, context_id=context_id)
-
-
-async def notify_gateway(case: Case) -> None:
-    await gateway(
-        "POST",
-        "/internal/a2a/updates",
-        json={
-            "task_id": case.a2a_task_id,
-            "partner_id": case.partner_id,
-            "skill": case.skill,
-            "case_id": case.id,
-            "state": PUBLIC_STATE[case.state],
-            "status_message": status_text(case),
-        },
-    )
 
 
 def _metadata(context: RequestContext) -> dict[str, Any]:
@@ -197,7 +152,3 @@ async def sync_task(store: TaskStore, case: Case) -> None:
                 )
             )
         await store.save(task, call_context)
-    try:
-        await notify_gateway(case)
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Gateway notification failed for %s: %s", case.id, exc)

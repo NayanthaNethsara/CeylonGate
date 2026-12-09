@@ -8,6 +8,7 @@ import {
   TerminalSquareIcon,
   TrainFrontIcon,
   TreesIcon,
+  UserCheckIcon,
   UsersIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -81,6 +82,12 @@ const TOOL_LINKS: Record<string, ToolNavEntry> = {
     fallbackLabel: "Oversight",
     to: "/admin/oversight",
     icon: ShieldCheckIcon,
+  },
+  assist_citizen: {
+    labelKey: "staff.nav.assist_citizen",
+    fallbackLabel: "Assist a citizen",
+    to: "/staff/assist",
+    icon: UserCheckIcon,
   },
 };
 

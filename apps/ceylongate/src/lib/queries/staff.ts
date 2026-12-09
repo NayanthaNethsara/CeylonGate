@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { portal } from "@/lib/api/client";
 import type {
+  AssistedReceipt,
+  AssistedSessionView,
   CaseDetail,
   CaseSummary,
   HomeSummary,
@@ -20,6 +22,12 @@ import type {
   TrainStatus,
   TrainUpdateIn,
 } from "@/lib/api/staff";
+import type {
+  CitizenReply,
+  CitizenVoiceAudio,
+  CitizenVoiceTranscript,
+  ConfirmedBooking,
+} from "@/lib/api/citizen";
 import { useAccessToken, useAction, useApi, useIdToken } from "./core";
 
 export const useMe = () => useApi<Me>(["me"], "/me", "portal", "reference");
@@ -228,4 +236,63 @@ export const useCancelRailBooking = () =>
   useAction<{ pnr: string }>(
     ({ pnr }) => ({ path: `/railways/bookings/${pnr}/cancel` }),
     ["supervisor-bookings", "load", "railways-summary", "summary"],
+  );
+
+export const useAssistedSession = (sessionId: string | null) =>
+  useApi<AssistedSessionView>(
+    ["assisted-session", sessionId ?? ""],
+    sessionId ? `/staff/assist/sessions/${sessionId}` : null,
+  );
+export const useStartAssistedSession = () =>
+  useAction<
+    { nic: string; verification_method: "sms_otp" | "nic_in_person"; in_person_reason?: string },
+    AssistedSessionView
+  >((body) => ({ path: "/staff/assist/sessions", body }), ["assisted-session"]);
+export const useVerifyAssistedSession = () =>
+  useAction<{ sessionId: string; code: string }, AssistedSessionView>(
+    ({ sessionId, code }) => ({
+      path: `/staff/assist/sessions/${sessionId}/verify`,
+      body: { code },
+    }),
+    ["assisted-session"],
+  );
+export const useAssistedTurn = () =>
+  useAction<{ sessionId: string; message: string; language: "si" | "ta" | "en" }, CitizenReply>(
+    ({ sessionId, message, language }) => ({
+      path: `/staff/assist/sessions/${sessionId}/turn`,
+      body: { message, language },
+    }),
+    ["assisted-session"],
+  );
+export const useAssistedConfirm = () =>
+  useAction<
+    { sessionId: string; bookingId: string },
+    { result: ConfirmedBooking; receipt: AssistedReceipt }
+  >(
+    ({ sessionId, bookingId }) => ({
+      path: `/staff/assist/sessions/${sessionId}/pending/${bookingId}/confirm`,
+    }),
+    ["assisted-session"],
+  );
+export const useAssistedCancel = () =>
+  useAction<{ sessionId: string; bookingId: string }>(
+    ({ sessionId, bookingId }) => ({
+      path: `/staff/assist/sessions/${sessionId}/pending/${bookingId}/cancel`,
+    }),
+    ["assisted-session"],
+  );
+export const useEndAssistedSession = () =>
+  useAction<{ sessionId: string }, AssistedSessionView>(
+    ({ sessionId }) => ({ path: `/staff/assist/sessions/${sessionId}/end` }),
+    ["assisted-session"],
+  );
+export const useAssistTranscribeVoice = () =>
+  useAction<
+    { audio_base64: string; mime_type: string; language: "si" | "ta" | "en" },
+    CitizenVoiceTranscript
+  >((body) => ({ path: "/staff/assist/voice/transcribe", body }), []);
+export const useAssistSpeakVoice = () =>
+  useAction<{ text: string; language: "si" | "ta" | "en" }, CitizenVoiceAudio>(
+    (body) => ({ path: "/staff/assist/voice/speak", body }),
+    [],
   );

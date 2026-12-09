@@ -301,3 +301,47 @@ export type StaffNotification = {
   unread: boolean;
   created_at: string;
 };
+
+export type AssistedReceipt = {
+  receipt_id: string;
+  reference: string;
+  status: string;
+  officer_name: string;
+  office_id: string;
+  citizen_name: string;
+  issued_at: string;
+};
+
+export type AssistedSessionView = {
+  id: string;
+  staff_id: string;
+  citizen_name: string;
+  verification_method: "sms_otp" | "nic_in_person";
+  flagged_for_review: boolean;
+  in_person_reason: string | null;
+  status: "pending_otp" | "active" | "expired" | "ended";
+  chat_session_id: string | null;
+  chat: {
+    session_id: string;
+    language: "si" | "ta" | "en";
+    summary: string;
+    messages: {
+      id: number;
+      role: "user" | "assistant" | "system";
+      content: string;
+      tool_trace: {
+        name: string;
+        kind: "a2a" | "mcp_resource" | "mcp_tool" | "proposal";
+        status?: "ok" | "error";
+      }[];
+      created_at: string;
+    }[];
+    pending: { id: string; tool: string; summary: string }[];
+  } | null;
+  receipts: AssistedReceipt[];
+  remaining_seconds: number;
+  created_at: string;
+  verified_at: string | null;
+  expires_at: string;
+  ended_at: string | null;
+};

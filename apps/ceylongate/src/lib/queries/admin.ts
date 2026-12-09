@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   Application,
   AuditorMetrics,
@@ -7,6 +7,7 @@ import type {
   Booking,
   ChainReport,
   ConsentLogRow,
+  ImpactReport,
   PartnerRow,
   Policies,
   PolicyChange,
@@ -103,3 +104,10 @@ export const useOverrides = () => useApi<CaseSummary[]>(["overrides"], "/auditor
 export const useLiveTasks = () =>
   useApi<CaseSummary[]>(["live-tasks"], "/auditor/tasks", "portal", "live");
 export const useRecords = () => useApi<Booking[]>(["records"], "/auditor/records");
+export const useAuditorImpact = () => useApi<ImpactReport>(["auditor-impact"], "/auditor/impact");
+export const usePublicImpact = () =>
+  useQuery({
+    queryKey: ["portal", "public-impact"],
+    queryFn: () => portal<ImpactReport>("/impact", { token: null }),
+    staleTime: 30_000,
+  });

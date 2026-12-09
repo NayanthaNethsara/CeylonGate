@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import { ChoiceToggle } from "@/components/choice-toggle";
+import { ImpactPanel } from "@/components/impact-panel";
 import { KeyValueList, SectionCard } from "@/components/section-card";
 import { StatRow } from "@/components/stat-row";
 import { Note, PageHeader } from "@/components/typography";
@@ -48,6 +49,7 @@ import {
 import { useI18n } from "@/lib/i18n/context";
 import {
   useAudit,
+  useAuditorImpact,
   useAuditorMetrics,
   useAuditTrace,
   useConsentLog,
@@ -66,6 +68,7 @@ export function OversightPage() {
   const [period, setPeriod] = useState("today");
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const metrics = useAuditorMetrics(period);
+  const impact = useAuditorImpact();
   const audit = useAudit();
   const refusals = useRefusals();
   const verify = useVerify();
@@ -155,6 +158,13 @@ export function OversightPage() {
           { value: overrideRate, label: t("admin.oversight.statOverrides") },
         ]}
       />
+
+      <SectionCard
+        title={t("impact.sectionTitle")}
+        description={t("impact.description", { min: impact.data?.min_count ?? 5 })}
+      >
+        <ImpactPanel data={impact.data} isPending={impact.isPending} error={impact.error} />
+      </SectionCard>
 
       <SectionCard title={t("admin.oversight.requestsByHour")} description="Asia/Colombo">
         {hourlyData.length > 0 ? (

@@ -188,3 +188,50 @@ export type ConsentLogRow = {
   items: string[];
   status: string;
 };
+
+export type ImpactByKind = {
+  kind: string;
+  label: string;
+  visits_per_request: number;
+  assumption: string;
+  completed: number | null;
+  trips_avoided: number | null;
+};
+
+export type ImpactDecisionTime = {
+  kind: string;
+  label: string;
+  count: number | null;
+  median_minutes: number | null;
+};
+
+export type ImpactReport = {
+  min_count: number;
+  generated_at: string;
+  office_trips_avoided: {
+    total: number | null;
+    requests_completed: number | null;
+    by_kind: ImpactByKind[];
+  };
+  time_to_decision: ImpactDecisionTime[];
+  one_tap: {
+    confirmed: number | null;
+    offered: number | null;
+    rate: number | null;
+  };
+  languages: {
+    total_chats: number | null;
+    sinhala_tamil_chats: number | null;
+    sinhala_tamil_share: number | null;
+    by_language: {
+      si: number | null;
+      ta: number | null;
+      en: number | null;
+    };
+  };
+  reminders: {
+    sent: number | null;
+    answered: number | null;
+    rate: number | null;
+  };
+};

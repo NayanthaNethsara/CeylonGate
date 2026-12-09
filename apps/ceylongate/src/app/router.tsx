@@ -30,6 +30,12 @@ export const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import("@/views/consent/consent-page")).ConsentPage }),
   },
   {
+    path: "/impact",
+    lazy: async () => ({
+      Component: (await import("@/views/public/impact-page")).PublicImpactPage,
+    }),
+  },
+  {
     element: <RequireAuth />,
     children: [
       {

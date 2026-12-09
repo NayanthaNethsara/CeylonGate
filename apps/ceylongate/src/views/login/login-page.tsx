@@ -82,6 +82,14 @@ export function LoginPage() {
             />
             <BrandText>{t("login.privacyNote")}</BrandText>
           </p>
+          <p className="text-xs text-muted-foreground">
+            <Link
+              to="/impact"
+              className="font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              {t("impact.publicLink")}
+            </Link>
+          </p>
         </div>
       </AuthCard>
     </AuthLayout>

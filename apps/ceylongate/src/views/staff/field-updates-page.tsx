@@ -1,13 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import {
-  Loader2Icon,
-  MessagesSquareIcon,
-  PlusIcon,
-  SendHorizontalIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { KeyValueList } from "@/components/section-card";
 import { Note } from "@/components/typography";
@@ -55,7 +46,27 @@ const STATUS_LABEL_KEYS: Record<StateChangeRecord["status"], TranslationKey> = {
   replaced: "staff.updates.statusReplaced",
   confirmed: "staff.updates.statusConfirmed",
   cancelled: "staff.updates.statusCancelled",
+  answered: "staff.updates.statusAnswered",
 };
+
+// The assistant's steps the officer sees; checks and guardrails stay out of the way.
+const STEP_LABEL_KEYS: Record<string, TranslationKey> = {
+  "wildlife.park_status": "staff.updates.step.wildlife.park_status",
+  "wildlife.block_bookings": "staff.updates.step.wildlife.block_bookings",
+  "wildlife.closure_effect": "staff.updates.step.wildlife.closure_effect",
+  "wildlife.pending_refunds": "staff.updates.step.wildlife.pending_refunds",
+  "railways.train_runs": "staff.updates.step.railways.train_runs",
+  "railways.cancellation_effect": "staff.updates.step.railways.cancellation_effect",
+  "railways.network_summary": "staff.updates.step.railways.network_summary",
+  "draft.set_change": "staff.updates.step.draft.set_change",
+  "draft.remove_change": "staff.updates.step.draft.remove_change",
+  "draft.discard": "staff.updates.step.draft.discard",
+};
+
+/** Statuses worth a badge: an answer or an open draft needs none. */
+function settled(status: StateChangeRecord["status"]): boolean {
+  return status !== "draft" && status !== "answered";
+}
 
 const DATED_ACTIONS = new Set<ParsedChange["action"]>([
   "close_block",
@@ -71,7 +82,10 @@ const STOPPING_ACTIONS = new Set<ParsedChange["action"]>([
   "delay_run",
 ]);
 
-/** Field updates: the officer tells the assistant what changed; it drafts, they confirm. */
+/**
+ * Field updates: the officer tells the assistant what changed or asks about their park or
+ * trains. It looks things up and keeps a draft; only the officer's Confirm publishes.
+ */
 export function FieldUpdatesPage() {
   const { t, formatDate, formatDateTime, localizeApiError } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -178,7 +192,21 @@ export function FieldUpdatesPage() {
     return `${dated}${detail}`;
   }
 
-  const latestId = messages.at(-1)?.id;
+  // The draft still open in this conversation; later questions leave it in place.
+  const openDraftId = messages.findLast(
+    (record) => record.status === "draft" && record.changes.length > 0,
+  )?.id;
+
+  function stepsLine(record: StateChangeRecord): string | null {
+    const labels = record.steps
+      .filter((step) => step.status === "ok" && STEP_LABEL_KEYS[step.tool])
+      .map((step) => {
+        const label = t(STEP_LABEL_KEYS[step.tool]);
+        return step.detail && !step.tool.startsWith("draft.") ? `${label} (${step.detail})` : label;
+      });
+    const unique = [...new Set(labels)];
+    return unique.length ? t("staff.updates.checked", { steps: unique.join(" · ") }) : null;
+  }
 
   function renderDraft(record: StateChangeRecord) {
     const changes = changesOf(record);
@@ -208,11 +236,11 @@ export function FieldUpdatesPage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
+                  size="xs"
                   aria-label={t("staff.updates.removeChange")}
                   onClick={() => editChange(record, index, null)}
                 >
-                  <XIcon aria-hidden="true" />
+                  {t("staff.updates.remove")}
                 </Button>
               </div>
               {DATED_ACTIONS.has(change.action) && (
@@ -302,7 +330,6 @@ export function FieldUpdatesPage() {
           )}
           {record.warnings.length > 0 && (
             <Alert variant="destructive">
-              <TriangleAlertIcon aria-hidden="true" />
               <AlertTitle>{t("staff.updates.checkTitle")}</AlertTitle>
               <AlertDescription>
                 <ul className="list-disc pl-4">
@@ -326,7 +353,6 @@ export function FieldUpdatesPage() {
             onClick={() => confirmChange.mutate({ id: record.id, changes })}
             disabled={confirmChange.isPending || actionable === 0}
           >
-            {confirmChange.isPending && <Loader2Icon className="animate-spin" aria-hidden="true" />}
             {t("staff.command.confirmAndPublish")}
           </Button>
           <Button
@@ -344,54 +370,46 @@ export function FieldUpdatesPage() {
   }
 
   function renderAssistant(record: StateChangeRecord) {
-    const isOpenDraft =
-      record.status === "draft" && record.id === latestId && record.changes.length > 0;
     const said =
       record.reply ??
       (record.changes.length > 0
         ? record.changes.map((item) => item.interpretation).join(" ")
         : (record.message ?? t("staff.command.rephraseFallback")));
+    const steps = stepsLine(record);
     return (
-      <div className="flex gap-3">
-        <div
-          aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center border border-border bg-muted text-foreground"
-        >
-          <SparklesIcon className="size-4" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">{t("staff.updates.assistant")}</span>
-            {record.status !== "draft" && (
-              <Badge variant={record.status === "confirmed" ? "default" : "secondary"}>
-                {t(STATUS_LABEL_KEYS[record.status])}
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">{said}</p>
-          {isOpenDraft && renderDraft(record)}
-          {record.status === "confirmed" && record.changes.length > 0 && (
-            <div className="flex flex-col gap-1 border-l-2 border-primary pl-3 text-sm text-muted-foreground">
-              <ul className="flex flex-col gap-1">
-                {record.changes.map((change, index) => (
-                  <li key={`${change.target}-${index}`}>{changeLabel(change)}</li>
-                ))}
-              </ul>
-              {record.published_at && (
-                <span className="text-xs">
-                  {t("staff.updates.publishedAt", { time: formatDateTime(record.published_at) })}
-                </span>
-              )}
-            </div>
+      <div className="flex flex-col gap-2 pr-10">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">{t("staff.updates.assistant")}</span>
+          {settled(record.status) && (
+            <Badge variant={record.status === "confirmed" ? "default" : "secondary"}>
+              {t(STATUS_LABEL_KEYS[record.status])}
+            </Badge>
           )}
         </div>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">{said}</p>
+        {steps && <p className="text-xs text-muted-foreground">{steps}</p>}
+        {record.id === openDraftId && renderDraft(record)}
+        {record.status === "confirmed" && record.changes.length > 0 && (
+          <div className="flex flex-col gap-1 border-l-2 border-primary pl-3 text-sm text-muted-foreground">
+            <ul className="flex flex-col gap-1">
+              {record.changes.map((change, index) => (
+                <li key={`${change.target}-${index}`}>{changeLabel(change)}</li>
+              ))}
+            </ul>
+            {record.published_at && (
+              <span className="text-xs">
+                {t("staff.updates.publishedAt", { time: formatDateTime(record.published_at) })}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   }
 
   function renderOfficer(message: string, when?: string) {
     return (
-      <div className="flex flex-col items-end gap-1 pl-10">
+      <div className="flex flex-col items-end gap-1 pl-16">
         <span className="text-xs text-muted-foreground">
           {t("staff.updates.you")}
           {when ? ` · ${formatDateTime(when)}` : ""}
@@ -419,7 +437,7 @@ export function FieldUpdatesPage() {
               <span className="truncate text-sm font-semibold text-foreground">
                 {activeConversation?.title ?? t("staff.updates.newConversation")}
               </span>
-              {activeConversation && (
+              {activeConversation && settled(activeConversation.status) && (
                 <Badge
                   variant={activeConversation.status === "confirmed" ? "default" : "secondary"}
                 >
@@ -434,7 +452,6 @@ export function FieldUpdatesPage() {
                 size="sm"
                 onClick={() => openConversation(null)}
               >
-                <PlusIcon aria-hidden="true" />
                 {t("staff.updates.newConversation")}
               </Button>
             )}
@@ -443,10 +460,7 @@ export function FieldUpdatesPage() {
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 px-4 py-6">
               {messages.length === 0 && !pendingText && (!conversationId || !thread.isPending) && (
-                <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center">
-                  <div className="flex size-11 items-center justify-center border border-border bg-muted">
-                    <MessagesSquareIcon className="size-5 text-foreground" aria-hidden="true" />
-                  </div>
+                <div className="m-auto flex max-w-md flex-col items-center gap-2 text-center">
                   <p className="text-base font-semibold text-foreground">
                     {t("staff.updates.emptyTitle")}
                   </p>
@@ -466,11 +480,13 @@ export function FieldUpdatesPage() {
               {pendingText && (
                 <div className="flex flex-col gap-4">
                   {renderOfficer(pendingText)}
-                  <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                    <div className="flex size-8 items-center justify-center border border-border bg-muted">
-                      <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-                    </div>
-                    {t("staff.updates.drafting")}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-foreground">
+                      {t("staff.updates.assistant")}
+                    </span>
+                    <span className="animate-pulse text-sm text-muted-foreground">
+                      {t("staff.updates.drafting")}
+                    </span>
                   </div>
                 </div>
               )}
@@ -504,15 +520,10 @@ export function FieldUpdatesPage() {
                 />
                 <Button
                   type="submit"
-                  size="icon"
-                  aria-label={t("staff.updates.send")}
+                  size="sm"
                   disabled={interpret.isPending || text.trim().length < 3}
                 >
-                  {interpret.isPending ? (
-                    <Loader2Icon className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <SendHorizontalIcon aria-hidden="true" />
-                  )}
+                  {t("staff.updates.send")}
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">{t("staff.updates.composerHint")}</p>
@@ -547,7 +558,6 @@ export function FieldUpdatesPage() {
                 className="w-full"
                 onClick={() => openConversation(null)}
               >
-                <PlusIcon aria-hidden="true" />
                 {t("staff.updates.newConversation")}
               </Button>
               {(conversations.data?.length ?? 0) > 0 ? (
@@ -575,9 +585,11 @@ export function FieldUpdatesPage() {
                         </ItemTitle>
                         <ItemDescription className="flex items-center gap-2">
                           <span>{formatDateTime(item.updated_at)}</span>
-                          <Badge variant={item.status === "confirmed" ? "default" : "secondary"}>
-                            {t(STATUS_LABEL_KEYS[item.status])}
-                          </Badge>
+                          {item.status !== "answered" && (
+                            <Badge variant={item.status === "confirmed" ? "default" : "secondary"}>
+                              {t(STATUS_LABEL_KEYS[item.status])}
+                            </Badge>
+                          )}
                         </ItemDescription>
                       </ItemContent>
                     </Item>

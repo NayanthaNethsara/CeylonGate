@@ -91,8 +91,11 @@ export type StateChangeRecord = {
   conversation_id: string | null;
   raw_text: string;
   language: string;
-  /** `replaced`: a later message in the conversation redrafted it. */
-  status: "draft" | "replaced" | "confirmed" | "cancelled";
+  /**
+   * `replaced`: a later message in the conversation redrafted it.
+   * `answered`: the assistant replied without drafting anything.
+   */
+  status: "draft" | "replaced" | "confirmed" | "cancelled" | "answered";
   changes: ParsedChange[];
   effects: { target: string; total: number; partner: number; citizen: number }[];
   source: string;
@@ -100,6 +103,8 @@ export type StateChangeRecord = {
   /** The assistant's answer, in the language the officer wrote in. */
   reply: string | null;
   warnings: string[];
+  /** What the assistant looked up or changed to answer. */
+  steps: { tool: string; status: "ok" | "error"; detail: string }[];
   officer_name: string | null;
   created_at: string;
   published_at: string | null;

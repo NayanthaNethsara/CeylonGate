@@ -19,6 +19,7 @@ import {
 } from "@/lib/queries";
 import { CitizenLayout } from "@/views/citizen/citizen-layout";
 import { ModifyBookingSheet } from "@/views/citizen/modify-booking-sheet";
+import { RequestsCard } from "@/views/citizen/requests-card";
 
 function BookingQr({ value }: { value: string }) {
   return (
@@ -250,6 +251,8 @@ export function BookingsPage() {
           </section>
 
           <aside className="flex min-w-0 flex-col gap-4">
+            <RequestsCard />
+
             <SectionCard title={t("bookings.parkUpdatesTitle")}>
               {closures.length > 0 ? (
                 <div className="flex flex-col gap-2">

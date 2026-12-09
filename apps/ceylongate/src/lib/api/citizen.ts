@@ -104,6 +104,24 @@ export type CitizenGroupSafariRequest = {
   completed_at: string | null;
 };
 
+/** A request that waits on a warden or on the citizen (`GET /citizen/requests`). */
+export type CitizenRequest = {
+  id: string;
+  kind: "group_permit" | "refund";
+  ref: string;
+  title: string;
+  state: string;
+  waiting_on: "officer" | "citizen" | "none";
+  status_message: string;
+  detail: Record<string, unknown>;
+  /** The latest update, in the language the citizen used when they sent the request. */
+  note: string | null;
+  unread: boolean;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+};
+
 export type CitizenManualBookResult = {
   ref: string;
   booking_id: string;

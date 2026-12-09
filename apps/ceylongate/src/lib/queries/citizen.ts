@@ -7,6 +7,7 @@ import type {
   CitizenPark,
   CitizenProfile,
   CitizenReply,
+  CitizenRequest,
   CitizenSafariSlot,
   CitizenSessionSummary,
   CitizenSessionView,
@@ -23,7 +24,7 @@ import { useAccessToken, useAction, useApi, useApiPages, useIdToken } from "./co
 export const useCitizenTurn = () =>
   useAction<{ message: string; language: string; session_id?: string }, CitizenReply>(
     (body) => ({ path: "/citizen/turn", body }),
-    ["citizen-bookings", "citizen-notifications", "citizen-sessions"],
+    ["citizen-bookings", "citizen-notifications", "citizen-sessions", "citizen-requests"],
   );
 export const useTranscribeCitizenVoice = () =>
   useAction<
@@ -75,7 +76,13 @@ export const useConfirmPending = () =>
     ({ sessionId, bookingId }) => ({
       path: `/citizen/sessions/${sessionId}/pending/${bookingId}/confirm`,
     }),
-    ["citizen-bookings", "data-log", "citizen-notifications", "citizen-session"],
+    [
+      "citizen-bookings",
+      "data-log",
+      "citizen-notifications",
+      "citizen-session",
+      "citizen-requests",
+    ],
   );
 export const useCancelPending = () =>
   useAction<{ sessionId: string; bookingId: string }>(
@@ -216,7 +223,16 @@ export const useCancelBooking = () =>
 export const useRequestClosureRefund = () =>
   useAction<{ id: string }>(
     ({ id }) => ({ path: `/citizen/bookings/${id}/decline-alternative` }),
-    ["citizen-bookings", "data-log"],
+    ["citizen-bookings", "data-log", "citizen-requests"],
+  );
+export const useCitizenRequests = () =>
+  useApi<CitizenRequest[]>(["citizen-requests"], "/citizen/requests", "portal", "live");
+export const useMarkCitizenRequestsSeen = () =>
+  useAction<void>(() => ({ path: "/citizen/requests/read" }), ["citizen-requests"]);
+export const useForgetCitizenAssistant = () =>
+  useAction<void>(
+    () => ({ path: "/citizen/memory", method: "DELETE" }),
+    ["citizen-sessions", "citizen-session", "citizen-requests"],
   );
 export const useDataLog = (actor: DataLogActorFilter = "all") =>
   useApiPages<DataLogPage>(

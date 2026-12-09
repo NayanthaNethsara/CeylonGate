@@ -30,6 +30,8 @@ class HotelSettings(BaseSettings):
 
     model: str = "gemma-4-31b-it"
     google_api_key: str = ""
+    watch_events: bool = True
+    fleet_pickup: str = "Cinnamon Citadel"
 
     @property
     def wso2_jwks_url(self) -> str:

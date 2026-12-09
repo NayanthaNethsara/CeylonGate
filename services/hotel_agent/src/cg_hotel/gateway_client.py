@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
@@ -21,9 +22,9 @@ def use_gateway_transport(
     _mcp_client_factory = mcp_client_factory
 
 
-def _client() -> httpx.AsyncClient:
+def _client(timeout: float | None = 30.0) -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        base_url=get_settings().gateway_url, timeout=30.0, transport=_transport
+        base_url=get_settings().gateway_url, timeout=timeout, transport=_transport
     )
 
 
@@ -273,3 +274,46 @@ async def a2a_get_task(task_id: str, token: str) -> dict[str, Any]:
     if "error" in payload:
         raise HotelError("UPSTREAM_ERROR", str(payload["error"].get("message", "A2A error")))
     return payload
+
+
+def parse_sse(lines: list[str]) -> tuple[str | None, dict[str, Any] | None]:
+    """One SSE frame to (event id, event). The gateway sends the whole event as JSON data."""
+    event_id = None
+    data_lines = []
+    for line in lines:
+        if line.startswith("id:"):
+            event_id = line[3:].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+    if not data_lines:
+        return event_id, None
+    try:
+        event = json.loads("\n".join(data_lines))
+    except json.JSONDecodeError:
+        return event_id, None
+    return event_id, event if isinstance(event, dict) else None
+
+
+async def stream_events(
+    last_event_id: str | None, on_open: Callable[[], None] | None = None
+) -> AsyncIterator[tuple[str | None, dict[str, Any]]]:
+    """Public and own events from the gateway's partner stream, with Last-Event-ID resume."""
+    headers = {"Authorization": f"Bearer {await agent_token()}"}
+    if last_event_id:
+        headers["Last-Event-ID"] = last_event_id
+    async with _client(timeout=None) as client:
+        async with client.stream("GET", "/events", headers=headers) as response:
+            if not response.is_success:
+                await response.aread()
+                _raise_from_response(response)
+            if on_open:
+                on_open()
+            frame: list[str] = []
+            async for line in response.aiter_lines():
+                if line:
+                    frame.append(line)
+                    continue
+                event_id, event = parse_sse(frame)
+                frame = []
+                if event is not None:
+                    yield event_id, event

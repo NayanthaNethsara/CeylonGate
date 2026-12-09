@@ -24,6 +24,7 @@ os.environ["HOTEL_AGENT_SECRET"] = ""
 os.environ["HOTEL_WEB_CLIENT_ID"] = "cinnamon-web"
 os.environ["HOTEL_LOCAL_JWT_SECRET"] = os.environ["LOCAL_JWT_SECRET"]
 os.environ["HOTEL_GOOGLE_API_KEY"] = ""
+os.environ["HOTEL_WATCH_EVENTS"] = "false"
 os.environ["WSO2_CEYLONGATE_CLIENT_ID"] = "ceylongate-web"
 os.environ["WSO2_STAFF_CLIENT_ID"] = ""
 os.environ["STAFF_MFA_REQUIRED"] = "true"

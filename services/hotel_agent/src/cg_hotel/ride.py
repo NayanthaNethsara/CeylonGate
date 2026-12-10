@@ -10,7 +10,8 @@ from cg_hotel.ai import generate_structured
 
 PROMPT = (Path(__file__).parent / "prompts" / "ride_request.md").read_text()
 
-RideKind = Literal["station", "safari"]
+RideKind = Literal["station", "safari", "transfer", "meet"]
+AskedKind = Literal["station", "safari"]
 Session = Literal["morning", "afternoon"]
 
 PARKS = ("yala", "udawalawe", "wilpattu", "minneriya")
@@ -41,7 +42,7 @@ MONTH = r"(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")"
 
 
 class RideRequestUpdate(BaseModel):
-    kind: RideKind | None = None
+    kind: AskedKind | None = None
     train_no: str | None = Field(default=None, pattern=r"^\d{4}$")
     park: str | None = None
     block: int | None = Field(default=None, ge=1, le=5)
@@ -61,6 +62,10 @@ class RideRequest:
     session: Session = "morning"
     pickup: str | None = None
     riders: int = 1
+    # A transfer leaves at pickup_time and goes to destination. A meet waits at the
+    # destination station of train_no and leaves when the train arrives.
+    destination: str | None = None
+    pickup_time: str | None = None
 
     def merged(self, update: RideRequestUpdate) -> "RideRequest":
         changes = {key: value for key, value in update.model_dump().items() if value is not None}

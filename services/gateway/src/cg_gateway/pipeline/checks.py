@@ -152,8 +152,10 @@ async def consent(session: AsyncSession, ctx: CallContext) -> None:
         return
     if not ctx.consent_id:
         raise CGError("CONSENT_REQUIRED", "This action needs the guest's consent")
-    if ctx.principal is None or ctx.principal.kind != "obo":
-        raise CGError("CONSENT_REQUIRED", "Act on behalf of the guest with an OBO token")
+    # The guest's approval on CeylonGate is the delegation. A partner agent may present it
+    # with its own token; an OBO token must also be for the guest who approved.
+    if ctx.principal is None or ctx.principal.kind not in ("obo", "partner_agent"):
+        raise CGError("CONSENT_REQUIRED", "Present the consent with a partner agent token")
     record = await session.get(Consent, ctx.consent_id)
     now = datetime.now(UTC)
     if (
@@ -161,10 +163,11 @@ async def consent(session: AsyncSession, ctx: CallContext) -> None:
         or record.revoked_at is not None
         or _aware(record.expires_at) <= now
         or record.partner_id != ctx.partner_id
-        or record.user_ref != ctx.principal.user_ref
+        or (ctx.principal.kind == "obo" and record.user_ref != ctx.principal.user_ref)
     ):
         raise CGError("CONSENT_INVALID", "The consent is missing, expired or not for this caller")
     ctx.consent = record
+    ctx.consent_user_ref = record.user_ref
     if not ctx.action.booking and ctx.action.name.endswith(("cancel_booking", "cancel_permit")):
         return
     index = next(

@@ -121,10 +121,11 @@ async def test_consent_flow_books_and_enforces_limits(gateway: Gateway) -> None:
 
     missing = await gateway.tool("railways.book_seats", obo, {"run_id": RUN, "travellers": tokens})
     assert missing["error"] == "CONSENT_REQUIRED"
-    agent_only = await gateway.tool(
-        "railways.book_seats", agent, {"run_id": RUN, "travellers": tokens}, consent
+    other_partner = await gateway.partner_token("cl_test_agent", "test-dev-secret")
+    not_theirs = await gateway.tool(
+        "railways.book_seats", other_partner, {"run_id": RUN, "travellers": tokens}, consent
     )
-    assert agent_only["error"] == "CONSENT_REQUIRED"
+    assert not_theirs["error"] == "CONSENT_INVALID"
     other_guest = await gateway.obo_token(guest_token("someone.else"), agent)
     wrong_user = await gateway.tool(
         "railways.book_seats", other_guest, {"run_id": RUN, "travellers": tokens}, consent
@@ -146,6 +147,25 @@ async def test_consent_flow_books_and_enforces_limits(gateway: Gateway) -> None:
         "railways.book_seats", obo, {"run_id": RUN, "travellers": tokens[:1]}, consent
     )
     assert reused["error"] == "CONSENT_EXCEEDED"
+
+
+async def test_partner_agent_books_with_the_guests_approval(gateway: Gateway) -> None:
+    """The guest's approval on CeylonGate is the delegation: the partner presents it with its
+    own token, and the gateway still acts for the guest who approved."""
+    agent = await gateway.partner_token(*HILL)
+    consent, tokens = await consent_for(gateway, agent, [TRAIN_ITEM], FAMILY, guest_token())
+    booked = await gateway.tool(
+        "railways.book_seats", agent, {"run_id": RUN, "travellers": tokens}, consent
+    )
+    assert booked["seats"] == 3 and booked["fee_lkr"] == 50
+    reused = await gateway.tool(
+        "railways.book_seats", agent, {"run_id": RUN, "travellers": tokens}, consent
+    )
+    assert reused["error"] == "CONSENT_EXCEEDED"
+    no_consent = await gateway.tool(
+        "railways.book_seats", agent, {"run_id": RUN, "travellers": tokens}
+    )
+    assert no_consent["error"] == "CONSENT_REQUIRED"
 
 
 async def test_partner_cannot_take_citizen_quota(gateway: Gateway) -> None:

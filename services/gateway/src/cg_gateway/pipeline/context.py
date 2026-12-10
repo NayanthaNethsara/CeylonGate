@@ -117,6 +117,8 @@ class CallContext:
     partner: Partner | None = None
     credential: PartnerCredential | None = None
     consent: Consent | None = None
+    # Copied out of the consent row, so a refusal can still audit it after the rollback.
+    consent_user_ref: str | None = None
     consent_item: int | None = None
     traveller_ids: list[str] = field(default_factory=list)
     traveller_refs: list[str] = field(default_factory=list)
@@ -130,6 +132,13 @@ class CallContext:
     @property
     def partner_id(self) -> str | None:
         return self.principal.partner_id if self.principal else None
+
+    @property
+    def on_behalf_of(self) -> str | None:
+        """The citizen the call acts for: the OBO subject, else whoever approved the consent."""
+        if self.principal is not None and self.principal.user_ref:
+            return self.principal.user_ref
+        return self.consent_user_ref
 
     @property
     def actor(self) -> tuple[str, str]:

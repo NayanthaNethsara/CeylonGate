@@ -237,6 +237,14 @@
       linear-gradient(to bottom, var(--wash-top), var(--wash-bottom) 55%);
   }
 
+  /* Sign-in hero: ink with a low copper sun, the brand mark's light. */
+  .login-hero {
+    background:
+      radial-gradient(70% 55% at 85% 105%, rgb(217 138 90 / 0.55), transparent 70%),
+      radial-gradient(50% 40% at 10% 0%, rgb(243 195 154 / 0.16), transparent 70%),
+      linear-gradient(160deg, #241c18 0%, #1c1714 55%, #2a1a12 100%);
+  }
+
   /* Ivory card with soft warm shadow, like the reference's search pill. */
   .hotel-card {
     background: var(--card);

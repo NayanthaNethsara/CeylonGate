@@ -6,6 +6,7 @@ import { FleetBookPage } from "@/views/fleet-book-page";
 import { FleetFeedPage } from "@/views/fleet-feed-page";
 import { FleetRideDetailPage } from "@/views/fleet-ride-detail-page";
 import { FleetRidesPage } from "@/views/fleet-rides-page";
+import { LoginPage } from "@/views/login-page";
 
 export const router = createBrowserRouter([
   {
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: "fleet/feed", element: <FleetFeedPage /> },
     ],
   },
+  { path: "/login", element: <LoginPage /> },
   { path: "/api/auth/callback", element: <CallbackPage /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);

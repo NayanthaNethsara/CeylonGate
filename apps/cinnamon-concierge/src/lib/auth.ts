@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import { startDemoSession } from "@/lib/api";
 
 /**
- * Guest sign-in. Cinnamon keeps no guest accounts: the hotel agent signs a short-lived session
- * for its one demo guest. The token lives in this tab only (sessionStorage) and is dropped on
+ * Guest sign-in. Cinnamon keeps no guest accounts: testers use the one username and password
+ * the hotel agent is configured with, and it signs a short-lived session for the demo guest. The token lives in this tab only (sessionStorage) and is dropped on
  * sign-out, on expiry, or when the agent answers 401.
  */
 export interface StoredAuth {
@@ -73,8 +73,8 @@ export function clearStoredAuth(): void {
   window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
-export async function signInDemoGuest(passcode: string): Promise<StoredAuth> {
-  const session = await startDemoSession(passcode);
+export async function signInDemoGuest(username: string, password: string): Promise<StoredAuth> {
+  const session = await startDemoSession(username, password);
   const stored: StoredAuth = {
     accessToken: session.access_token,
     subject: session.subject,

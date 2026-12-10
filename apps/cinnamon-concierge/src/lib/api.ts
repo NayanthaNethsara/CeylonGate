@@ -201,12 +201,6 @@ async function apiCall<T>(
   return (payload ?? {}) as T;
 }
 
-export interface DemoGuest {
-  name: string;
-  email: string;
-  passcode_required: boolean;
-}
-
 export interface DemoSession {
   access_token: string;
   expires_in: number;
@@ -214,12 +208,10 @@ export interface DemoSession {
   name: string;
 }
 
-export function fetchDemoGuest(): Promise<DemoGuest> {
-  return apiCall<DemoGuest>("/api/concierge/demo-login", null);
-}
-
-export function startDemoSession(passcode: string): Promise<DemoSession> {
-  return apiCall<DemoSession>("/api/concierge/demo-login", null, { body: { passcode } });
+export function startDemoSession(username: string, password: string): Promise<DemoSession> {
+  return apiCall<DemoSession>("/api/concierge/demo-login", null, {
+    body: { username, password },
+  });
 }
 
 export function sendConciergeMessage(

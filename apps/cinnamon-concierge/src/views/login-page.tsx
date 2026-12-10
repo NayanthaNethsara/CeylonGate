@@ -3,6 +3,7 @@ import {
   BedDoubleIcon,
   CarFrontIcon,
   KeyRoundIcon,
+  UserRoundIcon,
   Loader2Icon,
   ShieldCheckIcon,
   TrainFrontIcon,
@@ -12,7 +13,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { HorizonMark } from "@/components/app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ApiError, fetchDemoGuest, type DemoGuest } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { signInDemoGuest, useStoredAuth } from "@/lib/auth";
 
 const PROMISES: { icon: LucideIcon; title: string; body: string }[] = [
@@ -44,43 +45,33 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
-  const passcodeId = useId();
-  const [guest, setGuest] = useState<DemoGuest | null>(null);
-  const [passcode, setPasscode] = useState("");
+  const usernameId = useId();
+  const passwordId = useId();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Sign in · Cinnamon Life Concierge";
-    let live = true;
-    fetchDemoGuest()
-      .then((found) => live && setGuest(found))
-      .catch((err: unknown) => {
-        if (live) setError(err instanceof Error ? err.message : "The concierge is not reachable.");
-      });
-    return () => {
-      live = false;
-    };
   }, []);
 
   if (auth) {
     return <Navigate to={next} replace />;
   }
 
-  const name = guest?.name ?? "the demo guest";
-
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await signInDemoGuest(passcode.trim());
-      setPasscode("");
+      await signInDemoGuest(username.trim(), password);
+      setPassword("");
       void navigate(next, { replace: true });
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 401
-          ? "That passcode is not right. Check it and try again."
+          ? "Incorrect username or password. Check the tester login you were given."
           : err instanceof Error
             ? err.message
             : "Sign-in failed. Please try again.",
@@ -146,58 +137,67 @@ export function LoginPage() {
           )}
 
           <form className="flex flex-col gap-4" onSubmit={(event) => void signIn(event)}>
-            <div className="flex items-center gap-3 rounded-2xl border border-border/60 bg-background/60 px-4 py-3">
-              <span
-                aria-hidden="true"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
-              >
-                {(guest?.name ?? "G").slice(0, 1)}
-              </span>
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate font-semibold">{guest?.name ?? "Demo guest"}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {guest ? `${guest.email} · demo account` : "Loading the demo account…"}
-                </span>
-              </span>
-            </div>
-
-            {guest?.passcode_required && (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={passcodeId} className="text-sm font-medium">
-                  Demo passcode
-                </label>
-                <div className="relative">
-                  <KeyRoundIcon
-                    className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id={passcodeId}
-                    type="password"
-                    name="passcode"
-                    autoComplete="current-password"
-                    required
-                    maxLength={128}
-                    value={passcode}
-                    onChange={(event) => setPasscode(event.target.value)}
-                    className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-                  />
-                </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={usernameId} className="text-sm font-medium">
+                Username
+              </label>
+              <div className="relative">
+                <UserRoundIcon
+                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  id={usernameId}
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  maxLength={120}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                />
               </div>
-            )}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={passwordId} className="text-sm font-medium">
+                Password
+              </label>
+              <div className="relative">
+                <KeyRoundIcon
+                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  id={passwordId}
+                  type="password"
+                  name="password"
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  maxLength={128}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                />
+              </div>
+            </div>
 
             <Button
               type="submit"
               size="lg"
               className="h-12 rounded-xl"
-              disabled={busy || !guest || (guest.passcode_required && !passcode.trim())}
+              disabled={busy || !username.trim() || !password}
             >
               {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
-              Continue as {name}
+              Sign in
             </Button>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              This is a demo: everyone signs in as the same guest, travelling with Jonas and Lena
-              Müller. Nothing you type here is stored. The session ends when you close the tab.
+              Use the tester login you were given. You plan as the demo guest Anna Müller,
+              travelling with Jonas and Lena. The session ends when you close the tab.
             </p>
           </form>
 

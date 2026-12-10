@@ -70,11 +70,11 @@ flowchart LR
 
 | Kind | How it is recognised | Channel | Used for |
 |---|---|---|---|
-| `partner_agent` | `cg_partner_id` claim, or Asgardeo `aut` of `AGENT`/`APPLICATION` | partner | Read-only MCP tools, consent requests |
-| `obo` | `act.sub` claim (RFC 8693 token exchange: guest token + agent token) | partner | Bookings and A2A tasks for a consenting guest |
+| `partner_agent` | `cg_partner_id` claim, or Asgardeo `aut` of `AGENT`/`APPLICATION` | partner | Read-only MCP tools, consent requests, and bookings and A2A tasks under a consent the guest approved |
+| `obo` | `act.sub` claim (RFC 8693 token exchange: guest token + agent token) | partner | The same, when the partner's guest also signs in to CeylonGate; the consent must be that guest's |
 | `user` | anything else | citizen | Citizens, staff and partner-portal users in the web app |
 
-`AUTH_PROVIDER=wso2` verifies against the Asgardeo JWKS. `AUTH_PROVIDER=local` verifies HS256 tokens signed with `LOCAL_JWT_SECRET`; the gateway then also offers `POST /local/oauth2/token` (client credentials and token exchange) and the portal and hotel agent offer demo sign-in.
+`AUTH_PROVIDER=wso2` verifies against the Asgardeo JWKS. `AUTH_PROVIDER=local` verifies HS256 tokens signed with `LOCAL_JWT_SECRET`; the gateway then also offers `POST /local/oauth2/token` (client credentials and token exchange) and the portal offers demo sign-in. The hotel agent's guests never sign in to CeylonGate: Cinnamon signs its own demo sessions (`services/hotel_agent/README.md`).
 
 ### Binding rules
 
@@ -110,7 +110,7 @@ Every MCP tool call, every partner A2A task and every citizen booking runs `cg_g
 | `service_enabled` | `SERVICE_PAUSED` | Service switch in `gw.service_catalogue` (kill switch for partners and citizens) |
 | `scope` | `SCOPE_MISSING` | Scope on token, partner and key |
 | `idempotency` | (returns the stored result) | A retried booking with the same `Idempotency-Key` from the same partner gets the first result, before consent and limits are re-checked |
-| `consent` | `CONSENT_REQUIRED`, `CONSENT_INVALID`, `CONSENT_EXCEEDED` | Consent ID in `X-CG-Consent`, OBO token for the same guest, unexpired, item matches the action and target, single use, travellers covered, pax and fee within limits |
+| `consent` | `CONSENT_REQUIRED`, `CONSENT_INVALID`, `CONSENT_EXCEEDED` | Consent ID in `X-CG-Consent` from the partner that requested it (with an OBO token, for the same guest), unexpired, item matches the action and target, single use, travellers covered, pax and fee within limits |
 | `rate_limit` | `RATE_LIMITED` | Per-partner token bucket in Redis |
 | `identity_limit` | `IDENTITY_LIMIT` | Per-traveller limits per run and per day across all channels |
 | `quota` | `NO_PARTNER_AVAILABILITY`, `NO_AVAILABILITY`, `RUN_CANCELLED`, `BLOCK_CLOSED` | Citizen reserve: partners cannot take seats or slots held for citizens until the release window |
@@ -132,11 +132,11 @@ sequenceDiagram
   participant W as Gov web app
   participant S as Sandboxes
   H->>GW: railways.search_trains, wildlife.search_slots (agent token)
-  H->>GW: POST /consents/requests (OBO token, items, travellers)
+  H->>GW: POST /consents/requests (agent token, items, travellers)
   GW-->>H: consent_url + traveller tokens (documents sealed, never returned)
   G->>W: open consent_url, sign in, approve
   W->>GW: POST /consents/requests/{id}/approve
-  H->>GW: railways.book_seats (OBO token, X-CG-Consent, traveller tokens)
+  H->>GW: railways.book_seats (agent token, X-CG-Consent, traveller tokens)
   GW->>GW: pipeline checks
   GW->>S: POST /railways/bookings (document numbers)
   GW-->>H: booking, fee_lkr, trace_id

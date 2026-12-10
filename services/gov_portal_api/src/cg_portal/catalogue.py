@@ -74,7 +74,7 @@ class PolicyKey:
 
 POLICIES: dict[str, PolicyKey] = {
     "citizen_quota.wildlife": PolicyKey(
-        "Yala permits kept for citizens",
+        "Safari permits kept for citizens",
         "gateway",
         "citizen_quota.wildlife",
         "wildlife",

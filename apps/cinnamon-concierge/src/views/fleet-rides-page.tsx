@@ -1,16 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertCircleIcon,
   ArrowRightIcon,
   BriefcaseIcon,
+  CarFrontIcon,
   ChevronRightIcon,
   InboxIcon,
+  PlusIcon,
   ShieldCheckIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import { Link } from "react-router";
+import { cn } from "cn";
+import { EmptyState, PageFrame, PageHeader } from "@/components/page-frame";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { listFleetRides } from "@/lib/api";
 import { useStoredAuth } from "@/lib/auth";
 import { useConcierge } from "@/lib/concierge-context";
@@ -27,57 +32,73 @@ export function FleetRidesPage() {
   });
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-2xl font-semibold tracking-tight">My rides</h2>
-          <p className="text-sm text-muted-foreground">
-            Rides you requested and station transfers booked with your Cinnamon trip. Each follows
-            live train and park status.
-          </p>
-        </div>
-        <Link to="/fleet" className={buttonVariants({ size: "sm" })}>
-          Book a ride
-        </Link>
-      </div>
+    <PageFrame>
+      <PageHeader
+        title="My rides"
+        description="Rides you requested and station transfers booked with your Cinnamon trip. Each follows live train and park status."
+        actions={
+          <Link to="/fleet" className={buttonVariants({ size: "sm" })}>
+            <PlusIcon aria-hidden="true" />
+            Book a ride
+          </Link>
+        }
+      />
 
       {!auth && (
-        <Card>
-          <CardContent className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
-            Sign in to view your Cinnamon fleet rides.
+        <EmptyState
+          icon={<ShieldCheckIcon className="size-5" aria-hidden="true" />}
+          title="Sign in to see your rides"
+          action={
             <Button type="button" size="sm" onClick={openSignIn}>
               <ShieldCheckIcon aria-hidden="true" />
               Sign in
             </Button>
-          </CardContent>
-        </Card>
+          }
+        >
+          Sign in to view your Cinnamon fleet rides.
+        </EmptyState>
       )}
 
       {rides.error && (
         <Alert variant="destructive">
+          <AlertCircleIcon aria-hidden="true" />
           <AlertDescription>{rides.error.message}</AlertDescription>
         </Alert>
       )}
 
       {auth && rides.data && rides.data.length === 0 && (
-        <Card>
-          <CardContent className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
-            <InboxIcon className="size-5" aria-hidden="true" />
-            No rides yet. Book a station drop-off, safari transfer, or complete a Cinnamon trip.
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<InboxIcon className="size-5" aria-hidden="true" />}
+          title="No rides yet"
+          action={
+            <Link to="/fleet" className={buttonVariants({ size: "sm", variant: "outline" })}>
+              Book a ride
+            </Link>
+          }
+        >
+          Book a station drop-off, safari transfer, or complete a Cinnamon trip.
+        </EmptyState>
       )}
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2.5">
         {rides.data?.map((ride) => (
-          <li key={ride.ride_id}>
+          <li key={ride.ride_id} className="animate-rise">
             <Link
               to={`/fleet/rides/${ride.ride_id}`}
-              className="group flex items-center justify-between gap-4 border border-border bg-card p-4 transition-colors hover:border-foreground/40"
+              className="group flex items-center gap-4 rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:border-foreground/25 hover:shadow-[0_12px_30px_-18px_oklch(0.25_0.06_266/0.3)] sm:p-5"
             >
-              <span className="flex min-w-0 flex-col gap-1">
+              <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-svc-fleet/10 text-svc-fleet sm:flex">
+                <CarFrontIcon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline" className={RIDE_STATUS_STYLES[ride.status]}>
+                  <span className="text-lg font-semibold tracking-tight tabular-nums">
+                    {ride.pickup_at ?? "No pickup"}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={cn("capitalize", RIDE_STATUS_STYLES[ride.status])}
+                  >
                     {ride.status}
                   </Badge>
                   {ride.booked_by === "concierge" && (
@@ -86,32 +107,31 @@ export function FleetRidesPage() {
                       Booked with trip
                     </Badge>
                   )}
-                  <span className="font-mono text-xs text-muted-foreground">{ride.ride_date}</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                  <span className="tabular-nums">{ride.pickup_at ?? "No pickup"}</span>
-                  <span>· {ride.pickup}</span>
+                  <span>{ride.pickup}</span>
                   <ArrowRightIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   <span>{ride.drop_off}</span>
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {ride.riders} {ride.riders === 1 ? "rider" : "riders"} ·{" "}
-                  {formatLkr(ride.fare_lkr)}
+                  <span className="font-mono">{ride.ride_date}</span> · {ride.riders}{" "}
+                  {ride.riders === 1 ? "rider" : "riders"} · {formatLkr(ride.fare_lkr)}
                 </span>
                 {ride.changes.length > 0 && (
-                  <span className="text-xs text-warning">
+                  <span className="inline-flex items-start gap-1.5 text-xs text-warning">
+                    <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                     {ride.changes[ride.changes.length - 1].message}
                   </span>
                 )}
               </span>
               <ChevronRightIcon
-                className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
                 aria-hidden="true"
               />
             </Link>
           </li>
         ))}
       </ul>
-    </main>
+    </PageFrame>
   );
 }

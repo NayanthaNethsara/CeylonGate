@@ -6,6 +6,11 @@ as ready choices, and sends a message. It fills in what it knows (the permit, th
 block with room) and leaves the decision to the citizen: nothing changes until they tap Confirm
 on one choice, and the other choices are withdrawn when they do.
 
+When the officer undoes it before the citizen acts (the block reopens, the train runs again),
+the request closes as lifted, the choices are withdrawn and the citizen is told their booking
+stands. A late train or a new timetable leaves the booking standing too: the citizen gets a
+note and a message, with nothing to choose.
+
 Rules pick the choices, not the model, so this works when the model is down and the same
 update always gives the same choices.
 """
@@ -18,15 +23,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_portal.citizen_ai.notifications import add_notification
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.requests import (
+    CLOSED_STATES,
     GROUP_PERMIT,
+    LIFTED,
     PARK_CLOSURE,
     TRAIN_CANCELLED,
     apply_update,
+    booking_notice,
     counter_officer,
     list_requests,
     note_text,
     open_request,
     post_chat_note,
+    post_note_to_latest_chat,
+    request_by_ref,
     sms_text,
     tell_counter_officer,
 )
@@ -152,6 +162,61 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
         sms=sms_text(task),
     )
     return task
+
+
+async def tell_booking_notice(session: AsyncSession, data: dict[str, Any]) -> None:
+    """A train the citizen holds a seat on runs late or has a new timetable. The booking stands,
+    so there is nothing to choose: a note in their latest chat and a message."""
+    owner_ref = data["user_ref"]
+    language = await _language(owner_ref, db=session)
+    retimed = data.get("action") == "retime_train"
+    text, sms = booking_notice("retime" if retimed else "delay", language, data)
+    subject = (
+        f"New timetable for train {data['target']}"
+        if retimed
+        else f"Train {data['target']} on {data['service_date']} is running late"
+    )
+    await post_note_to_latest_chat(owner_ref, text, db=session)
+    add_notification(
+        session,
+        owner_ref,
+        "booking.retimed" if retimed else "booking.delayed",
+        subject,
+        text,
+        ref_id=data.get("ref"),
+        sms=sms,
+    )
+
+
+async def lift_disruption(session: AsyncSession, data: dict[str, Any]) -> CitizenTask | None:
+    """The officer undid a closure or cancellation. If the citizen had not acted on it yet,
+    close the request as lifted, withdraw the choices and tell them their booking stands. A
+    citizen who already moved, cancelled or asked for a refund keeps what they chose."""
+    kind = TRAIN_CANCELLED if data["service"] == "railways" else PARK_CLOSURE
+    external_ref = f"{data['booking_id']}:{data['service_date']}"
+    task = await request_by_ref(kind, external_ref, db=session)
+    if task is None or task.state in CLOSED_STATES:
+        return None
+    lifted = await apply_update(
+        kind=kind,
+        external_ref=external_ref,
+        state=LIFTED,
+        status_message="Lifted by the officer; the booking stands",
+        db=session,
+    )
+    if lifted is None:
+        return None
+    text = note_text(lifted) or lifted.title
+    add_notification(
+        session,
+        lifted.user_ref,
+        "booking.restored",
+        f"No longer affected: {lifted.title}",
+        text,
+        ref_id=data.get("ref"),
+        sms=sms_text(lifted),
+    )
+    return lifted
 
 
 async def prepare_counter_offer(

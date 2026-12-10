@@ -57,6 +57,20 @@ REFUSAL_MESSAGES: dict[str, dict[str, str]] = {
             "உங்கள் சேவை கோரிக்கையை மாற்றி அனுப்பவும்."
         ),
     },
+    "out_of_scope": {
+        "en": (
+            "I can help with train seats, national park safaris, requests waiting on an officer, "
+            "and your own CeylonGate account. What would you like to do?"
+        ),
+        "si": (
+            "මට දුම්රිය ආසන, ජාතික වනෝද්‍යාන සෆාරි, නිලධාරියෙකු වෙත ඇති ඉල්ලීම් සහ ඔබගේ "
+            "CeylonGate ගිණුම සඳහා උදව් කළ හැක. ඔබට කුමක් කිරීමට අවශ්‍යද?"
+        ),
+        "ta": (
+            "ரயில் இருக்கைகள், தேசியப் பூங்கா சஃபாரிகள், அதிகாரியிடம் உள்ள கோரிக்கைகள் மற்றும் "
+            "உங்கள் CeylonGate கணக்கிற்கு என்னால் உதவ முடியும். என்ன செய்ய விரும்புகிறீர்கள்?"
+        ),
+    },
     "validation": {
         "en": "Please enter a valid request under 2,000 characters.",
         "si": "කරුණාකර අක්ෂර 2,000 ට අඩු වලංගු ඉල්ලීමක් ඇතුළත් කරන්න.",

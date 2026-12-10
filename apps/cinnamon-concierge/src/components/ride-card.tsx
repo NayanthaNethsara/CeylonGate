@@ -1,9 +1,9 @@
-import { ArrowRightIcon, BriefcaseIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowRightIcon, BotIcon, BriefcaseIcon, RefreshCwIcon, UserRoundIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Ride } from "@/lib/api";
-import { formatLkr, RIDE_STATUS_STYLES } from "@/lib/fleet";
+import { formatLkr, formatWhen, RIDE_STATUS_STYLES } from "@/lib/fleet";
 
 export function RideCard({
   ride,
@@ -37,6 +37,7 @@ export function RideCard({
         <CardTitle className="text-4xl font-semibold tracking-[-0.03em] tabular-nums">
           {ride.pickup_at ?? "No pickup"}
         </CardTitle>
+        {ride.title && <p className="text-sm font-medium text-foreground">{ride.title}</p>}
         <CardDescription>
           Pickup on {ride.ride_date} · {ride.riders} {ride.riders === 1 ? "rider" : "riders"} ·{" "}
           {formatLkr(ride.fare_lkr)}
@@ -71,6 +72,25 @@ export function RideCard({
             <Fact label="Block" value={ride.park.block_name} />
             <Fact label={`${ride.park.session} gate`} value={ride.park.gate_time} />
           </dl>
+        )}
+
+        {ride.status === "planned" && ride.dispatch_at && (
+          <p className="flex items-start gap-2.5 rounded-xl border border-dashed border-border bg-secondary/60 px-3.5 py-3 text-sm leading-relaxed">
+            <BotIcon className="mt-0.5 size-4 shrink-0 text-brand-ink" aria-hidden="true" />
+            <span>
+              Saved, not dispatched. The fleet agent re-checks the train or park and assigns a
+              driver from <strong className="font-semibold">{formatWhen(ride.dispatch_at)}</strong>.
+            </span>
+          </p>
+        )}
+        {ride.driver && ride.status !== "planned" && ride.status !== "cancelled" && (
+          <p className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/8 px-3.5 py-3 text-sm">
+            <UserRoundIcon className="size-4 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold">{ride.driver}</strong> · {ride.vehicle} ·{" "}
+              <span className="tabular font-mono text-xs">{ride.plate}</span>
+            </span>
+          </p>
         )}
 
         <p className="text-sm leading-relaxed text-muted-foreground">{ride.reply}</p>

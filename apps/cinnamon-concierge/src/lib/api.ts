@@ -2,7 +2,7 @@ import { formatHttpFallback, resolveApiErrorMessage } from "@/lib/errors";
 
 export interface ProtocolTraceItem {
   name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool" | "fleet" | "event";
+  kind: "a2a" | "mcp_resource" | "mcp_tool" | "fleet" | "event" | "agent" | "workflow";
   detail: string;
   status?: "ok" | "error";
 }
@@ -13,8 +13,11 @@ export interface ServiceHealth {
   watching_events?: boolean;
 }
 
+export type Source = "hotel" | "railways" | "wildlife" | "immigration" | "fleet";
+export type Stage = "gather" | "proposed" | "awaiting_consent" | "booking" | "booked";
+
 export interface PlanItem {
-  source: "hotel" | "railways" | "wildlife" | "immigration";
+  source: Source;
   title: string;
   detail: string;
   adapted_note?: string | null;
@@ -30,6 +33,7 @@ export interface ConsentRequestSummary {
 export interface TravellerStatus {
   traveller: string;
   status: string;
+  name?: string | null;
   eta_no?: string | null;
   verified: boolean;
 }
@@ -46,19 +50,96 @@ export interface BookingRecord {
   source: "hotel" | "railways" | "wildlife" | "fleet";
   reference: string;
   summary: string;
-  /** What CeylonGate told us since booking (closure, refund decision). */
-  status?: "booked" | "disrupted" | "refund_requested" | "refund_approved" | "refund_rejected";
+  /** What CeylonGate told us since booking (closure, refund decision), or a planned ride. */
+  status?:
+    "booked" | "planned" | "disrupted" | "refund_requested" | "refund_approved" | "refund_rejected";
   notice?: string | null;
+}
+
+export interface Leg {
+  leg_id: string;
+  source: Source;
+  time: string | null;
+  title: string;
+  detail: string;
+  /** proposed, held, needs_consent, booked, planned, scheduled, rescheduled, later, submitted… */
+  status: string;
+  note?: string | null;
+  price_lkr: number;
+  reference?: string | null;
+  ride_id?: string | null;
+}
+
+export interface TripDay {
+  day: number;
+  date: string | null;
+  title: string;
+  sleep?: string | null;
+  legs: Leg[];
+}
+
+export interface TripBrief {
+  arrival_date: string | null;
+  departure_date: string | null;
+  days: number | null;
+  pax: number | null;
+  interests: string[];
+  pace: string;
+  travel_class: string;
+  trains: boolean;
+  include_eta: boolean;
+}
+
+export interface Estimate {
+  hotel_lkr: number;
+  fleet_lkr: number;
+  government_lkr: number;
+  total_lkr: number;
+}
+
+export interface TripMessage {
+  role: "guest" | "concierge";
+  text: string;
+  kind: "reply" | "update";
+  source?: string | null;
+  tone?: "info" | "success" | "warning";
+  at: number;
+}
+
+export interface AgentJob {
+  job_id: string;
+  kind: "booking" | "government" | "fleet";
+  label: string;
+  state: "running" | "waiting" | "done" | "failed" | "interrupted";
+  detail?: string | null;
+  steps: string[];
+  started_at: number;
+  updated_at: number;
 }
 
 export interface TripStateResponse {
   session_id: string;
+  stage: Stage;
+  title: string;
   reply: string;
+  suggestions: string[];
+  brief: TripBrief;
+  itinerary: TripDay[];
   plan: PlanItem[];
+  estimate: Estimate | null;
   consent?: ConsentRequestSummary | null;
   bookings: BookingRecord[];
   tasks: TaskStatus[];
   tool_trace?: ProtocolTraceItem[];
+  messages: TripMessage[];
+  jobs: AgentJob[];
+}
+
+export interface TripSummary {
+  session_id: string;
+  title: string;
+  stage: Stage;
+  updated_at: number;
 }
 
 export class ApiError extends Error {
@@ -130,6 +211,28 @@ export function sendConciergeMessage(
   });
 }
 
+export function holdConciergeTrip(
+  token: string | null,
+  sessionId: string,
+): Promise<TripStateResponse> {
+  return apiCall<TripStateResponse>(
+    `/api/concierge/sessions/${encodeURIComponent(sessionId)}/hold`,
+    token,
+    { body: {} },
+  );
+}
+
+export function fetchTrip(token: string | null, sessionId: string): Promise<TripStateResponse> {
+  return apiCall<TripStateResponse>(
+    `/api/concierge/sessions/${encodeURIComponent(sessionId)}`,
+    token,
+  );
+}
+
+export function listTrips(token: string | null): Promise<TripSummary[]> {
+  return apiCall<TripSummary[]>("/api/concierge/sessions", token);
+}
+
 export function executeConciergeTrip(
   token: string | null,
   sessionId: string,
@@ -167,7 +270,7 @@ export async function fetchConciergeHealth(): Promise<ServiceHealth> {
   return apiCall<ServiceHealth>("/healthz", null);
 }
 
-export type RideStatus = "scheduled" | "rescheduled" | "cancelled";
+export type RideStatus = "planned" | "scheduled" | "rescheduled" | "cancelled";
 
 export interface TrainView {
   train_no: string;
@@ -212,6 +315,12 @@ export interface Ride {
   trace: ProtocolTraceItem[];
   booked_by: string | null;
   created_at: string;
+  title?: string | null;
+  trip_id?: string | null;
+  dispatch_at?: string | null;
+  driver?: string | null;
+  vehicle?: string | null;
+  plate?: string | null;
 }
 
 export interface GovernmentEvent {

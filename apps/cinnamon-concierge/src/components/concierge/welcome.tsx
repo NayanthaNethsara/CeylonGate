@@ -10,30 +10,36 @@ export type StarterPrompt = {
 };
 
 export function Welcome({
+  name,
   composer,
   starters,
   onPickStarter,
 }: {
+  name: string | null;
   composer: ReactNode;
   starters: StarterPrompt[];
   onPickStarter: (prompt: string) => void;
 }) {
   function pick(prompt: string) {
     onPickStarter(prompt);
-    // Keep the draft visible and return focus so the guest can review, edit and send.
-    requestAnimationFrame(() => document.getElementById("concierge-input")?.focus());
   }
 
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-12 sm:px-8 sm:py-16">
       <div className="flex w-full max-w-3xl animate-rise flex-col gap-10">
         <div className="flex flex-col items-center gap-4 text-center">
+          {name && (
+            <p className="rounded-full bg-brand-soft px-4 py-1.5 text-sm font-medium text-brand-ink">
+              Ayubowan, {name}
+            </p>
+          )}
           <h1 className="max-w-[16ch] text-[clamp(2.4rem,1.6rem+3vw,4rem)] leading-[1.02] font-bold tracking-[-0.035em]">
             Where in Sri Lanka shall we take you?
           </h1>
-          <p className="max-w-[50ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Your Cinnamon concierge plans hotel stays, scenic rail, Yala safaris, transfers and
-            ETAs, all in one conversation.
+          <p className="max-w-[54ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+            Tell me roughly what you'd like. I'll ask a few questions, then plan Cinnamon hotels,
+            our drivers, the hill-country train, Yala safaris and your ETAs, and keep watching them
+            after you book.
           </p>
         </div>
 
@@ -41,7 +47,7 @@ export function Welcome({
 
         <section aria-labelledby="starter-heading" className="flex flex-col gap-4">
           <h2 id="starter-heading" className="text-2xl font-bold tracking-tight">
-            Popular journeys
+            Start with one of these
           </h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {starters.map((starter, index) => {

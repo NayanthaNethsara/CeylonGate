@@ -1,4 +1,5 @@
-import { InfoIcon } from "lucide-react";
+import { HorizonMark } from "@/components/app-sidebar";
+import { ShieldCheckIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,8 @@ export function SignInDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+        <DialogHeader className="gap-3">
+          <HorizonMark className="size-10" />
           <DialogTitle>Sign in to plan your trip</DialogTitle>
           <DialogDescription>
             Sign in so the concierge can plan your itinerary and hold rooms for you.
@@ -35,7 +37,7 @@ export function SignInDialog({
         </DialogHeader>
 
         <Alert>
-          <InfoIcon aria-hidden="true" />
+          <ShieldCheckIcon aria-hidden="true" className="text-success" />
           <AlertDescription>
             Train seats, safari permits and ETA submissions need your approval on CeylonGate before
             anything is booked. The hotel receives booking numbers and outcomes only.

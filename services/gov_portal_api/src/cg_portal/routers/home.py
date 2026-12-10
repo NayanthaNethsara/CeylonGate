@@ -39,12 +39,19 @@ class TeamMember(BaseModel):
     office: str
 
 
+class Stat(BaseModel):
+    """One figure on the officer's home page; the app labels it by key."""
+
+    key: str
+    value: int
+    problem: bool = False
+
+
 class Summary(BaseModel):
     team: list[TeamMember]
     open_tasks: int
-    decided_by_policy_today: int
-    active_closures: int
-    bookings_today: int
+    # The figures that matter for this officer's work, first the work waiting on them.
+    stats: list[Stat]
     notices: list[str]
 
 
@@ -230,24 +237,80 @@ async def _active_closures(staff: Staff) -> int:
         parks = list(PARK_OFFICES)
     else:
         return 0
+    closed = 0
+    for name in parks:
+        closed += sum(1 for block in await _closures(name) if block["status"] == "closed")
+    return closed
+
+
+async def _bookings_today(service: str, park: str | None = None) -> int:
+    """Bookings made today for the service; a park officer counts only their own park."""
+    bookings = await gateway("GET", "/internal/bookings", params={"limit": 200})
+    today = clock.today().isoformat()
     return sum(
-        1 for name in parks for block in await _closures(name) if block["status"] == "closed"
+        1
+        for booking in bookings
+        if booking["created_at"].startswith(today)
+        and booking["service"] == service
+        and (park is None or in_park(booking["target"], park))
     )
+
+
+async def _stats(session: Session, staff: Staff, open_tasks: int) -> list[Stat]:
+    """Figures chosen by what the officer's permissions let them do."""
+    grants = {row.permission: row for row in await permissions_for(session, staff)}
+    decides = grants["decide_case"].qualifier if "decide_case" in grants else None
+    repo = InboxRepository(session)
+    stats = [Stat(key="tasks_waiting", value=open_tasks, problem=open_tasks > 0)]
+    if staff.department_id == "wildlife" and "publish_field_update" in grants:
+        park = park_for_office(staff.office_id)
+        closures = await _active_closures(staff)
+        stats += [
+            Stat(key="bookings_today", value=await _bookings_today("wildlife", park)),
+            Stat(key="active_closures", value=closures, problem=closures > 0),
+        ]
+        if park is not None:
+            refunds = await gateway(
+                "GET", "/internal/wildlife/refunds", params={"status": "pending"}
+            )
+            pending = sum(1 for refund in refunds if in_park(refund.get("block_id"), park))
+            stats.append(Stat(key="refunds_pending", value=pending, problem=pending > 0))
+    elif staff.department_id == "railways" and "publish_field_update" in grants:
+        railways = await gateway("GET", "/internal/railways/summary")
+        disrupted = int(railways.get("delayed_runs", 0)) + int(railways.get("cancelled_runs", 0))
+        stats += [
+            Stat(key="bookings_today", value=await _bookings_today("railways")),
+            Stat(key="runs_disrupted_today", value=disrupted, problem=disrupted > 0),
+        ]
+        if "approve_capacity" in grants:
+            stats.append(
+                Stat(
+                    key="capacity_suggestions",
+                    value=len(await repo.list_suggestions(status="open")),
+                )
+            )
+    elif decides == "eta" or staff.department_id == "immigration":
+        cases = await sovereign("GET", "/internal/stats")
+        stats += [
+            Stat(key="cases_waiting", value=cases["awaiting_officer"]),
+            Stat(key="decided_by_policy", value=cases["auto_approved_today"]),
+            Stat(
+                key="cases_overdue", value=cases["sla_breached"], problem=cases["sla_breached"] > 0
+            ),
+        ]
+    if "manage_partners" in grants:
+        applications = await gateway("GET", "/internal/applications", params={"status": "pending"})
+        stats.append(Stat(key="partner_applications", value=len(applications)))
+    if "approve_policy_change" in grants or "propose_policy_change" in grants:
+        stats.append(
+            Stat(key="policy_changes", value=len(await repo.list_pending_policy_changes()))
+        )
+    return stats[:4]
 
 
 @router.get("/home/summary", response_model=Summary)
 async def summary(staff: CurrentStaff, session: Session) -> Summary:
     tasks = await tasks_for(session, staff)
-    stats = await sovereign("GET", "/internal/stats")
-    bookings = await gateway("GET", "/internal/bookings", params={"limit": 200})
-    today = clock.today().isoformat()
-    service = {"warden": "wildlife", "railways_supervisor": "railways"}.get(staff.role)
-    bookings_today = sum(
-        1
-        for booking in bookings
-        if booking["created_at"].startswith(today)
-        and (service is None or booking["service"] == service)
-    )
     notices = [
         f"Proposed: {change.key} → {change.new_value.get('v')} "
         f"from {change.effective_from.isoformat()}"
@@ -261,8 +324,6 @@ async def summary(staff: CurrentStaff, session: Session) -> Summary:
             TeamMember(name=member.name, role=member.role, office=office) for member, office in team
         ],
         open_tasks=len(tasks),
-        decided_by_policy_today=stats["auto_approved_today"],
-        active_closures=await _active_closures(staff),
-        bookings_today=bookings_today,
+        stats=await _stats(session, staff, len(tasks)),
         notices=notices,
     )

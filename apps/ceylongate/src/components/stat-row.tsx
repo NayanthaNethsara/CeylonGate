@@ -18,7 +18,9 @@ export function StatRow({ stats }: { stats: Stat[] }) {
     <div
       className={cn(
         "grid grid-cols-2 gap-3.5",
-        stats.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
+        { 1: "lg:grid-cols-1", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 5: "lg:grid-cols-5" }[
+          stats.length
+        ] ?? "lg:grid-cols-4",
       )}
     >
       {stats.map((stat) => (

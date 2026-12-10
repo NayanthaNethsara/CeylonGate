@@ -640,7 +640,7 @@ export const ta = {
   "staff.work.needSingular": "இன்று உங்களுக்காக {count} பணி காத்திருக்கிறது.",
   "staff.work.needPlural": "இன்று உங்களுக்காக {count} பணிகள் காத்திருக்கின்றன.",
   "staff.work.tasksWaiting": "காத்திருக்கும் பணிகள்",
-  "staff.work.bookingsToday": "இன்றைய முன்பதிவுகள்",
+  "staff.work.bookingsToday": "இன்று வந்த புதிய முன்பதிவுகள்",
   "staff.work.decidedByPolicy": "இன்று கொள்கையால் முடிவானது",
   "staff.work.activeClosures": "நடப்பில் உள்ள மூடல்கள்",
   "staff.work.waitingTitle": "உங்களுக்காகக் காத்திருக்கிறது",

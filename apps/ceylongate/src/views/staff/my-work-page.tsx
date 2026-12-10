@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/item";
 import { formatRelativeDue, padIndex } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
+import type { HomeStatKey } from "@/lib/api/staff";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { parkBlockRows, trainStatusRows } from "@/lib/park-status";
 import {
@@ -40,6 +41,21 @@ const ROLE_LABEL_KEYS: Record<string, TranslationKey> = {
   dept_admin: "staff.roles.dept_admin",
   platform_admin: "staff.roles.platform_admin",
   auditor: "staff.roles.auditor",
+};
+
+/** Labels for the figures the portal picks for each role. */
+const STAT_LABELS: Record<HomeStatKey, TranslationKey> = {
+  tasks_waiting: "staff.work.tasksWaiting",
+  bookings_today: "staff.work.bookingsToday",
+  active_closures: "staff.work.activeClosures",
+  refunds_pending: "staff.work.stat.refundsPending",
+  runs_disrupted_today: "staff.work.stat.runsDisrupted",
+  capacity_suggestions: "staff.work.stat.capacitySuggestions",
+  cases_waiting: "staff.work.stat.casesWaiting",
+  decided_by_policy: "staff.work.decidedByPolicy",
+  cases_overdue: "staff.work.stat.casesOverdue",
+  partner_applications: "staff.work.stat.partnerApplications",
+  policy_changes: "staff.work.stat.policyChanges",
 };
 
 export function MyWorkPage() {
@@ -101,22 +117,13 @@ export function MyWorkPage() {
       />
 
       <StatRow
-        stats={[
-          { value: String(summary.data?.open_tasks ?? 0), label: t("staff.work.tasksWaiting") },
-          {
-            value: String(summary.data?.bookings_today ?? 0),
-            label: t("staff.work.bookingsToday"),
-          },
-          {
-            value: String(summary.data?.decided_by_policy_today ?? 0),
-            label: t("staff.work.decidedByPolicy"),
-          },
-          {
-            value: String(summary.data?.active_closures ?? 0),
-            label: t("staff.work.activeClosures"),
-            tone: (summary.data?.active_closures ?? 0) > 0 ? "problem" : "default",
-          },
-        ]}
+        stats={(summary.data?.stats ?? [{ key: "tasks_waiting", value: 0, problem: false }]).map(
+          (stat) => ({
+            value: String(stat.value),
+            label: t(STAT_LABELS[stat.key]),
+            tone: stat.problem ? "problem" : "default",
+          }),
+        )}
       />
 
       <SectionCard

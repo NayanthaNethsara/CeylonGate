@@ -85,7 +85,7 @@ export function FleetRidesPage() {
           <li key={ride.ride_id} className="animate-rise">
             <Link
               to={`/fleet/rides/${ride.ride_id}`}
-              className="group flex items-center gap-4 rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:border-foreground/25 hover:shadow-[0_12px_30px_-18px_oklch(0.25_0.06_266/0.3)] sm:p-5"
+              className="group flex items-center gap-4 rounded-2xl border border-border bg-card p-5 shadow-(--card-shadow) transition-all duration-200 hover:border-foreground/25"
             >
               <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-svc-fleet/10 text-svc-fleet sm:flex">
                 <CarFrontIcon className="size-5" aria-hidden="true" />

@@ -58,7 +58,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-6 py-12 text-center">
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-6 py-12 shadow-(--card-shadow) text-center">
       <span className="flex size-11 items-center justify-center rounded-full bg-secondary text-foreground">
         {icon}
       </span>

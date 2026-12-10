@@ -66,7 +66,7 @@ export function FleetBookPage() {
 
       <form
         onSubmit={submit}
-        className="flex flex-col gap-1 rounded-[22px] border border-border bg-card p-2 shadow-[0_1px_2px_oklch(0.25_0.06_266/0.05),0_18px_40px_-20px_oklch(0.25_0.06_266/0.25)] transition-[border-color,box-shadow] focus-within:border-ring dark:shadow-[0_18px_40px_-20px_oklch(0_0_0/0.6)]"
+        className="flex flex-col gap-1 rounded-3xl border border-border bg-card p-2 shadow-(--card-shadow) transition-[border-color,box-shadow] focus-within:border-ring dark:shadow-[0_18px_40px_-20px_oklch(0_0_0/0.6)]"
       >
         <label htmlFor="ride-message" className="sr-only">
           Ride request

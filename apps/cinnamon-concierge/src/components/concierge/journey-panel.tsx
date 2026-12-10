@@ -194,7 +194,7 @@ function LegRow({ leg }: { leg: Leg }) {
         )}
         {leg.note &&
           (adapted && leg.status !== "later" ? (
-            <p className="mt-2 flex gap-2 rounded-lg border border-warning/25 bg-warning/8 px-2.5 py-2 text-xs leading-relaxed text-warning">
+            <p className="mt-2 flex gap-2 rounded-md border border-warning/25 bg-warning/8 px-3 py-2 text-xs leading-relaxed text-warning">
               <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span>
                 <span className="font-semibold">Adjusted · </span>
@@ -224,7 +224,7 @@ function LegRow({ leg }: { leg: Leg }) {
 
 function DayCard({ day }: { day: TripDay }) {
   return (
-    <li className="flex animate-rise flex-col gap-3 rounded-2xl border border-border/70 bg-card/60 p-4">
+    <li className="flex animate-rise flex-col gap-3 rounded-2xl border border-border/70 bg-card/60 p-5">
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-brand-ink uppercase">
@@ -234,7 +234,7 @@ function DayCard({ day }: { day: TripDay }) {
         </div>
       </div>
       {day.legs.length > 0 ? (
-        <ol className="flex flex-col gap-3.5">
+        <ol className="flex flex-col gap-3">
           {day.legs.map((leg) => (
             <LegRow key={leg.leg_id} leg={leg} />
           ))}
@@ -264,7 +264,7 @@ function JobRow({ job }: { job: AgentJob }) {
       <CircleAlertIcon className="size-4 text-destructive" aria-hidden="true" />
     );
   return (
-    <li className="flex gap-3 rounded-xl border border-border bg-card p-3.5">
+    <li className="flex gap-3 rounded-xl border border-border bg-card p-4">
       <span className="mt-0.5">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{job.label}</p>
@@ -296,7 +296,7 @@ function taskTone(state: string) {
 function TaskCard({ task }: { task: TaskStatus }) {
   const active = ACTIVE_TASK_STATES.has(task.state);
   return (
-    <div className="rounded-xl border border-border bg-card p-3.5 text-sm">
+    <div className="rounded-xl border border-border bg-card p-4 text-sm">
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <ServiceNode source="immigration" />
@@ -401,7 +401,7 @@ function ActionCard({
   const total = trip.estimate?.total_lkr ?? 0;
   if (trip.stage === "proposed") {
     return (
-      <section className="flex flex-col gap-3 rounded-2xl border border-brand/40 bg-brand-soft p-4">
+      <section className="flex flex-col gap-3 rounded-2xl border border-brand/40 bg-brand-soft p-5">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-base font-semibold tracking-tight">Like this plan?</h3>
           {total > 0 && <span className="tabular text-sm font-semibold">≈ {formatLkr(total)}</span>}
@@ -410,7 +410,7 @@ function ActionCard({
           I'll hold the rooms and ask CeylonGate for your approval of the trains, safari and ETAs.
           Nothing is booked until you approve.
         </p>
-        <Button type="button" disabled={isHolding} onClick={onHold} className="h-11 rounded-xl">
+        <Button type="button" disabled={isHolding} onClick={onHold} className="h-11">
           {isHolding && <Loader2Icon className="animate-spin" aria-hidden="true" />}
           Hold this trip
         </Button>
@@ -420,7 +420,7 @@ function ActionCard({
   if (trip.stage === "awaiting_consent") {
     const pending = trip.consent?.status !== "approved";
     return (
-      <section className="flex flex-col gap-3 rounded-2xl border border-brand bg-brand-soft p-4">
+      <section className="flex flex-col gap-3 rounded-2xl border border-brand bg-brand-soft p-5">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-semibold tracking-tight">Approve on CeylonGate</h3>
           {trip.consent && (
@@ -443,7 +443,7 @@ function ActionCard({
             href={consentHref}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ className: "h-11 rounded-xl" })}
+            className={buttonVariants({ className: "h-11" })}
           >
             Review and approve
             <ExternalLinkIcon aria-hidden="true" />
@@ -454,7 +454,7 @@ function ActionCard({
           variant={pending ? "outline" : "default"}
           disabled={isExecuting}
           onClick={onCompleteBookings}
-          className="h-11 rounded-xl"
+          className="h-11"
         >
           {isExecuting && <Loader2Icon className="animate-spin" aria-hidden="true" />}
           {pending ? "I've approved, complete bookings" : "Complete bookings"}
@@ -464,7 +464,7 @@ function ActionCard({
   }
   if (trip.stage === "booking") {
     return (
-      <section className="flex items-center gap-3 rounded-2xl border border-brand/40 bg-brand-soft p-4 text-sm">
+      <section className="flex items-center gap-3 rounded-2xl border border-brand/40 bg-brand-soft p-5 text-sm">
         <Loader2Icon className="size-5 shrink-0 animate-spin text-brand-ink" aria-hidden="true" />
         <span>
           <span className="font-semibold">Booking in the background.</span> Keep chatting; I'll post
@@ -475,7 +475,7 @@ function ActionCard({
   }
   if (trip.stage === "booked") {
     return (
-      <section className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/8 p-4 text-sm">
+      <section className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/8 p-5 text-sm">
         <CircleCheckIcon className="size-5 shrink-0 text-success" aria-hidden="true" />
         <span>
           <span className="font-semibold">Your trip is booked.</span> The agents keep watching
@@ -572,7 +572,7 @@ export function JourneyPanel({
           <SectionTitle id="estimate-heading" hint="Estimate">
             What it costs
           </SectionTitle>
-          <dl className="tabular grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-2xl border border-border bg-card p-4 text-sm">
+          <dl className="tabular grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-2xl border border-border bg-card p-5 text-sm">
             <dt className="text-muted-foreground">Cinnamon hotels</dt>
             <dd>{formatLkr(estimate.hotel_lkr)}</dd>
             <dt className="text-muted-foreground">Cinnamon drivers</dt>
@@ -600,7 +600,7 @@ export function JourneyPanel({
                 <div
                   key={booking.reference}
                   className={cn(
-                    "relative flex animate-rise gap-3 overflow-hidden rounded-xl border bg-card p-3.5 text-xs",
+                    "relative flex animate-rise gap-3 overflow-hidden rounded-xl border bg-card p-4 text-xs",
                     booking.notice ? "items-start" : "items-center",
                     booking.status === "disrupted" || booking.status === "refund_rejected"
                       ? "border-destructive/40"

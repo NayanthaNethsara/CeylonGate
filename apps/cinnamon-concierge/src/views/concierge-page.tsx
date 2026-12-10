@@ -213,11 +213,16 @@ export function ConciergePage() {
 
   return (
     <main className="flex min-h-0 flex-1">
-      <section aria-label="Conversation" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* One column the height of the window, like Gemini and Claude: the conversation scrolls
+          at the window edge, the trip bar stays at the top and the composer at the bottom. */}
+      <section
+        aria-label="Conversation"
+        className="scroll-thin relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+      >
         {hasConversation ? (
           <>
             <h1 className="sr-only">Trip planning with the concierge</h1>
-            <div className="flex flex-none items-center justify-between gap-2 border-b border-border/40 px-4 py-2.5 sm:px-6">
+            <div className="glass-bar sticky top-0 z-10 flex flex-none items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
               <span className="truncate rounded-full bg-card/80 px-3 py-1 text-sm font-medium text-foreground shadow-sm max-sm:hidden">
                 {trip?.title ?? "New Sri Lanka trip"}
               </span>
@@ -261,7 +266,7 @@ export function ConciergePage() {
               </span>
             </div>
 
-            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pt-4">
+            <div className="flex-1 pt-4">
               <MessageList
                 messages={messages}
                 pendingMessage={pendingMessage}
@@ -273,11 +278,7 @@ export function ConciergePage() {
               />
             </div>
 
-            <div className="relative shrink-0 px-4 pb-4 sm:px-6">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-background to-transparent"
-              />
+            <div className="composer-dock sticky bottom-0 z-10 shrink-0 px-4 pt-6 pb-4 sm:px-6">
               <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5">
                 {errorAlert}
                 {composer}
@@ -285,7 +286,7 @@ export function ConciergePage() {
             </div>
           </>
         ) : (
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-hidden">
             <Welcome
               name={auth?.displayName.split(" ")[0] ?? null}
               starters={starterPrompts}
@@ -304,9 +305,9 @@ export function ConciergePage() {
       {hasTrip && (
         <aside
           aria-label="Your journey"
-          className="scroll-thin hidden w-[440px] shrink-0 animate-rise overflow-y-auto p-3 pl-0 xl:block"
+          className="glass-column scroll-thin hidden w-[440px] shrink-0 animate-rise overflow-y-auto p-6 xl:block"
         >
-          <div className="hotel-card min-h-full rounded-[1.5rem] p-6">{journey}</div>
+          {journey}
         </aside>
       )}
 

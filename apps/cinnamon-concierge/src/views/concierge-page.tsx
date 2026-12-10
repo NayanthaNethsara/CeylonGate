@@ -71,7 +71,13 @@ export function ConciergePage() {
     setError,
     resetTrip,
   } = useConcierge();
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useRef<HTMLElement | null>(null);
+  // Scroll the conversation itself to its bottom. The composer is docked inside it, so the
+  // end of the list would sit under the composer if only the last message were scrolled into view.
+  function scrollToEnd(behavior: ScrollBehavior = "smooth") {
+    const scroller = scrollerRef.current;
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior });
+  }
   const [journeyOpen, setJourneyOpen] = useState(false);
 
   function onFailure(err: Error) {
@@ -116,9 +122,14 @@ export function ConciergePage() {
 
   const messages = trip?.messages ?? [];
 
+  // Opening a trip lands on its latest message at once; new messages then glide into view.
+  const shownTrip = useRef<string | undefined>(undefined);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, chat.isPending, pendingMessage]);
+    if (messages.length === 0) return;
+    const opened = shownTrip.current !== sessionId;
+    shownTrip.current = sessionId;
+    scrollToEnd(opened ? "instant" : "smooth");
+  }, [sessionId, messages.length, chat.isPending, pendingMessage]);
 
   // The list scrolls to each new update, so an update is unseen only while the tab is hidden
   // (the guest is approving on CeylonGate, say). Then the tab title carries the count.
@@ -138,7 +149,7 @@ export function ConciergePage() {
   useEffect(() => {
     function onVisible() {
       if (document.visibilityState !== "visible") return;
-      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+      scrollToEnd();
       markSeenRef.current();
     }
     document.addEventListener("visibilitychange", onVisible);
@@ -216,6 +227,7 @@ export function ConciergePage() {
       {/* One column the height of the window, like Gemini and Claude: the conversation scrolls
           at the window edge, the trip bar stays at the top and the composer at the bottom. */}
       <section
+        ref={scrollerRef}
         aria-label="Conversation"
         className="scroll-thin relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       >
@@ -233,7 +245,7 @@ export function ConciergePage() {
                     size="sm"
                     onClick={() => {
                       markSeen();
-                      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+                      scrollToEnd();
                     }}
                     className="animate-rise"
                   >
@@ -274,7 +286,6 @@ export function ConciergePage() {
                 stage={trip?.stage ?? "gather"}
                 suggestions={trip?.suggestions ?? []}
                 onSuggestion={submitPrompt}
-                endRef={endRef}
               />
             </div>
 

@@ -30,13 +30,15 @@ class OpenRequest:
 
 async def test_open_streams_share_one_redis_subscription(cache: RedisCache) -> None:
     hub = event_hub()
+    # PUBSUB NUMSUB counts the whole Redis server, so a gateway running on it is already there.
+    before = await subscribers(cache)
     async with hub.listen() as first, hub.listen() as second:
-        assert await subscribers(cache) == 1
+        assert await subscribers(cache) == before + 1
         await publish_event("state.changed", {"block": "yala-b5"})
         got = await asyncio.wait_for(asyncio.gather(first.queue.get(), second.queue.get()), 2)
         assert [event["data"] for event in got] == [{"block": "yala-b5"}] * 2
     await asyncio.sleep(0.05)
-    assert await subscribers(cache) == 0
+    assert await subscribers(cache) == before
     assert hub.listeners() == 0
 
 

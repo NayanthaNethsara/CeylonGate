@@ -200,7 +200,7 @@ export function AppSidebar({
       <nav
         aria-label="Primary"
         className={cn(
-          "scroll-thin mt-2 flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto",
+          "scroll-thin mt-2 flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto *:shrink-0",
           collapsed ? "items-center" : "",
         )}
       >

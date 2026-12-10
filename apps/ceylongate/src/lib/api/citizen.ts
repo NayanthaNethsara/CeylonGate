@@ -1,6 +1,6 @@
 export type ProtocolTraceItem = {
   name: string;
-  kind: "a2a" | "mcp_resource" | "mcp_tool" | "proposal";
+  kind: "a2a" | "mcp_resource" | "mcp_tool" | "proposal" | "workflow";
   status?: "ok" | "error";
 };
 

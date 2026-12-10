@@ -1,8 +1,9 @@
-import type { CitizenSessionMessage, ConfirmedBooking } from "@/lib/api";
+import type { CitizenSessionMessage, ConfirmedBooking, ProtocolTraceItem } from "@/lib/api";
 import type { Locale } from "@/lib/i18n/types";
 
 export type ChatEntry =
-  { kind: "turn"; question: string; reply: string } | { kind: "system"; content: string };
+  | { kind: "turn"; question: string; reply: string; steps: ProtocolTraceItem[] }
+  | { kind: "system"; content: string };
 
 export type PlanOutcome =
   | { id: string; summary: string; kind: "booked"; result: ConfirmedBooking }
@@ -38,7 +39,7 @@ export function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[
   for (const msg of messages) {
     if (msg.role === "user") {
       if (pendingQuestion !== null) {
-        result.push({ kind: "turn", question: pendingQuestion, reply: "" });
+        result.push({ kind: "turn", question: pendingQuestion, reply: "", steps: [] });
       }
       pendingQuestion = msg.content;
     } else if (msg.role === "assistant") {
@@ -46,6 +47,7 @@ export function messagesToEntries(messages: CitizenSessionMessage[]): ChatEntry[
         kind: "turn",
         question: pendingQuestion ?? "",
         reply: msg.content,
+        steps: msg.tool_trace ?? [],
       });
       pendingQuestion = null;
     } else if (msg.role === "system") {

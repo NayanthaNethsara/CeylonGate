@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/types";
+import { ReplySteps } from "./reply-steps";
 import { STARTERS, type ChatEntry } from "./types";
 
 type MessageListProps = {
@@ -105,6 +106,7 @@ export function MessageList({
                 )}
               </div>
               <FormattedText text={entry.reply} />
+              <ReplySteps steps={entry.steps} />
             </div>
           </div>
         ),

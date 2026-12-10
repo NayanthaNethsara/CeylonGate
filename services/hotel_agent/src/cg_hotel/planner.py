@@ -5,6 +5,7 @@ rooms, asks the guest to approve the government items on CeylonGate, then books 
 rides are saved as planned; the fleet agent confirms each one shortly before pickup."""
 
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -762,9 +763,9 @@ def question(topic: str, today: date) -> tuple[str, list[str]]:
     if topic == "dates":
         first = today + timedelta(days=3)
         return (
-            "Wonderful, let's plan Sri Lanka together. When do you land, and how many days "
-            "can you stay? Train seats and safari permits open 21 days ahead, so a date in the "
-            "next three weeks lets me book everything today.",
+            "Ayubowan, and welcome! I'd love to plan Sri Lanka with you. When do you land, and "
+            "how many days can you stay? Train seats and safari permits open 21 days ahead, so "
+            "if you land within the next three weeks I can secure all of it for you today.",
             [
                 f"Landing {first.strftime('%-d %b')}, 7 days",
                 f"Landing {(today + timedelta(days=5)).strftime('%-d %b')}, 10 days",
@@ -774,13 +775,15 @@ def question(topic: str, today: date) -> tuple[str, list[str]]:
     if topic == "party":
         names = ", ".join(p["name"] for p in GUEST_PARTY[:-1]) + f" and {GUEST_PARTY[-1]['name']}"
         return (
-            f"Who is travelling? Your profile lists {names}. Their passport details are used "
-            "for the train seats, safari permits and ETAs only after you approve on CeylonGate.",
+            f"Who is travelling with you? Your profile lists {names}. I'll only use their "
+            "passport details for train seats, safari permits and ETAs once you approve them "
+            "on CeylonGate.",
             ["All three of us", "Just me", "Anna and Jonas, 2 people"],
         )
     return (
-        "What would make this trip for you? Pick as many as you like: I'll build the route "
-        "around Cinnamon hotels, our own drivers, the hill-country train and Yala's leopards.",
+        "What would make this trip for you? Pick as many as you like. If you're not sure, a "
+        "bit of everything makes a lovely first visit: Kandy's temples, the hill-country "
+        "train, Yala's leopards and a few slow days on the beach.",
         [
             "A bit of everything",
             "Wildlife and safaris",
@@ -789,6 +792,24 @@ def question(topic: str, today: date) -> tuple[str, list[str]]:
             "Beach time, relaxed pace",
         ],
     )
+
+
+def noted(before: TripBrief, after: TripBrief) -> str:
+    """A few words showing the guest was heard: what their last message settled."""
+    parts = []
+    if (
+        after.arrival_date
+        and after.days
+        and (after.arrival_date, after.days)
+        != (
+            before.arrival_date,
+            before.days,
+        )
+    ):
+        parts.append(f"landing {_short(after.arrival_date)} for {after.days} days")
+    if after.pax and after.pax != before.pax:
+        parts.append("just you" if after.pax == 1 else f"the {after.pax} of you")
+    return f"Lovely, {' and '.join(parts)}." if parts else ""
 
 
 def fill_after_second_ask(brief: TripBrief, topic: str, today: date) -> tuple[TripBrief, str]:
@@ -894,6 +915,58 @@ class _Planner:
         self.notes: list[str] = list(route.notes)
         self.titles: dict[int, str] = {}
         self._park_fees: dict[str, Any] | None = None
+        self._looked_up: dict[str, Any] = {}
+
+    @staticmethod
+    def _key(tool: str, args: dict[str, Any]) -> str:
+        return f"{tool} {json.dumps(args, sort_keys=True)}"
+
+    async def _lookup(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        found = self._looked_up.get(self._key(tool, args))
+        if found is not None:
+            return found
+        return await gateway_client.call_mcp(tool, args, self.token)
+
+    def _train_args(self, day: date, origin: str, destination: str) -> dict[str, Any]:
+        start, end, _, _ = TRAIN_ROUTES[(origin, destination)]
+        return {
+            "origin": start,
+            "destination": end,
+            "date": day.isoformat(),
+            "pax": self.brief.pax or 1,
+            "travel_class": self.brief.travel_class,
+        }
+
+    def _safari_args(self, day: date) -> list[tuple[str, dict[str, Any]]]:
+        return [
+            ("wildlife.get_park_status", {"park": "yala", "date": day.isoformat()}),
+            (
+                "wildlife.search_slots",
+                {"park": "yala", "date": day.isoformat(), "pax": self.brief.pax or 1},
+            ),
+        ]
+
+    async def _prefetch(self) -> None:
+        """Every look-up the plan needs is independent of the others, so they run together;
+        the legs are then laid out in order from the answers. A look-up that fails here is
+        simply made again when its leg is laid out, and reports its error there."""
+        calls: list[tuple[str, dict[str, Any]]] = [
+            ("railways.search_trains", self._train_args(move.day, move.origin, move.destination))
+            for move in self.route.moves
+            if move.by == "train" and self._on_sale(move.day)
+        ]
+        safari_days = [s.day for s in self.route.safaris if self._on_sale(s.day)]
+        for day in dict.fromkeys(safari_days):
+            calls.extend(self._safari_args(day))
+        if safari_days:
+            calls.append(("wildlife.list_parks", {}))
+        answers = await asyncio.gather(
+            *(gateway_client.call_mcp(tool, args, self.token) for tool, args in calls),
+            return_exceptions=True,
+        )
+        for (tool, args), answer in zip(calls, answers, strict=True):
+            if isinstance(answer, dict):
+                self._looked_up[self._key(tool, args)] = answer
 
     def _leg(self, day: date, source: Source, title: str, detail: str, **extra: Any) -> Leg:
         leg = Leg(
@@ -948,6 +1021,7 @@ class _Planner:
 
     async def run(self) -> None:
         brief, route = self.brief, self.route
+        await self._prefetch()
         first = route.stays[0]
         self.titles[1] = f"Arrive in Sri Lanka · {REGION_LABEL[first.property_id]}"
         self._ride(
@@ -1035,16 +1109,8 @@ class _Planner:
                 note=f"Seats go on sale {self._opens(day)}. I'll ask you to approve them then.",
             )
             return
-        found = await gateway_client.call_mcp(
-            "railways.search_trains",
-            {
-                "origin": start,
-                "destination": end,
-                "date": day.isoformat(),
-                "pax": pax,
-                "travel_class": self.brief.travel_class,
-            },
-            self.token,
+        found = await self._lookup(
+            "railways.search_trains", self._train_args(day, origin, destination)
         )
         _trace(self.session, "railways.search_trains", "mcp_tool", f"{start} to {end} on {day}")
         run, run_note = choose_run(found.get("runs", []), self.brief)
@@ -1094,7 +1160,7 @@ class _Planner:
 
     async def _fees(self) -> dict[str, Any]:
         if self._park_fees is None:
-            listed = await gateway_client.call_mcp("wildlife.list_parks", {}, self.token)
+            listed = await self._lookup("wildlife.list_parks", {})
             parks = listed.get("parks", []) if isinstance(listed, dict) else []
             self._park_fees = next((p for p in parks if p.get("park_id") == "yala"), {})
         return self._park_fees
@@ -1115,9 +1181,8 @@ class _Planner:
             )
             return
         safari_day = day.isoformat()
-        park = await gateway_client.call_mcp(
-            "wildlife.get_park_status", {"park": "yala", "date": safari_day}, self.token
-        )
+        (status_tool, status_args), (slots_tool, slots_args) = self._safari_args(day)
+        park = await self._lookup(status_tool, status_args)
         _trace(
             self.session, "wildlife.get_park_status", "mcp_tool", f"Yala status for {safari_day}"
         )
@@ -1127,11 +1192,7 @@ class _Planner:
             if block.get("status") == "closed"
         }
         taken = {leg.slot_id for leg in self.legs if leg.slot_id}
-        slots = await gateway_client.call_mcp(
-            "wildlife.search_slots",
-            {"park": "yala", "date": safari_day, "pax": pax},
-            self.token,
-        )
+        slots = await self._lookup(slots_tool, slots_args)
         _trace(self.session, "wildlife.search_slots", "mcp_tool", f"Yala slots on {safari_day}")
         free = [s for s in slots.get("slots", []) if s["slot_id"] not in taken]
         chosen, note = choose_slot(free, closed, prefs)
@@ -1174,8 +1235,10 @@ class _Planner:
 async def propose(session: TripSession, today: date, notes: list[str]) -> str:
     """Lay out the trip from live availability. Returns a plain draft of the reply."""
     route = build_route(session.brief)
-    planner = _Planner(session, route, today, await gateway_client.agent_token())
-    await planner.run()
+    token = await gateway_client.agent_token()
+    planner = _Planner(session, route, today, token)
+    async with gateway_client.mcp_session(token):
+        await planner.run()
     session.legs = planner.legs
     session.day_titles = planner.titles
     session.notes = [*notes, *planner.notes]

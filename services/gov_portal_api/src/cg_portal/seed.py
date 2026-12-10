@@ -7,6 +7,7 @@ from cg_portal.catalogue import PERMISSIONS, POLICIES, ROLES
 from cg_portal.models import (
     Base,
     Department,
+    ImpactCounter,
     Office,
     PolicyChange,
     PolicyValue,
@@ -102,7 +103,26 @@ STAFF = [
 ]
 
 
-async def reset_and_seed(session: AsyncSession, today: date | None = None) -> None:
+# Earlier demo activity for /impact, so the page has figures above the suppression threshold
+# before the recording adds its own. Demo data only: never seed this into a pilot.
+DEMO_HISTORY = {
+    "task.completed.group_permit": 18,
+    "task.completed.refund": 12,
+    "task.completed.park_closure": 27,
+    "task.completed.train_cancelled": 9,
+    "pending.offered": 140,
+    "pending.confirmed": 112,
+    "session.lang.si": 96,
+    "session.lang.ta": 41,
+    "session.lang.en": 63,
+    "reminded.sent": 22,
+    "reminded.answered": 17,
+}
+
+
+async def reset_and_seed(
+    session: AsyncSession, today: date | None = None, demo_history: bool = False
+) -> None:
     for table in reversed(Base.metadata.sorted_tables):
         await session.execute(table.delete())
     start = today or date.today()
@@ -157,6 +177,8 @@ async def reset_and_seed(session: AsyncSession, today: date | None = None) -> No
             ),
         ]
     )
+    if demo_history:
+        session.add_all(ImpactCounter(key=key, count=count) for key, count in DEMO_HISTORY.items())
     await session.commit()
 
 

@@ -365,3 +365,59 @@ async def test_a_busy_model_falls_back_to_the_rules_without_losing_the_turn(gw) 
         assert busy.calls == 1
     finally:
         concierge_flow.use_model(None)
+
+
+class CountingModel(BaseLlm):
+    model: str = "counting"
+    reads: int = 0
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse, None]:
+        system = str(llm_request.config.system_instruction or "")
+        if system.startswith(concierge_flow.READER_MARKER):
+            self.reads += 1
+        text = "{}" if system.startswith(concierge_flow.READER_MARKER) else ""
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
+
+
+async def test_tapped_answer_chips_skip_the_reader_model(gw) -> None:
+    model = CountingModel()
+    concierge_flow.use_model(model)
+    try:
+        session = planner.get_or_create_session(None, "anna")
+        first = await _say(session, "Plan a trip to Sri Lanka")
+        second = await _say(session, first.suggestions[0])
+        assert "Who is travelling" in second.reply and second.reply.startswith("Lovely, landing")
+        await _say(session, "All three of us")
+        # Only the free-text message needed the model; the chips are read by the rules.
+        assert model.reads == 1
+        assert any("brief_reader.chip" in step.detail for step in session.tool_trace)
+    finally:
+        concierge_flow.use_model(None)
+
+
+async def test_the_plan_runs_its_live_checks_together_and_once(gw, monkeypatch) -> None:
+    import asyncio
+    import json
+
+    seen: list[str] = []
+    in_flight = 0
+    most = 0
+
+    async def watched(tool: str, args: dict[str, Any], token: str, consent_id: str | None = None):
+        nonlocal in_flight, most
+        seen.append(f"{tool} {json.dumps(args, sort_keys=True)}")
+        in_flight += 1
+        most = max(most, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return await gw.call_mcp(tool, args, token, consent_id)
+
+    monkeypatch.setattr(gateway_client, "call_mcp", watched)
+    session = planner.get_or_create_session(None, "anna")
+    plan = await _say(session, "Landing 13 Dec for 7 days, all three of us, a bit of everything")
+    assert plan.stage == "proposed"
+    assert most > 1
+    assert len(seen) == len(set(seen))
+    assert sum(call.startswith("wildlife.list_parks") for call in seen) == 1

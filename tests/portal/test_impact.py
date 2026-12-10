@@ -237,3 +237,18 @@ async def test_impact_secondary_suppression_and_retention_preservation(gateway: 
     assert after["office_trips_avoided"]["total"] == 6
     assert after["languages"]["total_chats"] == 13
     assert after["languages"]["by_language"] == {"si": 6, "ta": None, "en": None}
+
+
+async def test_demo_seed_history_clears_the_public_threshold(gateway: Gateway) -> None:
+    from cg_portal.seed import DEMO_HISTORY, reset_and_seed
+
+    async with portal_database().session() as session:
+        await reset_and_seed(session, demo_history=True)
+
+    body = (await gateway.portal.get("/impact")).json()
+    closures = DEMO_HISTORY["task.completed.park_closure"]
+    assert body["office_trips_avoided"]["total"] is not None
+    assert body["office_trips_avoided"]["requests_completed"] >= closures
+    assert body["one_tap"]["rate"] == 0.8
+    assert body["languages"]["sinhala_tamil_share"] == 0.685
+    assert body["reminders"]["sent"] == DEMO_HISTORY["reminded.sent"]

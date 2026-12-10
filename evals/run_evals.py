@@ -173,7 +173,7 @@ async def run_suite(
         get_settings.cache_clear()
 
     model_name = (
-        f"{settings.citizen_model_provider}:{settings.gemini_model_citizen}"
+        f"{settings.citizen_model_provider}:{settings.citizen_model}"
         if settings.citizen_model_provider == "gemini"
         else settings.citizen_model_provider
     )

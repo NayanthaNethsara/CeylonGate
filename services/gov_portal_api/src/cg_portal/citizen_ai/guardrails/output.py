@@ -29,6 +29,9 @@ LEAK_MARKERS = (
 # its job.
 MAX_CHAT_REPLY = 700
 DIGIT = re.compile(r"\d")
+# A one-sentence question, such as "Which day would you like to travel?".
+MAX_PLAIN_QUESTION = 200
+SENTENCE_END = re.compile(r"[.!。]\s")
 
 
 def clean_reply(text: str, vault: PiiVault) -> str:
@@ -49,5 +52,16 @@ def screen_reply(reply: str, route: str) -> str | None:
 
 def needs_verifier(reply: str, *, used_tools: bool, proposed: bool) -> bool:
     """The verifier checks replies that could mislead: one that prepared something to confirm,
-    quoted live data, or states a figure, time or date. A plain sentence has nothing to check."""
-    return proposed or used_tools or bool(DIGIT.search(reply))
+    quoted live data, or states a figure, time or date. A plain sentence has nothing to check,
+    and neither has a single short question with no figure in it, even after a look-up: it only
+    asks for a missing detail."""
+    if proposed or DIGIT.search(reply):
+        return True
+    text = reply.strip()
+    if (
+        len(text) <= MAX_PLAIN_QUESTION
+        and text.endswith(("?", "？"))
+        and not SENTENCE_END.search(text)
+    ):
+        return False
+    return used_tools

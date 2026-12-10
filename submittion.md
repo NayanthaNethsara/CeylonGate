@@ -93,13 +93,14 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
 
 *(Do not select `Google Cloud Model Armor` unless enabled in your hosted env — the client is implemented in code, disabled by default (`model_armor_enabled=False`). Do not add Google Antigravity here — it is a build tool and goes under Bonus points and AI tools used to build it.)*
 
-### How you use Google AI (50-1500 chars | exact count: 1325 / 1500)
+### How you use Google AI (50-1500 chars | exact count: 1435 / 1500)
 
 ```text
-- Gemini API (google-genai) & Gemma: In our live demo (AI_STACK=google), Gemini API runs Gemini / Gemma 4 (gemma-4-31b-it default in code & Cinnamon) for ADK agents, Pydantic officer briefs (CaseBrief, GroupPermitBrief), partner summaries, and gemini-2.5-flash (temp 0.0 JSON) for voice STT. Because governments cannot send raw citizen records to external clouds, the codebase defaults to AI_STACK=self_hosted (--profile selfhost, unit-tested with mocks) wired for local vLLM (gemma-4-31b-it, gemma-4-e4b-it + Whisper fallback, fail-closed shieldgemma-9b). Even in cloud mode, PiiVault masks NICs, passports, and phones (SELF, <PII:NIC_1>) before any model call.
-- ADK (google-adk): Stateless DB-backed Citizen Workflow (router -> railways/wildlife/account/trip/chat node -> verifier checking the reply against the service results -> screen_output, before Confirm) and Officer Workflow (screen_input -> router -> specialist -> verifier -> screen_output) with code-enforced edges.
-- Read-aloud & optional safety clients: Browser speechSynthesis with PII-scrubbed server fallback (espeak-ng in Docker or Google Cloud TTS when enabled), plus an optional Model Armor client (off by default).
-- Verification: 326 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
+- Gemini API (google-genai) & Gemma 4: each agent's model is one setting per role. The code default is open-weight Gemma 4 (gemma-4-31b-it) on self-hosted vLLM (AI_STACK=self_hosted), so citizen records never need to leave government infrastructure; gemma-4-e4b-it + Whisper handle voice and fail-closed shieldgemma-9b screens text. We have no GPUs for the demo, so the live demo runs every agent on Gemini API (gemini-3.5-flash-lite; gemini-2.5-flash for voice STT). PiiVault still masks NICs, passports and phones (SELF, <PII:NIC_1>) before any model call.
+- ADK (google-adk): three stateless Workflow graphs with code-enforced edges. Citizen: router -> railways/wildlife/account/trip/chat specialist -> verifier checking figures against service results -> output screen; writes wait for Confirm. Officer: screen_input -> router -> draft/lookup/chat -> verifier -> screen_output. Cinnamon: reader -> code decides -> live plan/hold/book -> writer -> reply check. Each guides like a patient public servant or host: one question, a recommendation, the next step.
+- Structured Gemini calls (Pydantic): officer briefs (CaseBrief, GroupPermitBrief), partner summaries, capacity notes; rules decide, AI advises.
+- Read-aloud & safety: browser speechSynthesis, PII-scrubbed espeak-ng or Cloud TTS fallback; optional Model Armor (off by default).
+- Verification: 328 pytest tests and an 80-case multilingual eval suite (en, si, ta, singlish).
 ```
 
 ### Architecture (30-1500 chars | exact count: 1419 / 1500)
@@ -175,15 +176,15 @@ https://github.com/NayanthaNethsara/CeylonGate
 [TODO: Paste your hosted CeylonGate URL (keep running until 3 Jan 2027)]
 ```
 
-### What works today (20-1000 chars | exact count: 975 / 1000)
+### What works today (20-1000 chars | exact count: 987 / 1000)
 
 ```text
-Working end-to-end (326 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
+Working end-to-end (328 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
 - Isolated Cinnamon Life demo partner (own tester login, no IdP) bundling rooms, live fleet (auto-replanning pickups on train/park updates via SSE), Railways/Wildlife MCP, ETA A2A, guest-approved consent, and signed webhooks.
 - Metered LKR partner billing + revenue views alongside 0 LKR citizen calls (30% quota reserve).
 - Multilingual citizen chat (si/ta/en/singlish), voice STT/TTS, PII vault, one-tap confirms, disruption recovery, Assist a Citizen, ADK Officer Field Updates, Workbench, two-person policies, SHA-256 audit chain, PDPA export/erasure, and /impact.
 
-Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are sandboxes; email/SMS use a mock inbox; fees are metered without payment settlement; self-hosted GPU stack (--profile selfhost) & Model Armor are wired/tested, not on live GPUs; 80-case evals run manually.
+Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are sandboxes; email/SMS use a mock inbox; fees are metered without payment settlement; no GPUs yet, so the live demo runs on Gemini 3.5 Flash-Lite, not the wired and tested self-hosted Gemma 4 stack; evals run manually.
 ```
 
 ---
@@ -227,7 +228,7 @@ Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are s
 ### AI tools used to build it (max 1000 chars | exact count: 717 / 1000)
 
 ```text
-- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 326-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
+- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 328-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
 - Gemini web chat: Research, ideation, and design exploration.
 - Nano Banana: Visual and image asset generation.
 - Google Stitch: UI design and layout prototyping.

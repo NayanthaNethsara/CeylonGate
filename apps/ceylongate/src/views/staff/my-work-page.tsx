@@ -144,16 +144,18 @@ export function MyWorkPage() {
                   <Link to={task.link} className={buttonVariants({ variant: "outline" })}>
                     {t("staff.work.open")}
                   </Link>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={markDone.isPending}
-                    onClick={() => markDone.mutate({ id: task.id })}
-                  >
-                    {markDone.isPending && markDone.variables?.id === task.id
-                      ? t("staff.work.marking")
-                      : t("staff.work.done")}
-                  </Button>
+                  {task.dismissible && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={markDone.isPending}
+                      onClick={() => markDone.mutate({ id: task.id })}
+                    >
+                      {markDone.isPending && markDone.variables?.id === task.id
+                        ? t("staff.work.marking")
+                        : t("staff.work.done")}
+                    </Button>
+                  )}
                 </ItemActions>
               </Item>
             ))}

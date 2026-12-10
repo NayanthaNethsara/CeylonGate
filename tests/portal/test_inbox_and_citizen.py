@@ -1,18 +1,42 @@
 from tests.system import RUN, Gateway
 
 
-async def test_done_task_leaves_inbox_and_is_audited(gateway: Gateway) -> None:
+async def test_a_decision_stays_until_decided_and_a_reminder_can_be_put_away(
+    gateway: Gateway,
+) -> None:
+    """Marking a decision done would hide it from everyone who could decide it, so only
+    reminders can be put away; a decision leaves the list when it is decided."""
     admin = await gateway.staff("a.rajapaksha@ceylongate.gov.lk")
     inbox = (await gateway.portal.get("/tasks", headers=admin)).json()
-    assert any(item["id"] == "pch_yala_quota" for item in inbox)
-    remaining = await gateway.portal.post("/tasks/pch_yala_quota/done", headers=admin)
-    assert remaining.status_code == 200
-    assert all(item["id"] != "pch_yala_quota" for item in remaining.json())
+    approval = next(item for item in inbox if item["id"] == "pch_yala_quota")
+    assert approval["dismissible"] is False
+    refused = await gateway.portal.post("/tasks/pch_yala_quota/done", headers=admin)
+    assert refused.status_code == 409
+    assert any(
+        item["id"] == "pch_yala_quota"
+        for item in (await gateway.portal.get("/tasks", headers=admin)).json()
+    )
+
+    sent_back = await gateway.portal.post(
+        "/admin/policies/changes/pch_yala_quota/send-back", headers=admin
+    )
+    assert sent_back.status_code == 200, sent_back.text
     assert all(
         item["id"] != "pch_yala_quota"
         for item in (await gateway.portal.get("/tasks", headers=admin)).json()
     )
-    again = await gateway.portal.post("/tasks/pch_yala_quota/done", headers=admin)
+
+    proposer = await gateway.staff("m.fernando@wildlife.gov.lk")
+    reminder = next(
+        item
+        for item in (await gateway.portal.get("/tasks", headers=proposer)).json()
+        if item["id"] == "pch_yala_quota"
+    )
+    assert reminder["type"] == "policy_sent_back" and reminder["dismissible"] is True
+    remaining = await gateway.portal.post("/tasks/pch_yala_quota/done", headers=proposer)
+    assert remaining.status_code == 200
+    assert all(item["id"] != "pch_yala_quota" for item in remaining.json())
+    again = await gateway.portal.post("/tasks/pch_yala_quota/done", headers=proposer)
     assert again.status_code == 404
     audit = (await gateway.internal("GET", "/internal/audit")).json()
     assert any(

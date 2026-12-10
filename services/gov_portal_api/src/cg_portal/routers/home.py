@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cg_portal import clock
-from cg_portal.access import CurrentStaff, officer
+from cg_portal.access import CurrentStaff, officer, permissions_for
 from cg_portal.clients import audit, gateway, sovereign
 from cg_portal.db import Session
 from cg_portal.models import Staff, TaskDone
@@ -24,6 +24,13 @@ class TaskItem(BaseModel):
     detail: str
     due_at: datetime | None
     link: str
+    # Work that waits on a decision leaves the list when it is decided; only reminders can be
+    # put away by hand.
+    dismissible: bool = False
+
+
+# Reminders an officer may mark done. Anything else is a decision someone still waits on.
+DISMISSIBLE = {"closure_review", "policy_sent_back"}
 
 
 class TeamMember(BaseModel):
@@ -53,9 +60,13 @@ async def _closures(park: str) -> list[dict[str, Any]]:
 
 
 async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
+    """The work waiting on this officer, read live from where it lives: what their role's
+    permissions let them decide, and reminders they have not put away."""
     repo = InboxRepository(session)
+    grants = {row.permission: row for row in await permissions_for(session, staff)}
+    decides = grants["decide_case"].qualifier if "decide_case" in grants else None
     items: list[TaskItem] = []
-    if staff.role == "immigration_officer":
+    if decides == "eta":
         for case in await sovereign(
             "GET",
             "/internal/cases",
@@ -74,7 +85,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link=f"/staff/workbench?case={case['id']}",
                 )
             )
-    park = park_for_office(staff.office_id) if staff.role == "warden" else None
+    park = park_for_office(staff.office_id) if decides == "permits" else None
     if park is not None:
         for case in await sovereign(
             "GET",
@@ -103,7 +114,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
         if refunds:
             items.append(
                 TaskItem(
-                    id="refunds",
+                    id=f"refunds-{park}",
                     type="closure_refund",
                     title=(
                         f"Refunds after a closure: {len(refunds)} permit holders "
@@ -129,7 +140,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                         link="/staff/updates",
                     )
                 )
-    if staff.role == "railways_supervisor":
+    if "approve_capacity" in grants:
         for suggestion in await repo.list_suggestions(status="open"):
             items.append(
                 TaskItem(
@@ -144,7 +155,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/staff/capacity",
                 )
             )
-    if staff.role == "platform_admin":
+    if "approve_policy_change" in grants:
         for change in await repo.list_pending_policy_changes(exclude_proposer_id=staff.id):
             items.append(
                 TaskItem(
@@ -156,6 +167,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/admin/policies",
                 )
             )
+    if "manage_partners" in grants:
         for application in await gateway(
             "GET", "/internal/applications", params={"status": "pending"}
         ):
@@ -169,7 +181,7 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                     link="/admin/partners",
                 )
             )
-    if staff.role == "dept_admin":
+    if "propose_policy_change" in grants:
         for change in await repo.list_sent_back_policy_changes(staff.id):
             items.append(
                 TaskItem(
@@ -182,7 +194,11 @@ async def tasks_for(session: Session, staff: Staff) -> list[TaskItem]:
                 )
             )
     done = await repo.list_done_task_ids()
-    return sorted((item for item in items if item.id not in done), key=_due_key)
+    for item in items:
+        item.dismissible = item.type in DISMISSIBLE
+    return sorted(
+        (item for item in items if not (item.dismissible and item.id in done)), key=_due_key
+    )
 
 
 @router.get("/tasks", response_model=list[TaskItem])
@@ -195,6 +211,8 @@ async def mark_done(task_id: str, staff: CurrentStaff, session: Session) -> list
     task = next((item for item in await tasks_for(session, staff) if item.id == task_id), None)
     if task is None:
         raise CGError("NOT_FOUND", "This task is not in your inbox")
+    if not task.dismissible:
+        raise CGError("CONFLICT", "This leaves your list when it is decided")
     repo = InboxRepository(session)
     repo.add_task_done(TaskDone(id=task.id, type=task.type, done_by=staff.id))
     await repo.commit()

@@ -97,6 +97,34 @@ async def set_block_status(
     return await apply_manual_block_status(session, block_id, body, grant, today=clock.today())
 
 
+@router.get("/effect")
+async def change_effect(
+    grant: Publish,
+    target: str,
+    date_from: date,
+    date_to: date | None = None,
+) -> dict[str, Any]:
+    """Who a closure, cancellation or delay would reach, before the officer confirms it: the
+    bookings on those dates, by channel. Their holders are told when the change is made."""
+    if target.isdigit():
+        grant.require_department("railways")
+        service = "railways"
+    else:
+        grant.require_wildlife()
+        grant.require_block(target)
+        service = "wildlife"
+    return await gateway(
+        "GET",
+        "/internal/state-changes/effect",
+        params={
+            "service": service,
+            "target": target,
+            "date_from": date_from.isoformat(),
+            "date_to": (date_to or date_from).isoformat(),
+        },
+    )
+
+
 @router.get("/train-status", response_model=list[TrainStatusOut])
 async def train_status(_grant: Publish) -> list[TrainStatusOut]:
     return await build_train_statuses(today=clock.today())

@@ -8,6 +8,7 @@ How to draft:
 - Use the live state: do not close a block already closed for those dates or reopen an open one; tell the officer instead.
 - `reason` is a short public reason in English, such as "Flooding" or "Signal fault". Closing, cancelling and delaying need one: ask for it if the officer gave none and draft the rest.
 - Each tool result shows the draft, its warnings and the bookings it affects. Mention affected bookings and any warning in your reply.
+- When the officer confirms, the holders of those bookings are told automatically: a closure or cancellation offers them choices, a delay is a notice, and a reopening or restored train tells them their booking stands. Say so briefly; never offer to contact them yourself.
 
 {{actions}}
 

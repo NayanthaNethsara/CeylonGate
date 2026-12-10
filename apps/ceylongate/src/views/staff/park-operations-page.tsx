@@ -21,6 +21,7 @@ import {
 import type { ParkBlock } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
 import { useMe, useParkSlots, useParkStatus, useSetBlockStatus } from "@/lib/queries";
+import { ChangeEffectNote } from "@/views/staff/change-effect-note";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
 function formatIsoOffset(daysOffset: number): string {
@@ -123,13 +124,17 @@ export function ParkOperationsPage() {
       { blockId: block.block_id, status: "open" },
       {
         onSuccess: (response) => {
+          // Reopening reaches the holders of permits in the closure it ends.
+          const told = response.affected?.total
+            ? t("staff.park.holdersTold", { total: response.affected.total })
+            : "";
           setStatusFeedback(
             t("staff.park.blockUpdated", {
               name: response.block.name,
               status: t(
                 response.block.status === "closed" ? "staff.status.closed" : "staff.status.open",
               ),
-              affected: "",
+              affected: told,
             }),
           );
         },
@@ -186,7 +191,7 @@ export function ParkOperationsPage() {
             </CardTitle>
           </CardHeader>
           <form onSubmit={submitCloseBlock} className="contents">
-            <CardContent>
+            <CardContent className="flex flex-col gap-3">
               <FieldGroup className="grid gap-4 sm:grid-cols-3">
                 <Field>
                   <FieldLabel htmlFor="closure-from">{t("staff.park.from")}</FieldLabel>
@@ -219,12 +224,18 @@ export function ParkOperationsPage() {
                   <FieldLabel htmlFor="closure-reason">{t("staff.park.publicReason")}</FieldLabel>
                   <Input
                     id="closure-reason"
+                    required
                     value={closureReason}
                     onChange={(event) => setClosureReason(event.target.value)}
                     placeholder={t("staff.park.defaultReason")}
                   />
                 </Field>
               </FieldGroup>
+              <ChangeEffectNote
+                target={closingBlock.block_id}
+                from={closureFromDate}
+                to={closureToDate}
+              />
             </CardContent>
             <CardFooter className="gap-2">
               <Button type="submit" variant="destructive" disabled={setBlockStatus.isPending}>

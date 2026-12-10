@@ -5,6 +5,7 @@ import type {
   AssistedSessionView,
   CaseDetail,
   CaseSummary,
+  ChangeEffect,
   FieldConversation,
   HomeSummary,
   LoadForecast,
@@ -63,6 +64,15 @@ export const useHomeSummary = () =>
   useApi<HomeSummary>(["summary"], "/home/summary", "portal", "live");
 export const useParkStatus = (enabled = true) =>
   useApi<ParkBlock[]>(["park"], enabled ? "/command-box/park-status" : null, "portal", "live");
+/** Who a closure, cancellation or delay would reach, shown before the officer confirms it. */
+export const useChangeEffect = (target: string | null, from: string, to: string) =>
+  useApi<ChangeEffect>(
+    ["change-effect", target ?? "", from, to],
+    target && from
+      ? `/command-box/effect?target=${encodeURIComponent(target)}` +
+          `&date_from=${encodeURIComponent(from)}&date_to=${encodeURIComponent(to || from)}`
+      : null,
+  );
 export const useParkSlots = (date: string, enabled = true) =>
   useApi<ParkSlot[]>(
     ["park-slots", date],

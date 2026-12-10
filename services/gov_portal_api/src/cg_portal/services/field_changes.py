@@ -91,10 +91,11 @@ def check_changes(changes: list[ParsedChange], today: date) -> list[str]:
 
 
 async def compute_effects(changes: list[ParsedChange]) -> list[Effect]:
-    """Bookings each closure or cancellation in the list would hit."""
+    """Bookings each closure, cancellation or delay in the list would reach. Their holders are
+    told when the officer confirms."""
     effects = []
     for change in changes:
-        if change.action in ("close_block", "cancel_run") and change.from_date:
+        if change.action in STOPPING and change.from_date:
             affected = await gateway(
                 "GET",
                 "/internal/state-changes/effect",

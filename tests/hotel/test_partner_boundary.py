@@ -3,7 +3,7 @@ from pathlib import Path
 
 import httpx
 
-from tests.system import guest_token
+from tests.system import HOTEL_LOGIN, guest_token
 
 HOTEL = Path(__file__).resolve().parents[2] / "services" / "hotel_agent"
 
@@ -26,7 +26,9 @@ async def test_hotel_refuses_a_token_issued_to_the_government_web_app() -> None:
             json={"message": "Plan a trip"},
             headers={"Authorization": f"Bearer {guest_token()}"},
         )
-        own = (await hotel.post("/api/concierge/demo-login", json={})).json()["access_token"]
+        own = (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).json()[
+            "access_token"
+        ]
         unauthenticated = await hotel.post("/api/concierge/chat", json={"message": "Plan a trip"})
 
     assert refused.status_code == 401

@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEV_CLIENT_SECRET = "cinnamon-dev-secret"
 DEV_SESSION_SECRET = "local-development-secret-change-me-0123456789"
 MIN_SECRET_LENGTH = 32
-MIN_PASSCODE_LENGTH = 8
+MIN_PASSWORD_LENGTH = 8
 
 
 class HotelSettings(BaseSettings):
@@ -38,8 +38,8 @@ class HotelSettings(BaseSettings):
 
     wso2_base_url: str = ""
 
-    # Guest sign-in: one shared demo guest, no accounts stored. The hotel signs a short-lived
-    # session token itself; rotating the secret signs everyone out.
+    # Guest sign-in: one shared tester login from these settings, no accounts stored. The hotel
+    # signs a short-lived session token itself; rotating the secret signs everyone out.
     session_secret: SecretStr = Field(
         default=SecretStr(DEV_SESSION_SECRET),
         validation_alias=AliasChoices("HOTEL_SESSION_SECRET", "HOTEL_LOCAL_JWT_SECRET"),
@@ -48,8 +48,9 @@ class HotelSettings(BaseSettings):
     session_minutes: int = Field(default=240, ge=5, le=720)
     demo_guest_email: str = "anna@example.de"
     demo_guest_name: str = "Anna Müller"
-    # Required in production. Empty in development lets the button sign in without one.
-    demo_passcode: SecretStr = SecretStr("")
+    # The one username and password handed to testers. Unset, nobody can sign in.
+    demo_username: str = ""
+    demo_password: SecretStr = SecretStr("")
 
     model: str = "gemma-4-31b-it"
     google_api_key: str = ""
@@ -81,9 +82,11 @@ class HotelSettings(BaseSettings):
             problems.append(
                 f"HOTEL_SESSION_SECRET must be a random {MIN_SECRET_LENGTH}+ characters"
             )
-        if len(self.demo_passcode.get_secret_value()) < MIN_PASSCODE_LENGTH:
+        if not self.demo_username.strip():
+            problems.append("HOTEL_DEMO_USERNAME must be set")
+        if len(self.demo_password.get_secret_value()) < MIN_PASSWORD_LENGTH:
             problems.append(
-                f"HOTEL_DEMO_PASSCODE must be at least {MIN_PASSCODE_LENGTH} characters"
+                f"HOTEL_DEMO_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
             )
         origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
         if not origins or any(o == "*" or not o.startswith("https://") for o in origins):

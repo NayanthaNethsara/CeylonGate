@@ -40,7 +40,7 @@ Trips, rides and room holds are kept in SQLite at `HOTEL_DATA_PATH`. A booking j
 
 ## Guest sign-in
 
-Cinnamon keeps no guest accounts and never uses Asgardeo for guests. `GET /api/concierge/demo-login` says who the one demo guest is (`HOTEL_DEMO_GUEST_*`) and whether a passcode is needed. `POST /api/concierge/demo-login` checks the passcode (`HOTEL_DEMO_PASSCODE`) and returns a session token the hotel signs itself:
+Cinnamon keeps no guest accounts and never uses Asgardeo for guests. Testers get one username and password (`HOTEL_DEMO_USERNAME`, `HOTEL_DEMO_PASSWORD`); with either unset, sign-in is closed (503). `POST /api/concierge/demo-login` checks both in constant time and returns a session token the hotel signs itself, for the demo guest (`HOTEL_DEMO_GUEST_*`):
 
 - HS256 with `HOTEL_SESSION_SECRET`, with issuer, audience (`HOTEL_WEB_CLIENT_ID`), `exp` (`HOTEL_SESSION_MINUTES`) and `jti`. Nothing is stored; rotating the secret signs everyone out.
 - The token never leaves the hotel. The agent reaches CeylonGate with its own credentials, and every government item is approved by the traveller on CeylonGate. The gateway accepts the approved consent from the partner that requested it and acts for the citizen who approved.
@@ -48,15 +48,15 @@ Cinnamon keeps no guest accounts and never uses Asgardeo for guests. `GET /api/c
 
 ## Security
 
-- Wrong passcodes are limited per address (5 per 15 minutes), on top of 10 sign-ins per minute.
+- Failed sign-ins are limited per address (5 per 15 minutes), on top of 10 sign-ins per minute.
 - `security.py` rate-limits by IP and by guest (chat, book, read, ride, agent), caps body sizes, and sends strict security headers.
 - Each trip and ride is checked against its owner, and ids are validated by pattern.
-- Production refuses to start with local agent auth, the dev client secret, plain-http WSO2, wildcard CORS, a default or short session secret, or no demo passcode.
+- Production refuses to start with local agent auth, the dev client secret, plain-http WSO2, wildcard CORS, a default or short session secret, or no tester username and password (8+ characters).
 
 ## Routes
 
 - Concierge:
-  - `GET` and `POST /api/concierge/demo-login`, and `POST /api/concierge/chat`.
+  - `POST /api/concierge/demo-login` and `POST /api/concierge/chat`.
   - `GET /api/concierge/sessions` and `GET /api/concierge/sessions/{id}`.
   - `POST /api/concierge/sessions/{id}/hold`, `POST .../execute`, `POST .../bookings/{reference}/refund` and `GET .../status`.
 - Fleet: `GET /api/fleet/rides`, `POST /api/fleet/rides`, `GET /api/fleet/rides/{id}`, `POST /api/fleet/rides/{id}/refresh`, `GET /api/fleet/feed`.
@@ -67,7 +67,7 @@ Cinnamon keeps no guest accounts and never uses Asgardeo for guests. `GET /api/c
 The agent reads only `HOTEL_*` variables, from `.env.hotel`; see `.env.hotel.example` in the repository root. They cover:
 
 - The agent's own sign-in to CeylonGate (`HOTEL_AUTH_PROVIDER`, client credentials, Asgardeo base URL), the gateway and public URLs.
-- Guest sessions: `HOTEL_SESSION_SECRET`, `HOTEL_SESSION_MINUTES`, `HOTEL_DEMO_GUEST_EMAIL`, `HOTEL_DEMO_GUEST_NAME`, `HOTEL_DEMO_PASSCODE`, `HOTEL_WEB_CLIENT_ID`.
+- Guest sessions: `HOTEL_SESSION_SECRET`, `HOTEL_SESSION_MINUTES`, `HOTEL_DEMO_GUEST_EMAIL`, `HOTEL_DEMO_GUEST_NAME`, `HOTEL_DEMO_USERNAME`, `HOTEL_DEMO_PASSWORD`, `HOTEL_WEB_CLIENT_ID`.
 - The model and its API key.
 - `HOTEL_DATA_PATH`.
 - Background agents: `HOTEL_BACKGROUND_AGENTS`, `HOTEL_DISPATCH_WINDOW_HOURS`, `HOTEL_TASK_POLL_SECONDS`, `HOTEL_CONSENT_POLL_SECONDS`.

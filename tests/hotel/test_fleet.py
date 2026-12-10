@@ -8,7 +8,7 @@ from cg_hotel import fleet, gateway_client, watcher
 from cg_hotel.ride import RideRequest, parse_rules
 from fastmcp.utilities.tests import StreamingASGITransport
 
-from tests.system import Gateway, as_supervisor, guest_token
+from tests.system import HOTEL_LOGIN, Gateway, as_supervisor, guest_token
 
 TODAY = date(2026, 11, 26)
 DAY = date(2026, 12, 5)
@@ -238,7 +238,7 @@ async def test_fleet_ride_follows_a_government_train_delay(gateway: Gateway) -> 
             )
             assert refused.status_code == 401
 
-            login = await hotel_api.post("/api/concierge/demo-login", json={})
+            login = await hotel_api.post("/api/concierge/demo-login", json=HOTEL_LOGIN)
             guest = {"Authorization": f"Bearer {login.json()['access_token']}"}
             booked = await hotel_api.post(
                 "/api/fleet/rides",

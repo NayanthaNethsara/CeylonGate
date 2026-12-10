@@ -6,7 +6,7 @@ import httpx2
 from cg_common.signing import canonical_body, detached_signature
 from fastmcp.utilities.tests import StreamingASGITransport
 
-from tests.system import Gateway
+from tests.system import HOTEL_LOGIN, Gateway
 
 
 async def test_webhook_and_a2a_signature_verification(gateway: Gateway) -> None:
@@ -142,7 +142,7 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
                 transport=httpx.ASGITransport(app=hotel_app), base_url="http://hotel"
             ) as hotel,
         ):
-            login = await hotel.post("/api/concierge/demo-login", json={})
+            login = await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)
             assert login.status_code == 200
             guest_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 

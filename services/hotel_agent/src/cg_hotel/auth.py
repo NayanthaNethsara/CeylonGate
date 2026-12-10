@@ -1,7 +1,8 @@
 """Guest sign-in for the Cinnamon concierge.
 
-Cinnamon has no guest accounts: one shared demo guest signs in with an optional passcode and
-gets a short-lived session token the hotel signs itself. Nothing is stored. The token never
+Cinnamon has no guest accounts: testers sign in with the one username and password set in
+HOTEL_DEMO_USERNAME and HOTEL_DEMO_PASSWORD, as the demo guest, and get a short-lived session
+token the hotel signs itself. Nothing is stored. The token never
 leaves the hotel; the agent reaches CeylonGate with its own credentials, and the travellers
 approve each government item on CeylonGate."""
 
@@ -26,19 +27,22 @@ class Guest(BaseModel):
     name: str
 
 
-def passcode_required(settings: HotelSettings) -> bool:
-    return bool(settings.demo_passcode.get_secret_value())
+def login_configured(settings: HotelSettings) -> bool:
+    return bool(settings.demo_username.strip() and settings.demo_password.get_secret_value())
 
 
-def passcode_matches(settings: HotelSettings, offered: str) -> bool:
-    expected = settings.demo_passcode.get_secret_value()
-    if not expected:
-        return True
-    # Compare digests of equal length so the time taken says nothing about the passcode.
-    return hmac.compare_digest(
-        hmac.digest(b"cinnamon-demo", expected.encode(), "sha256"),
-        hmac.digest(b"cinnamon-demo", offered.encode(), "sha256"),
-    )
+def _digest(value: str) -> bytes:
+    return hmac.digest(b"cinnamon-demo-login", value.encode(), "sha256")
+
+
+def credentials_match(settings: HotelSettings, username: str, password: str) -> bool:
+    """Both parts are always compared, in constant time, so timing reveals neither."""
+    if not login_configured(settings):
+        return False
+    expected_password = settings.demo_password.get_secret_value()
+    name_ok = hmac.compare_digest(_digest(settings.demo_username.strip()), _digest(username))
+    word_ok = hmac.compare_digest(_digest(expected_password), _digest(password))
+    return name_ok and word_ok
 
 
 def issue_session(settings: HotelSettings) -> tuple[str, int]:

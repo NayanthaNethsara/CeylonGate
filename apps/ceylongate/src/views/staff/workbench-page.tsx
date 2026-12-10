@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { KeyValueList, SectionCard } from "@/components/section-card";
-import { Note, StepIndex } from "@/components/typography";
+import { Note, PageHeader, StepIndex } from "@/components/typography";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,14 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { formatColomboTime, formatRelativeDue, padIndex } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
-import { useCase, useCases, useDecideCase, useRequestInfo, useWorkbenchStats } from "@/lib/queries";
+import {
+  useCase,
+  useCases,
+  useDecideCase,
+  useMe,
+  useRequestInfo,
+  useWorkbenchStats,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { StaffPortal } from "@/views/staff/staff-portal";
 
@@ -41,6 +48,9 @@ export function WorkbenchPage() {
   const [filter, setFilter] = useState("awaiting_officer");
   const cases = useCases(filter === "all" ? null : "awaiting_officer");
   const stats = useWorkbenchStats();
+  const staff = useMe().data?.staff;
+  // Wardens decide group safaris; immigration officers decide ETA applications.
+  const decidesPermits = staff?.department_id === "wildlife";
 
   const queueFilters = [
     { value: "awaiting_officer", label: t("staff.workbench.filterWaiting") },
@@ -125,6 +135,13 @@ export function WorkbenchPage() {
 
   return (
     <StaffPortal>
+      <PageHeader
+        eyebrow={staff ? `${staff.department} · ${staff.office}` : t("staff.work.loadingWorkspace")}
+        title={t(decidesPermits ? "staff.workbench.titlePermits" : "staff.workbench.titleEta")}
+        description={t(
+          decidesPermits ? "staff.workbench.descriptionPermits" : "staff.workbench.descriptionEta",
+        )}
+      />
       {(slaBreached > 0 || slaDueSoon > 0) && (
         <Alert variant="destructive">
           <AlertTitle>{t("staff.workbench.slaTitle")}</AlertTitle>
@@ -219,13 +236,15 @@ export function WorkbenchPage() {
               </Note>
             )}
           </CardContent>
-          <CardFooter>
-            <Note>
-              {t("staff.workbench.autoApprovedToday", {
-                count: stats.data?.auto_approved_today ?? 0,
-              })}
-            </Note>
-          </CardFooter>
+          {!decidesPermits && (
+            <CardFooter>
+              <Note>
+                {t("staff.workbench.autoApprovedToday", {
+                  count: stats.data?.auto_approved_today ?? 0,
+                })}
+              </Note>
+            </CardFooter>
+          )}
         </Card>
 
         {detail ? (
@@ -579,9 +598,11 @@ export function WorkbenchPage() {
           <Card>
             <CardContent className="py-10">
               <Note>
-                {detailQuery.isPending
+                {selectedId && detailQuery.isPending
                   ? t("staff.workbench.loadingCase")
-                  : t("staff.workbench.selectCasePrompt")}
+                  : visibleCases.length === 0 && !cases.isPending
+                    ? t("staff.workbench.nothingToDecide")
+                    : t("staff.workbench.selectCasePrompt")}
               </Note>
             </CardContent>
           </Card>

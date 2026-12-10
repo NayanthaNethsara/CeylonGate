@@ -26,7 +26,7 @@ CeylonGate
 ### One-line pitch (min 10 chars)
 
 ```text
-Centralized, open-source government gateway for the agentic era: licensed businesses pay metered fees to build seamless hybrid services, funding free Sinhala, Tamil, and English public services for citizens and officers.
+One safe front door to Sri Lanka's public services - making everyday government tasks effortless for citizens while opening new opportunities for local businesses to build on top of them.
 ```
 
 ### Track
@@ -39,25 +39,25 @@ Select: **Government Digitalisation** (*Make public services easier to find, und
 
 *Judged on: Impact and fit to the theme (25%)*
 
-### The problem and who it affects (50-1500 chars | exact count: 1241 / 1500)
+### The problem and who it affects (50-1500 chars | exact count: 1320 / 1500)
 
 ```text
-Building software and AI systems in Sri Lanka shows firsthand how public services grow reactively in isolated silos. As a citizen, I am tired of juggling disconnected portals and office queues; as an AI engineer, building reliable, personalized agentic flows for Sri Lanka is nearly impossible when ministry capabilities are scattered with no central gateway. This hits four groups daily:
+Saving citizens' time, effort, and unnecessary office trips is the most valuable goal of government digitalisation. Yet in a developing country like Sri Lanka, building and sustaining good digital public services is genuinely difficult: budgets are tight, projects take years to deliver, and systems usually grow reactively department by department as urgent needs arise.
 
-1. Growing economies & local businesses: Treating public IT solely as a cost center drains budgets, while licensed Sri Lankan businesses (ride-hailing apps, hotels, tour operators) are locked out of official APIs and stuck offering single-mode services instead of seamless hybrid journeys that also pay fees back to the state.
-2. Everyday citizens: Group safari permits, park-closure refunds, train rebookings, and status follow-ups require repeated office visits across Railways, Wildlife, and Immigration.
-3. Sinhala, Tamil & non-digital citizens: English-first, form-heavy portals exclude local-language speakers and elders, pushing them back to physical queues.
-4. Public officers & security: Informal bots hoard seats and collect raw NIC/passports without consent, while officers handle disruptions manually without safe, PDPA-compliant AI tools.
+Over time, that leaves public services fragmented in ways that affect everyone:
+1. Citizens: People have to navigate separate portals and make repeated office visits just to finish a request, handle disruptions, or check a status. English-heavy, form-driven sites leave Sinhala, Tamil, and less tech-savvy citizens relying on physical queues.
+2. The private sector & innovation: Local businesses want to build smoother, connected experiences for their customers, and modern AI services need reliable access to public capabilities to truly personalize and help users. Because government services remain scattered with no single safe gateway, legitimate businesses cannot integrate cleanly - while informal intermediaries scrape portals and pass around sensitive personal IDs without consent.
+3. Public officers: Staff manage updates, disruptions, and routine approvals manually across disconnected tools without safe, privacy-respecting AI support.
 ```
 
-### Impact in your track (30-1000 chars | exact count: 937 / 1000)
+### Impact in your track (30-1000 chars | exact count: 906 / 1000)
 
 ```text
-CeylonGate turns public digitalisation into shared infrastructure with short- and long-term ROI:
+CeylonGate puts citizen time and experience first, using private-sector growth to make that platform realistic to sustain:
 
-- Dual ROI & business growth: Metered partner gateway fees generate recurring revenue while letting firms expand into hybrid services (e.g., ride-hailing syncing road transfers with rail, or hotels bundling rooms, fleets, safaris, and visas) - funding free (0 LKR), 30%-quota-protected citizen access.
-- Fewer trips, publicly measured: Citizens book, rebook, and recover from disruptions in chat with working-day reminders/escalations (2026 Sri Lanka holiday calendar). Live /impact metrics (suppressing cohorts under 5) track office trips avoided (2 per group permit/refund, 1 per disruption/reschedule), decision times, one-tap confirms, and Sinhala/Tamil share.
-- Works for everyone: Sinhala/Tamil/English/Singlish chat, voice STT/TTS, Assist a Citizen counter mode, rules-first governance, two-person policies, and self-hosted PDPA AI.
+- Saving citizens' time & including everyone: Citizens complete requests and recover from disruptions in Sinhala, Tamil, English, or Singlish (text or voice), while an officer-run Assist a Citizen counter mode helps elders and non-digital citizens.
+- Private growth that sustains free access: Licensed businesses build connected hybrid services on the same gateway (e.g., ride-hailing syncing transfers with trains, or hotels bundling rooms, fleets, and permits), creating business growth and metered state revenue that help fund free (0 LKR), 30%-quota-protected citizen access.
+- Measured & office-ready: A privacy-suppressed /impact page tracks office trips avoided, decision times, and Sinhala/Tamil use, backed by rules-first approvals, two-person policies, and self-hosted AI.
 ```
 
 ---
@@ -66,19 +66,19 @@ CeylonGate turns public digitalisation into shared infrastructure with short- an
 
 *Judged on: Use of Google AI and technical depth (25%)*
 
-### What you built (50-2000 chars | exact count: 1874 / 2000)
+### What you built (50-2000 chars | exact count: 1809 / 2000)
 
 ```text
-CeylonGate centralizes government services behind one governed gateway using two complementary protocols: MCP (like a vending machine at a mall for instant, deterministic lookups/bookings) and A2A (like a clerk at an office for complex, human-in-the-loop approvals).
+CeylonGate puts scattered public services behind one governed front door using two agentic patterns: MCP (like a vending machine at a mall for fast, standard tasks) and A2A (like an office clerk for complex, human-in-the-loop approvals). We prove this platform across three example ministries - Railways, Wildlife, and Immigration - so any department can plug in via one adapter.
 
-1. Private Partner Ecosystem (Cinnamon Life Demo):
-Any licensed business - such as a ride-hailing app offering one seamless Airport-to-station-to-Ella journey - can integrate once with CeylonGate. Our working prototype, Cinnamon Life, bundles hotel rooms and its live-synced vehicle fleet with Railways (MCP), Wildlife (MCP), and Immigration ETA (A2A) from one guest request. After OAuth 2.1 OBO guest consent (using sealed traveller tokens so raw NICs/passports stay hidden), Cinnamon books the room, train, safari, ETA, and station pickup automatically, and listens to live government SSE events to re-plan fleet pickups if trains delay/cancel or blocks close. Every partner call is metered in LKR for government revenue.
+1. Business Opportunities (Cinnamon Life Demo):
+Any licensed business (like a ride-hailing app offering one seamless Airport-to-station-to-Ella journey) can integrate once. Our live demo partner, Cinnamon Life, bundles hotel rooms and its own live-synced vehicle fleet with government bookings and visa approvals from one guest request. After guest consent (with sealed tokens so raw NICs/passports stay hidden), Cinnamon completes bookings, times its station pickup to live train schedules, and auto-replans pickups if a train delays/cancels or a park closes - while every partner call meters LKR fees back to the state.
 
-2. Citizens (Direct Web & Assisted Counter):
-Citizens use the same gateway at 0 LKR fee with a 30% quota reserve. They chat or speak in Sinhala, Tamil, English, or Singlish/Tanglish, confirm sealed plans with one tap, and get proactive SMS/email and in-chat recovery choices on disruptions. Non-digital citizens visit a counter for a 30-minute Assist a Citizen session (OTP or NIC check, large-text UI, voice, printed receipts). On /citizen/privacy, citizens view data logs, export JSON, revoke consents, or erase chat memory.
+2. Better Citizen Experience (Web & Counter):
+Citizens use the same platform free (0 LKR) with a 30% protected quota. They type or speak in Sinhala, Tamil, English, or Singlish, confirm actions with one tap, and get automatic recovery choices on disruptions. Non-digital citizens visit a counter where staff open a 30-minute Assist a Citizen mode (OTP or NIC check, large text, voice, printed receipts), and /citizen/privacy lets anyone inspect data logs, export JSON, revoke consents, or erase chat memory.
 
-3. Public Officers, Admins & Auditors:
-Officers use a multilingual ADK Field Updates chat (plus manual screens and Officer MCP) to draft closures/cancellations grounded in affected-booking counts, decide flagged ETA/group-permit cases with AI briefs (override notes required), govern policies via two-person approval, and verify the SHA-256 audit chain.
+3. Smarter Officer & Governance Tools:
+Officers draft service updates in a multilingual ADK chat showing affected bookings before publishing, review flagged cases with AI briefs (override reasons required), govern policies via two-person approval, and verify a tamper-evident SHA-256 audit chain.
 ```
 
 ### Google AI products used
@@ -144,14 +144,14 @@ Upload a PNG or PDF export of Diagram 1 in `docs/diagrams.md` (optional, max 5 M
 
 *Judged on: Innovation and originality (20%)*
 
-### What makes it different (30-1000 chars | exact count: 947 / 1000)
+### What makes it different (30-1000 chars | exact count: 920 / 1000)
 
 ```text
-Existing Sri Lankan portals are siloed cost centers, while private apps cannot integrate and resort to scraping. CeylonGate introduces three differences:
+Most government sites are isolated cost centers, while private apps cannot connect safely and resort to scraping. CeylonGate does three things differently:
 
-1. Centralized, Self-Funding Agentic DPI: Turns public services into shared infrastructure - licensed firms expand into hybrid products (e.g., road+rail ride-hailing, or our working hotel+fleet+rail+safari+ETA Cinnamon demo) while paying metered fees that help fund free, 30%-quota-protected citizen access.
-2. Right Protocol for the Job (Vending Machine vs. Office Clerk): Pairs MCP for instant deterministic transactions with A2A for stateful, human-in-the-loop decisions, backed by OBO consent and sealed traveller tokens.
-3. Open-Source & Sovereign by Default: Defaults to self-hosted open-weight Gemma 4, ShieldGemma, Whisper, eSpeak NG, and open-source WSO2 Identity Server 7.0 inside gov-net for PDPA privacy (zero cross-border egress), with rules-first decisions and Assist a Citizen.
+1. Solves the Developing-Country ROI Trap: Turns scattered services into shared national infrastructure - local businesses grow by building seamless hybrid offerings and pay metered fees that help fund free, 30%-quota-protected citizen access.
+2. Right Tool for the Job (Vending Machine vs. Office Clerk): Pairs instant MCP tools for routine bookings with stateful A2A workflows for human-in-the-loop approvals, replacing raw ID sharing with guest consent and sealed tokens.
+3. Open-Source, Sovereign & Inclusive by Default: Runs self-hosted inside government infrastructure on open-weight Gemma 4, ShieldGemma, Whisper, eSpeak NG, and WSO2 Identity Server 7.0 for Sri Lanka's PDPA privacy, while Assist a Citizen ensures non-digital locals are never left behind.
 ```
 
 ---

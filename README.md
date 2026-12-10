@@ -1,6 +1,6 @@
 # CeylonGate
 
-Centralized, open-source agentic digital public infrastructure for Sri Lanka. CeylonGate brings government services (Sri Lanka Railways, Department of Wildlife Conservation, Immigration ETA) behind one consent-enforced, auditable gateway:
+One safe front door to Sri Lanka's public services — making everyday government tasks effortless for citizens while opening new opportunities for local businesses to build on top of them. Demonstrated across three proof-of-concept ministries (Sri Lanka Railways, Department of Wildlife Conservation, and Immigration ETA), any government department can plug in behind one consent-enforced, auditable gateway:
 
 - **For private businesses (Dual ROI):** Licensed partners integrate once through open **MCP** tools (instant deterministic bookings, like a vending machine) and **A2A** workflows (complex human-in-the-loop approvals, like an office clerk), paying metered LKR fees to build seamless hybrid services without ever seeing raw citizen NIC or passport numbers.
 - **For citizens (`0 LKR` + `30%` quota reserve):** Citizens access the same gateway in **Sinhala, Tamil, English, and Singlish/Tanglish** via text or voice, with sealed one-tap confirmations, proactive disruption recovery, **Assist a Citizen** counter mode for non-digital users, and full PDPA privacy controls.

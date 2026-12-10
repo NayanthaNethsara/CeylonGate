@@ -1,20 +1,28 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_CLIENT_SECRET = "cinnamon-dev-secret"
-DEV_JWT_SECRET = "local-development-secret-change-me-0123456789"
+DEV_SESSION_SECRET = "local-development-secret-change-me-0123456789"
+MIN_SECRET_LENGTH = 32
+MIN_PASSCODE_LENGTH = 8
 
 
 class HotelSettings(BaseSettings):
     """Cinnamon's own settings. It reads only HOTEL_* variables, never government ones."""
 
     model_config = SettingsConfigDict(
-        env_prefix="HOTEL_", env_file=".env.hotel", env_file_encoding="utf-8", extra="ignore"
+        env_prefix="HOTEL_",
+        env_file=".env.hotel",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
     )
 
+    # How the agent itself signs in to CeylonGate (local dev gateway or Asgardeo). Guests never
+    # use it: they sign in to Cinnamon only, with the demo login below.
     auth_provider: Literal["local", "wso2"] = "local"
     app_env: Literal["development", "production"] = "development"
     gateway_url: str = "http://localhost:8000"
@@ -29,8 +37,19 @@ class HotelSettings(BaseSettings):
     web_client_id: str = "cinnamon-web"
 
     wso2_base_url: str = ""
-    local_jwt_secret: str = DEV_JWT_SECRET
-    local_jwt_issuer: str = "ceylongate-local"
+
+    # Guest sign-in: one shared demo guest, no accounts stored. The hotel signs a short-lived
+    # session token itself; rotating the secret signs everyone out.
+    session_secret: SecretStr = Field(
+        default=SecretStr(DEV_SESSION_SECRET),
+        validation_alias=AliasChoices("HOTEL_SESSION_SECRET", "HOTEL_LOCAL_JWT_SECRET"),
+    )
+    session_issuer: str = "cinnamon-concierge"
+    session_minutes: int = Field(default=240, ge=5, le=720)
+    demo_guest_email: str = "anna@example.de"
+    demo_guest_name: str = "Anna Müller"
+    # Required in production. Empty in development lets the button sign in without one.
+    demo_passcode: SecretStr = SecretStr("")
 
     model: str = "gemma-4-31b-it"
     google_api_key: str = ""
@@ -52,25 +71,26 @@ class HotelSettings(BaseSettings):
             return self
         problems = []
         if self.auth_provider != "wso2":
-            problems.append("HOTEL_AUTH_PROVIDER must be wso2")
+            problems.append("HOTEL_AUTH_PROVIDER must be wso2 (the agent's CeylonGate sign-in)")
         if not self.wso2_base_url.startswith("https://"):
             problems.append("HOTEL_WSO2_BASE_URL must be an https URL")
         if self.client_secret in ("", DEV_CLIENT_SECRET):
             problems.append("HOTEL_CLIENT_SECRET must be set to the issued secret")
+        secret = self.session_secret.get_secret_value()
+        if secret == DEV_SESSION_SECRET or len(secret) < MIN_SECRET_LENGTH:
+            problems.append(
+                f"HOTEL_SESSION_SECRET must be a random {MIN_SECRET_LENGTH}+ characters"
+            )
+        if len(self.demo_passcode.get_secret_value()) < MIN_PASSCODE_LENGTH:
+            problems.append(
+                f"HOTEL_DEMO_PASSCODE must be at least {MIN_PASSCODE_LENGTH} characters"
+            )
         origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
         if not origins or any(o == "*" or not o.startswith("https://") for o in origins):
             problems.append("HOTEL_CORS_ORIGINS must list https origins, never *")
         if problems:
             raise ValueError("Unsafe production settings: " + "; ".join(problems))
         return self
-
-    @property
-    def wso2_jwks_url(self) -> str:
-        return f"{self.wso2_base_url.rstrip('/')}/oauth2/jwks"
-
-    @property
-    def wso2_issuer(self) -> str:
-        return f"{self.wso2_base_url.rstrip('/')}/oauth2/token"
 
 
 @lru_cache

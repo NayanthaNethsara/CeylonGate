@@ -20,7 +20,7 @@ The model reads and writes; it never decides. Routing, holds, consent and bookin
 1. **Questions.** The concierge asks for dates, party and interests (`trip.py`), one at a time with answer chips.
 2. **Route.** `itinerary.py` builds the route across four Cinnamon hotels (Colombo, Kandy, Yala, Beruwala) from interests, pace and days.
 3. **Live checks.** `planner.py` reads live state through MCP (`railways.search_trains`, `wildlife.get_park_status`, `wildlife.search_slots`, `wildlife.list_parks`). It picks trains and safari blocks in code and explains each change in one sentence. Legs past the 21-day sale horizon stay "later".
-4. **Hold.** It holds rooms, then creates one consent request with the guest's on-behalf-of token.
+4. **Hold.** It holds rooms, then creates one consent request with its own agent token.
 5. **Consent watcher.** It notices when the guest approves on CeylonGate and posts that in the chat.
 6. **Booking.** Bookings run as a background job, so the chat stays open:
    - Hotels, then train seats and permits (MCP).
@@ -38,16 +38,25 @@ An ETA can wait hours for an immigration officer. The gateway pushes a signed `t
 
 Trips, rides and room holds are kept in SQLite at `HOTEL_DATA_PATH`. A booking job interrupted by a restart is marked as interrupted; choosing Complete bookings finishes it without booking anything twice.
 
+## Guest sign-in
+
+Cinnamon keeps no guest accounts and never uses Asgardeo for guests. `GET /api/concierge/demo-login` says who the one demo guest is (`HOTEL_DEMO_GUEST_*`) and whether a passcode is needed. `POST /api/concierge/demo-login` checks the passcode (`HOTEL_DEMO_PASSCODE`) and returns a session token the hotel signs itself:
+
+- HS256 with `HOTEL_SESSION_SECRET`, with issuer, audience (`HOTEL_WEB_CLIENT_ID`), `exp` (`HOTEL_SESSION_MINUTES`) and `jti`. Nothing is stored; rotating the secret signs everyone out.
+- The token never leaves the hotel. The agent reaches CeylonGate with its own credentials, and every government item is approved by the traveller on CeylonGate. The gateway accepts the approved consent from the partner that requested it and acts for the citizen who approved.
+- The web app keeps the token in `sessionStorage` (this tab only) and drops it at expiry or on a 401.
+
 ## Security
 
+- Wrong passcodes are limited per address (5 per 15 minutes), on top of 10 sign-ins per minute.
 - `security.py` rate-limits by IP and by guest (chat, book, read, ride, agent), caps body sizes, and sends strict security headers.
 - Each trip and ride is checked against its owner, and ids are validated by pattern.
-- Production refuses local auth, the dev client secret, plain-http WSO2 and wildcard CORS.
+- Production refuses to start with local agent auth, the dev client secret, plain-http WSO2, wildcard CORS, a default or short session secret, or no demo passcode.
 
 ## Routes
 
 - Concierge:
-  - `POST /api/concierge/demo-login` (local mode only) and `POST /api/concierge/chat`.
+  - `GET` and `POST /api/concierge/demo-login`, and `POST /api/concierge/chat`.
   - `GET /api/concierge/sessions` and `GET /api/concierge/sessions/{id}`.
   - `POST /api/concierge/sessions/{id}/hold`, `POST .../execute`, `POST .../bookings/{reference}/refund` and `GET .../status`.
 - Fleet: `GET /api/fleet/rides`, `POST /api/fleet/rides`, `GET /api/fleet/rides/{id}`, `POST /api/fleet/rides/{id}/refresh`, `GET /api/fleet/feed`.
@@ -57,9 +66,9 @@ Trips, rides and room holds are kept in SQLite at `HOTEL_DATA_PATH`. A booking j
 
 The agent reads only `HOTEL_*` variables, from `.env.hotel`; see `.env.hotel.example` in the repository root. They cover:
 
-- Auth mode, the gateway and public URLs.
-- The agent's own client credentials and the Cinnamon web app's client ID.
-- The Asgardeo base URL, the model and its API key.
+- The agent's own sign-in to CeylonGate (`HOTEL_AUTH_PROVIDER`, client credentials, Asgardeo base URL), the gateway and public URLs.
+- Guest sessions: `HOTEL_SESSION_SECRET`, `HOTEL_SESSION_MINUTES`, `HOTEL_DEMO_GUEST_EMAIL`, `HOTEL_DEMO_GUEST_NAME`, `HOTEL_DEMO_PASSCODE`, `HOTEL_WEB_CLIENT_ID`.
+- The model and its API key.
 - `HOTEL_DATA_PATH`.
 - Background agents: `HOTEL_BACKGROUND_AGENTS`, `HOTEL_DISPATCH_WINDOW_HOURS`, `HOTEL_TASK_POLL_SECONDS`, `HOTEL_CONSENT_POLL_SECONDS`.
 - `HOTEL_WATCH_EVENTS` and `HOTEL_FLEET_PICKUP`.

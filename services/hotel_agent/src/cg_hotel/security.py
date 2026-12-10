@@ -55,6 +55,17 @@ class RateLimiter:
             bucket.tokens -= 1.0
             return 0.0
 
+    def peek(self, key: str, capacity: int, per_seconds: float) -> float:
+        """Like take, without spending: 0 when a token is free, else the seconds to wait."""
+        now = time.monotonic()
+        rate = capacity / per_seconds
+        with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                return 0.0
+            tokens = min(float(capacity), bucket.tokens + (now - bucket.updated) * rate)
+            return 0.0 if tokens >= 1.0 else (1.0 - tokens) / rate
+
 
 limiter = RateLimiter()
 
@@ -110,6 +121,23 @@ def enforce_guest(group: str, subject: str) -> None:
     wait = limiter.take(f"guest:{rule.name}:{subject}", rule.capacity, rule.per_seconds)
     if wait:
         raise HotelError("RATE_LIMITED", "Too many requests. Please wait a moment and try again.")
+
+
+# Wrong demo passcodes, per client address: a few tries, then a cool-off.
+LOGIN_FAILURES = Rule("login-failure", 5, 15 * 60)
+
+
+def _failure_key(address: str) -> str:
+    return f"ip:{LOGIN_FAILURES.name}:{address}"
+
+
+def check_login_lockout(address: str) -> None:
+    if limiter.peek(_failure_key(address), LOGIN_FAILURES.capacity, LOGIN_FAILURES.per_seconds):
+        raise HotelError("RATE_LIMITED", "Too many wrong passcodes. Try again in a few minutes.")
+
+
+def record_login_failure(address: str) -> None:
+    limiter.take(_failure_key(address), LOGIN_FAILURES.capacity, LOGIN_FAILURES.per_seconds)
 
 
 def _security_headers(response: Response, path: str, production: bool) -> None:

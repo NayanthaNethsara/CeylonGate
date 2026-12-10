@@ -25,12 +25,15 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
 ### Scene 2 (`0:20 - 1:05`) - Business Growth: Cinnamon Life (`localhost:3001`)
 
 - **Show:**
-  1. Submit Anna's 3-day trip request (hotel + Kandy-Ella train + Yala safari + ETA).
-  2. Click the CeylonGate **Consent** link (`/consent/:id`) -> highlight that raw passports stay sealed behind opaque tokens -> click **Approve**.
-  3. Back on Cinnamon, click **Complete bookings** -> show train PNR, safari permit, A2A ETA, and open `/fleet/rides` to show Cinnamon's **auto-scheduled fleet pickup**.
-  4. Flash `/partner` (4s) showing metered LKR fees.
+  1. Sign in on Cinnamon's own login page, then click **Plan a trip to Sri Lanka**.
+  2. Answer with the chips: the concierge asks for dates (first chip, e.g. **Landing 13 Dec, 7 days**: three days out, inside the 21-day sale window), then the party (**All three of us**), then interests (**A bit of everything**).
+  3. Point at **Your journey**: four Cinnamon hotels, the Kandy-Ella train, two Yala safaris, Cinnamon drivers at every station, an ETA and a cost estimate. All of it comes from live CeylonGate checks.
+  4. Click **Hold this trip**, then **Review and approve**. On CeylonGate (`/consent/:id`), show that raw passports stay sealed behind opaque tokens, then click **Approve**.
+  5. Back on Cinnamon, the chat has already posted "You approved the request on CeylonGate". Click **Complete bookings**. Booking runs in the background while the chat stays open, then **All booked** lands.
+  6. Open `/fleet/rides`: rides are **Planned**, not booked weeks ahead. The fleet agent confirms a driver about 36 hours before each pickup.
+  7. Flash `/partner` (4s) showing metered LKR fees.
 - **Say:**
-  > "Cinnamon Life runs separately with zero government secrets. From one request, Anna approves consent while her passport stays sealed. Cinnamon books rail and wildlife via MCP, auto-schedules its own station pickup, and submits her ETA over A2A - paying metered LKR fees back to the state."
+  > "Cinnamon Life runs separately with zero government secrets. Its concierge asks a few questions, then plans the trip on an ADK workflow from live train seats and Yala blocks. Anna approves once on CeylonGate while her passport stays sealed. Cinnamon books rail and wildlife over MCP and submits her ETA over A2A, paying metered LKR fees back to the state. Its drivers are confirmed only near the day."
 
 ### Scene 3 (`1:05 - 1:45`) - Citizens & Counter Inclusion (`/citizen/assistant`)
 
@@ -45,7 +48,7 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
 - **Show:**
   1. On `/staff/workbench`, open Anna's flagged ETA -> show the AI brief -> click **Approve**.
   2. On `/staff/updates`, type a Yala block closure -> show the affected-booking count -> click **Confirm**.
-  3. Immediately show (a) Nimal's chat receiving **one-tap move/refund choices** and (b) Cinnamon's booking/fleet update.
+  3. Immediately show (a) Nimal's chat receiving **one-tap move/refund choices** and (b) Cinnamon's chat. The signed webhook has already posted "ETA approved for Anna Müller, Jonas Müller, Lena Müller", with each signature verified, plus the booking and fleet updates. The tab title shows the update count if Cinnamon was in the background.
   4. Flash `/admin/oversight` (**Verify Audit Chain**) and `/impact` (office trips avoided).
 - **Say:**
   > "Rules decide, AI advises. Immigration reviews a brief and issues a signed outcome; a warden publishes one block closure, and CeylonGate immediately pushes one-tap recovery options to Nimal's chat, alerts counter staff, and updates Cinnamon's webhook and fleet. Auditors verify the SHA-256 audit chain, citizens see real trips saved on `/impact`, and the stack is wired to self-host on open-weight Gemma 4 and WSO2."

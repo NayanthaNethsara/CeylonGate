@@ -1,5 +1,4 @@
 import logging
-import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -8,7 +7,6 @@ from zoneinfo import ZoneInfo
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.ids import user_ref
-from google.adk.events import Event
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -24,7 +22,7 @@ from cg_portal.citizen_ai.guardrails import (
 )
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
 from cg_portal.citizen_ai.model import get_model
-from cg_portal.citizen_ai.nodes import build_citizen_workflow
+from cg_portal.citizen_ai.nodes import CitizenTurnState, build_citizen_workflow
 from cg_portal.citizen_ai.notifications import add_notification, queue_notification
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
@@ -45,7 +43,7 @@ from cg_portal.citizen_ai.tools import (
     parse_a2a_task,
 )
 from cg_portal.clients import gateway, sovereign
-from cg_portal.models import CitizenMessage, CitizenTask
+from cg_portal.models import CitizenTask
 
 logger = logging.getLogger(__name__)
 
@@ -84,32 +82,6 @@ def _fallback_text(language: str, kind: str) -> str:
     return messages.get(language, messages["en"])
 
 
-async def _adk_session_for_turn(
-    user_id: str, session_id: str, prior_messages: list[CitizenMessage]
-) -> InMemorySessionService:
-    """Build this turn's ADK session from the stored messages.
-
-    The database is the only record of a conversation: nothing is kept in process memory
-    between turns, so any copy of the portal can take the next turn, a restart loses nothing,
-    and updates written to the stored messages (such as government replies) are seen next turn.
-    """
-    sessions = InMemorySessionService()
-    created = await sessions.create_session(
-        app_name=APP_NAME, user_id=user_id, session_id=session_id
-    )
-    for msg in prior_messages:
-        role = "user" if msg.role == "user" else "model"
-        author = "user" if msg.role == "user" else "citizen_coordinator"
-        await sessions.append_event(
-            created,
-            Event(
-                author=author,
-                content=types.Content(role=role, parts=[types.Part(text=msg.content)]),
-            ),
-        )
-    return sessions
-
-
 async def citizen_turn(
     nic: str,
     message: str,
@@ -118,7 +90,13 @@ async def citizen_turn(
     *,
     assisted_by: str | None = None,
 ) -> tuple[str, str, list[dict[str, str]], list[PendingBooking]]:
-    """Run one citizen turn with guardrails, PII vaulting, ADK agents, and DB persistence."""
+    """Run one citizen turn: screen the message, vault personal numbers, run the workflow
+    graph (`nodes/workflow.py`), and store both sides.
+
+    The database is the only record of a conversation: nothing is kept in process memory
+    between turns, so any copy of the portal can take the next turn, a restart loses nothing,
+    and updates written to the stored messages (such as government replies) are seen next turn.
+    """
     settings = get_settings()
     provider = settings.model_provider("CITIZEN")
     if (provider == "gemini" and not settings.google_api_key) or (
@@ -151,18 +129,10 @@ async def citizen_turn(
     await store.append_message(session_row.id, "user", tokenized_input)
     await store.save_session_state(session_row.id, vault, language)
 
-    summary_block, recent_messages = await compact_session_context(
+    summary, recent_messages = await compact_session_context(
         session_row, vault, settings.citizen_recent_message_window
     )
-    # Read fresh every turn, so the assistant answers from the current record, never from
-    # what an earlier turn said.
-    requests_block = format_requests(await list_requests(owner_ref))
-    memory_block = "\n".join(
-        part for part in (format_shared_memory(memory), requests_block) if part
-    )
     prior_messages = recent_messages[:-1] if recent_messages else []
-    adk_sessions = await _adk_session_for_turn(owner_ref, session_row.id, prior_messages)
-
     ctx = ToolContext(
         nic=nic,
         session_id=session_row.id,
@@ -170,51 +140,48 @@ async def citizen_turn(
         vault=vault,
         assisted_by=assisted_by,
     )
-    callbacks = build_adk_callbacks(ctx, armor_client=armor)
-    today_colombo = datetime.now(COLOMBO_TZ).strftime("%Y-%m-%d (%A)")
-    workflow = build_citizen_workflow(
-        ctx,
-        get_model("CITIZEN"),
-        language=language,
-        today=today_colombo,
-        memory_block=memory_block,
-        summary_block=summary_block,
-        callbacks=callbacks,
-        max_iterations=settings.citizen_max_loop_iterations,
+    state = CitizenTurnState(
+        tools=ctx,
+        text=tokenized_input,
+        today=datetime.now(COLOMBO_TZ).date(),
+        history=[(msg.role, msg.content) for msg in prior_messages],
+        summary=summary,
+        memory=format_shared_memory(memory),
+        # Read fresh every turn, so the assistant answers from the current record, never from
+        # what an earlier turn said.
+        requests=format_requests(await list_requests(owner_ref)),
     )
-    runner = Runner(agent=workflow, app_name=APP_NAME, session_service=adk_sessions)
-    reply = ""
+    callbacks = build_adk_callbacks(ctx, armor_client=armor)
+    workflow = build_citizen_workflow(
+        state,
+        get_model("CITIZEN"),
+        # Input is screened above and the reply in the graph's last node, so the nodes keep
+        # only the per-turn tool budget.
+        callbacks={"before_tool_callback": callbacks["before_tool_callback"]},
+        armor=armor,
+        max_rounds=settings.citizen_max_loop_iterations,
+    )
+    # The ADK session lives for this turn only: the conversation reaches the nodes through
+    # their instructions, built from the stored messages above.
+    adk_sessions = InMemorySessionService()
+    await adk_sessions.create_session(
+        app_name=APP_NAME, user_id=owner_ref, session_id=session_row.id
+    )
+    runner = Runner(node=workflow, app_name=APP_NAME, session_service=adk_sessions)
     try:
-        async for event in runner.run_async(
+        async for _event in runner.run_async(
             user_id=owner_ref,
             session_id=session_row.id,
             new_message=types.Content(role="user", parts=[types.Part(text=tokenized_input)]),
         ):
-            if event.is_final_response() and event.content and event.content.parts:
-                visible = [
-                    part.text
-                    for part in event.content.parts
-                    if getattr(part, "text", None) and not getattr(part, "thought", False)
-                ]
-                if not visible:
-                    continue
-                if getattr(event, "author", None) == "response_verifier":
-                    already_approved = any(
-                        item.get("name") == "verifier.approved" for item in ctx.trace
-                    )
-                    if not already_approved:
-                        ctx.trace.append(
-                            {"name": "verifier.refine", "kind": "mcp_resource", "status": "ok"}
-                        )
-                    continue
-                reply = "".join(visible)
+            pass
+        reply = state.reply
     except Exception:
         logger.exception("Citizen assistant turn failed for session %s", session_row.id)
         reply = _fallback_text(language, "error")
 
-    reply = re.sub(r"<thought>.*?</thought>", "", reply, flags=re.S).strip()
-    reply = vault.redact_text(reply)
-    if not reply.strip():
+    reply = vault.redact_text(reply).strip()
+    if not reply:
         active_pending = await store.list_pending_actions(session_row.id, nic)
         reply = _fallback_text(language, "pending_only" if active_pending else "empty")
 

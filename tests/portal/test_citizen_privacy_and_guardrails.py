@@ -151,11 +151,7 @@ async def test_context_summarization_and_scoped_shared_memory(gateway: Gateway) 
     assert "Kandy->Ella" in formatted
 
 
-async def test_thought_parts_are_excluded_from_citizen_reply(
-    gateway: Gateway, monkeypatch: Any
-) -> None:
-    from cg_portal.citizen_ai import runtime as runtime_mod
-
+async def test_thought_parts_are_kept_out_of_the_scrubbed_reply(gateway: Gateway) -> None:
     vault = PiiVault(self_nic="903450342V")
     ctx = ToolContext(nic="903450342V", session_id="cses_thought", language="en", vault=vault)
     callbacks = build_adk_callbacks(ctx)
@@ -175,37 +171,7 @@ async def test_thought_parts_are_excluded_from_citizen_reply(
     assert cb_result.content.parts[0].thought is True
     assert cb_result.content.parts[0].text == "Internal thinking 903450342V"
     assert "903450342V" not in (cb_result.content.parts[1].text or "")
-
-    settings = get_settings()
-    monkeypatch.setattr(settings, "citizen_model_provider", "gemini")
-    monkeypatch.setattr(settings, "google_api_key", "dummy-key")
-
-    class ThoughtRunner:
-        def __init__(self, **_kwargs: Any) -> None:
-            pass
-
-        async def run_async(self, **_kwargs: Any) -> Any:
-            class FakeEvent:
-                def __init__(self) -> None:
-                    self.content = types.Content(
-                        role="model",
-                        parts=[
-                            types.Part(
-                                text="The user said hi. As citizen_coordinator...", thought=True
-                            ),
-                            types.Part(text="Hello! How can I help you today?", thought=False),
-                        ],
-                    )
-
-                def is_final_response(self) -> bool:
-                    return True
-
-            yield FakeEvent()
-
-    monkeypatch.setattr(runtime_mod, "Runner", ThoughtRunner)
-    reply, _sid, _trace, _pending = await runtime_mod.citizen_turn("903450342V", "hi", "en", None)
-    assert reply == "Hello! How can I help you today?"
-    assert "citizen_coordinator" not in reply
+    # The full turn is covered in test_citizen_workflow: thoughts never reach the reply.
 
 
 async def test_pdpa_citizen_data_export(gateway: Gateway) -> None:

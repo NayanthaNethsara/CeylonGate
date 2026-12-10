@@ -46,22 +46,22 @@ function setStoredTheme(theme: Theme) {
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ showLabel = true }: { showLabel?: boolean } = {}) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
   const isDark = theme === "dark";
 
   return (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
+      variant={showLabel ? "outline" : "ghost"}
+      size={showLabel ? "sm" : "icon-sm"}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       aria-pressed={isDark}
       onClick={() => setStoredTheme(isDark ? "light" : "dark")}
-      className="px-2.5 text-foreground"
+      className={showLabel ? "px-2.5 text-foreground" : "text-muted-foreground"}
     >
       {isDark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
-      <span className="hidden sm:inline">{isDark ? "Light" : "Dark"}</span>
+      {showLabel && <span className="hidden sm:inline">{isDark ? "Light" : "Dark"}</span>}
     </Button>
   );
 }

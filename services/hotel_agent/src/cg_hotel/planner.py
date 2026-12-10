@@ -6,6 +6,7 @@ rides are saved as planned; the fleet agent confirms each one shortly before pic
 
 import asyncio
 import logging
+import re
 import secrets
 import time as wallclock
 from dataclasses import dataclass, field, replace
@@ -64,6 +65,7 @@ class ProtocolTraceItem(BaseModel):
 class TravellerStatus(BaseModel):
     traveller: str
     status: str
+    name: str | None = None
     eta_no: str | None = None
     verified: bool = False
 
@@ -103,6 +105,7 @@ class LegOut(BaseModel):
     note: str | None = None
     price_lkr: int = 0
     reference: str | None = None
+    ride_id: str | None = None
 
 
 class DayOut(BaseModel):
@@ -138,6 +141,8 @@ class MessageOut(BaseModel):
     # reply: an answer in the chat. update: news the agents brought back later, on their own.
     kind: Literal["reply", "update"] = "reply"
     source: str | None = None
+    # How an update reads at a glance: good news, plain news, or something the guest must act on.
+    tone: Literal["info", "success", "warning"] = "info"
     at: float = 0.0
 
 
@@ -216,6 +221,7 @@ class TripSession:
     messages: list[MessageOut] = field(default_factory=list)
     hotel_ref: str | None = None
     traveller_tokens: list[str] = field(default_factory=list)
+    traveller_names: dict[str, str] = field(default_factory=dict)
     consent_request_id: str | None = None
     consent_url: str | None = None
     consent_status: str = "pending"
@@ -252,6 +258,7 @@ def load_sessions() -> None:
                     "I was interrupted while booking. Choose Complete bookings to finish; "
                     "nothing will be booked twice.",
                     "Concierge",
+                    "warning",
                 )
 
 
@@ -344,7 +351,7 @@ async def refresh_government_task(
         task = await answer_government_request(session, task, token)
     view.state = _task_state_label(task["status"]["state"])
     view.status_message = _status_text(task) or view.status_message
-    view.travellers = await _parse_travellers(task) or view.travellers
+    view.travellers = await _parse_travellers(session, task) or view.travellers
     if view.state == previous:
         return False
     _announce_task(session, view, previous)
@@ -362,8 +369,12 @@ def _announce_task(session: TripSession, view: TaskStatusView, previous: str) ->
             detail=view.status_message or view.state,
         )
     if view.travellers and final:
-        approved = [t.traveller for t in view.travellers if t.status == "approved"]
-        others = [f"{t.traveller} ({t.status})" for t in view.travellers if t.status != "approved"]
+        approved = [t.name or t.traveller for t in view.travellers if t.status == "approved"]
+        others = [
+            f"{t.name or t.traveller} ({t.status})"
+            for t in view.travellers
+            if t.status != "approved"
+        ]
         parts = []
         if approved:
             parts.append(f"ETA approved for {', '.join(approved)}")
@@ -382,7 +393,11 @@ def _announce_task(session: TripSession, view: TaskStatusView, previous: str) ->
             + (f" ({view.status_message})" if view.status_message else "")
             + "."
         )
-    post_update(session, text, "Department of Immigration")
+    refused = any(t.status in ("refused", "rejected", "denied") for t in view.travellers)
+    tone = "warning" if refused or view.state in ("failed", "rejected", "canceled") else "info"
+    if final and view.travellers and not refused:
+        tone = "success" if all(t.status == "approved" for t in view.travellers) else tone
+    post_update(session, text, "Department of Immigration", tone)
 
 
 async def watch_government_tasks_once() -> int:
@@ -404,6 +419,60 @@ async def watch_government_tasks_once() -> int:
                 save_session(session)
         except HotelError as error:
             logger.warning("task %s check failed: %s", task_id, error.message)
+    return changed
+
+
+CONSENT_NEWS = {
+    "approved": (
+        "You approved the request on CeylonGate. Everything is in place: "
+        "shall I complete the bookings now?"
+    ),
+    "denied": (
+        "You declined the request on CeylonGate, so I won't book the trains, permits or ETAs. "
+        "Your rooms stay held; tell me what to change."
+    ),
+    "expired": (
+        "The CeylonGate request expired before it was approved. "
+        "Your rooms stay held; say hold it again for a fresh request."
+    ),
+}
+
+
+async def watch_consents_once() -> int:
+    """Notice the guest's answer on CeylonGate without waiting for them to come back and say
+    so: read each pending consent request with the agent token and post the news."""
+    pending = [
+        session
+        for session in list(_sessions.values())
+        if session.stage == "awaiting_consent"
+        and session.consent_request_id
+        and session.consent_status == "pending"
+    ]
+    if not pending:
+        return 0
+    token = await gateway_client.agent_token()
+    changed = 0
+    for session in pending:
+        request_id = session.consent_request_id
+        try:
+            view = await gateway_client.read_consent_request(str(request_id), token)
+        except HotelError as error:
+            logger.warning("consent %s check failed: %s", request_id, error.message)
+            continue
+        status = str(view["status"])
+        if status == "pending" or session.consent_request_id != request_id:
+            continue
+        session.consent_status = status
+        session.consent_id = view.get("consent_id")
+        if status == "approved":
+            session.suggestions = ["Complete the bookings", "What happens next?"]
+        changed += 1
+        post_update(
+            session,
+            CONSENT_NEWS.get(status, f"CeylonGate request {status}."),
+            "CeylonGate",
+            "success" if status == "approved" else "warning",
+        )
     return changed
 
 
@@ -646,10 +715,22 @@ def remember_guest(session: TripSession, text: str) -> None:
     _remember(session, "guest", text)
 
 
-def post_update(session: TripSession, text: str, source: str) -> None:
+def post_update(
+    session: TripSession,
+    text: str,
+    source: str,
+    tone: Literal["info", "success", "warning"] = "info",
+) -> None:
     """News for the guest that arrives on its own: the chat shows it whenever it lands."""
     session.messages.append(
-        MessageOut(role="concierge", text=text, kind="update", source=source, at=wallclock.time())
+        MessageOut(
+            role="concierge",
+            text=text,
+            kind="update",
+            source=source,
+            tone=tone,
+            at=wallclock.time(),
+        )
     )
     del session.messages[:-MAX_MESSAGES]
     save_session(session)
@@ -1104,6 +1185,7 @@ async def propose(session: TripSession, today: date, notes: list[str]) -> str:
     session.consent_status = "pending"
     session.consent_id = None
     session.traveller_tokens = []
+    session.traveller_names = {}
     session.bookings = []
     session.tasks = {}
     session.executed = False
@@ -1173,6 +1255,7 @@ def discard_holds(session: TripSession) -> None:
     session.consent_status = "pending"
     session.consent_id = None
     session.traveller_tokens = []
+    session.traveller_names = {}
 
 
 def _consent_items(session: TripSession) -> list[dict[str, Any]]:
@@ -1251,6 +1334,9 @@ async def hold_trip(session: TripSession, guest_token: str) -> str:
     )
     _trace(session, "consent.request", "mcp_tool", f"Asked the guest to approve {len(items)} items")
     session.traveller_tokens = [item["token"] for item in consent["traveller_tokens"]]
+    session.traveller_names = {
+        item["token"]: item["name"] for item in consent["traveller_tokens"] if item.get("name")
+    }
     session.consent_request_id = consent["consent_request_id"]
     session.consent_url = consent["consent_url"]
     session.consent_status = "pending"
@@ -1292,7 +1378,7 @@ def _status_text(task: dict[str, Any]) -> str | None:
     return None
 
 
-async def _parse_travellers(task: dict[str, Any]) -> list[TravellerStatus]:
+async def _parse_travellers(session: TripSession, task: dict[str, Any]) -> list[TravellerStatus]:
     artifacts = task.get("artifacts", [])
     if not artifacts:
         return []
@@ -1308,6 +1394,7 @@ async def _parse_travellers(task: dict[str, Any]) -> list[TravellerStatus]:
             TravellerStatus(
                 traveller=str(item.get("traveller", "")),
                 status=str(item.get("status", "pending")),
+                name=session.traveller_names.get(str(item.get("traveller", ""))),
                 eta_no=item.get("eta_no"),
                 verified=verified,
             )
@@ -1381,6 +1468,8 @@ async def _run_booking(session: TripSession, obo: str, job_id: str) -> None:
     except Exception as error:
         logger.exception("booking failed for %s", session.session_id)
         message = error.message if isinstance(error, HotelError) else "an unexpected error"
+        # Gateway errors arrive as "CODE: message"; the guest needs only the message.
+        message = re.sub(r"^[A-Z_]+: ", "", message)
         _set_job(session, job, state="failed", detail=message)
         session.stage = "awaiting_consent"
         session.suggestions = ["Complete bookings again", "What went wrong?"]
@@ -1389,6 +1478,7 @@ async def _run_booking(session: TripSession, obo: str, job_id: str) -> None:
             f"I couldn't finish the bookings ({message}). Whatever is booked stays booked; "
             "choose Complete bookings to try the rest again. Nothing is booked twice.",
             "Concierge",
+            "warning",
         )
         return
     finally:
@@ -1397,7 +1487,7 @@ async def _run_booking(session: TripSession, obo: str, job_id: str) -> None:
     session.executed = True
     session.stage = "booked"
     session.suggestions = suggestions_for(session)
-    post_update(session, _booked_text(session, done), "Concierge")
+    post_update(session, _booked_text(session, done), "Concierge", "success")
 
 
 async def _book_everything(session: TripSession, obo: str, job: JobOut) -> list[str]:
@@ -1523,9 +1613,14 @@ def _booked_text(session: TripSession, done: list[str]) -> str:
     )
     waiting = [leg for leg in session.legs if leg.source == "fleet" and leg.status == "planned"]
     if waiting:
+        already = (
+            f" {confirmed} {'drive has' if confirmed == 1 else 'drives have'} a driver already;"
+            f" the other {len(waiting)} stay planned."
+            if confirmed
+            else f" Your {len(waiting)} drives stay planned for now."
+        )
         text += (
-            f" {confirmed} of your drives already have a driver. The other {len(waiting)} stay "
-            "planned: I don't tie up a car weeks ahead. The fleet agent re-checks each train "
+            f"{already} I don't tie up a car weeks ahead: the fleet agent re-checks each train "
             f"and park and confirms a driver about {_window_text()} before pickup."
         )
     open_tasks = [t for t in session.tasks.values() if t.state not in FINAL_TASK_STATES]
@@ -1643,7 +1738,7 @@ async def _submit_eta(session: TripSession, obo: str) -> dict[str, Any]:
         skill="eta_application",
         state=_task_state_label(task["status"]["state"]),
         status_message=_status_text(task),
-        travellers=await _parse_travellers(task),
+        travellers=await _parse_travellers(session, task),
     )
     session.tasks[task["id"]] = view
     now = wallclock.time()
@@ -1770,6 +1865,7 @@ def _itinerary(session: TripSession) -> list[DayOut]:
                         note=leg.note,
                         price_lkr=leg.price_lkr,
                         reference=leg.reference,
+                        ride_id=leg.ride_id,
                     )
                     for leg in legs
                 ],

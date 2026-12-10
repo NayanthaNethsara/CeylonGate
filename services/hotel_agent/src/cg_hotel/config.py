@@ -41,6 +41,7 @@ class HotelSettings(BaseSettings):
     dispatch_interval_seconds: int = 60
     # Fallback poll for A2A tasks in case a webhook is lost. Webhooks arrive at once.
     task_poll_seconds: int = 120
+    consent_poll_seconds: int = 10
     background_agents: bool = True
     # SQLite file that keeps trips and rides across restarts. Empty keeps them in memory.
     data_path: str = ""

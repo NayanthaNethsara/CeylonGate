@@ -111,7 +111,9 @@ class FakeGateway:
         return {
             "consent_request_id": "creq_1",
             "consent_url": "http://cg/consent/creq_1",
-            "traveller_tokens": [{"token": f"tok_{i}"} for i, _ in enumerate(travellers)],
+            "traveller_tokens": [
+                {"token": f"tok_{i}", "name": person["name"]} for i, person in enumerate(travellers)
+            ],
         }
 
     async def read_consent_request(self, request_id: str, obo: str) -> dict[str, Any]:
@@ -135,8 +137,12 @@ class FakeGateway:
                         {
                             "data": {
                                 "travellers": [
-                                    {"traveller": name, "status": "approved", "eta_no": f"ETA{i}"}
-                                    for i, name in enumerate(["Anna", "Jonas", "Lena"])
+                                    {
+                                        "traveller": f"tok_{i}",
+                                        "status": "approved",
+                                        "eta_no": f"ETA{i}",
+                                    }
+                                    for i in range(3)
                                 ]
                             }
                         }
@@ -235,7 +241,16 @@ async def test_concierge_asks_then_plans_holds_and_books_in_the_background(gw) -
     waiting = await _say(session, "I've approved it, complete the bookings")
     assert waiting.stage == "awaiting_consent" and "still shows" in waiting.reply
 
+    # The guest approves on CeylonGate and doesn't come back to say so: the watcher notices.
     gw.consent_status = "approved"
+    assert await planner.watch_consents_once() == 1
+    noticed = planner.view_session(session)
+    assert noticed.consent and noticed.consent.status == "approved"
+    assert noticed.messages[-1].kind == "update" and noticed.messages[-1].source == "CeylonGate"
+    assert noticed.messages[-1].tone == "success"
+    assert noticed.suggestions[0] == "Complete the bookings"
+    assert await planner.watch_consents_once() == 0
+
     booking = await _say(session, "Done, I approved it")
     # The fake gateway answers at once, so the job may already be done by the time the
     # turn returns; against the real one the stage reads "booking" for a while.
@@ -253,8 +268,8 @@ async def test_concierge_asks_then_plans_holds_and_books_in_the_background(gw) -
     assert {leg.status for leg in fleet_legs} == {"planned", "scheduled"}
     first_ride = fleet_legs[0]
     assert first_ride.status == "scheduled" and first_ride.note  # driver assigned
-    update = next(m for m in done.messages if m.kind == "update")
-    assert update.text.startswith("All booked") and update.source == "Concierge"
+    update = next(m for m in done.messages if m.kind == "update" and m.source == "Concierge")
+    assert update.text.startswith("All booked") and update.tone == "success"
     assert {job.kind for job in done.jobs} == {"booking", "government", "fleet"}
 
     # Hours later the officer decides: the signed webhook lands and the chat hears about it.
@@ -262,7 +277,8 @@ async def test_concierge_asks_then_plans_holds_and_books_in_the_background(gw) -
     assert await planner.on_task_update("task_1", "completed", "Decision made")
     after = planner.view_session(session)
     assert after.messages[-1].source == "Department of Immigration"
-    assert "ETA approved for Anna, Jonas, Lena" in after.messages[-1].text
+    assert "ETA approved for Anna Müller, Jonas Müller, Lena Müller" in after.messages[-1].text
+    assert after.messages[-1].tone == "success"
     assert next(j for j in after.jobs if j.kind == "government").state == "done"
 
     # Days later the fleet agent confirms the next drives and posts that too.
@@ -318,5 +334,35 @@ async def test_model_reads_the_message_and_bad_writing_falls_back_to_the_draft(g
         # The writer invented a booking reference: the draft goes out instead.
         assert "CB-ZZZZZ" not in plan.reply and plan.reply.startswith("Here is your")
         assert any("check_reply.unknown_reference" in s.detail for s in plan.tool_trace)
+    finally:
+        concierge_flow.use_model(None)
+
+
+class BusyModel(BaseLlm):
+    model: str = "busy"
+    calls: int = 0
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse, None]:
+        self.calls += 1
+        raise RuntimeError("503 UNAVAILABLE: the model is under high demand")
+        yield  # pragma: no cover
+
+
+async def test_a_busy_model_falls_back_to_the_rules_without_losing_the_turn(gw) -> None:
+    busy = BusyModel()
+    concierge_flow.use_model(concierge_flow.FallbackModel(model="busy", primary=busy))
+    try:
+        session = planner.get_or_create_session(None, "anna")
+        first = await _say(session, "Plan a trip to Sri Lanka")
+        assert first.stage == "gather" and "When do you land" in first.reply
+        plan = await _say(
+            session,
+            "Landing 13 Dec for 5 days, all three of us, the Kandy-Ella train and a Yala safari",
+        )
+        assert plan.stage == "proposed" and plan.reply.startswith("Here is your")
+        # One failure starts the cool-off: later calls skip the model instead of waiting on it.
+        assert busy.calls == 1
     finally:
         concierge_flow.use_model(None)

@@ -204,6 +204,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 )
             )
         )
+        tasks.append(
+            asyncio.create_task(
+                _every(
+                    settings.consent_poll_seconds, "consent watcher", planner.watch_consents_once
+                )
+            )
+        )
     yield
     for task in tasks:
         task.cancel()

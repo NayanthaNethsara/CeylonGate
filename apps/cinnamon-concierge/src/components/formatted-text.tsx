@@ -12,7 +12,10 @@ function renderInline(text: string): ReactNode[] {
     }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
-        <code key={index} className="border bg-muted px-1 py-0.5 text-[11px] text-foreground">
+        <code
+          key={index}
+          className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[12px] text-foreground"
+        >
           {part.slice(1, -1)}
         </code>
       );
@@ -32,8 +35,8 @@ export function FormattedText({ text }: { text: string }) {
     }
     const Tag = listItems.ordered ? "ol" : "ul";
     const listClass = listItems.ordered
-      ? "list-decimal space-y-1.5 pl-5 text-sm leading-relaxed"
-      : "list-disc space-y-1.5 pl-5 text-sm leading-relaxed";
+      ? "list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed marker:text-muted-foreground"
+      : "list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed marker:text-muted-foreground";
     blocks.push(
       <Tag key={keyPrefix} className={listClass}>
         {listItems.items.map((item, idx) => (
@@ -55,7 +58,10 @@ export function FormattedText({ text }: { text: string }) {
     if (headingMatch) {
       flushList(`list-${index}`);
       blocks.push(
-        <h4 key={`h-${index}`} className="pt-1 text-sm font-semibold text-foreground">
+        <h4
+          key={`h-${index}`}
+          className="pt-2 text-[15px] font-semibold tracking-tight text-foreground"
+        >
           {renderInline(headingMatch[1])}
         </h4>,
       );
@@ -88,7 +94,7 @@ export function FormattedText({ text }: { text: string }) {
 
     flushList(`list-${index}`);
     blocks.push(
-      <p key={`p-${index}`} className="text-xs leading-relaxed">
+      <p key={`p-${index}`} className="text-[15px] leading-relaxed">
         {renderInline(line)}
       </p>,
     );
@@ -96,5 +102,5 @@ export function FormattedText({ text }: { text: string }) {
 
   flushList("list-end");
 
-  return <div className="space-y-2">{blocks}</div>;
+  return <div className="space-y-2.5">{blocks}</div>;
 }

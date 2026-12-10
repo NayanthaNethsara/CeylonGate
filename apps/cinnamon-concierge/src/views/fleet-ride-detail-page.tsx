@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowLeftIcon } from "lucide-react";
 import { Link, useParams } from "react-router";
+import { PageFrame } from "@/components/page-frame";
 import { ProtocolTrace } from "@/components/protocol-trace";
 import { RideCard } from "@/components/ride-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,16 +32,17 @@ export function FleetRideDetailPage() {
   const error = ride.error ?? recheck.error;
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
+    <PageFrame width="wide">
       <Link
         to="/fleet/rides"
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "self-start" })}
+        className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-2 self-start" })}
       >
         <ArrowLeftIcon aria-hidden="true" />
         My rides
       </Link>
       {error && (
         <Alert variant="destructive">
+          <AlertCircleIcon aria-hidden="true" />
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
@@ -53,7 +55,7 @@ export function FleetRideDetailPage() {
           />
           <Card size="sm" className="self-start">
             <CardHeader>
-              <CardTitle className="text-base">Calls to CeylonGate</CardTitle>
+              <CardTitle>Calls to CeylonGate</CardTitle>
               <CardDescription>
                 Every live check and government event for this ride.
               </CardDescription>
@@ -71,6 +73,6 @@ export function FleetRideDetailPage() {
           </Card>
         </div>
       )}
-    </main>
+    </PageFrame>
   );
 }

@@ -46,7 +46,7 @@ export function CallbackPage() {
     <main className="flex min-h-dvh items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Cinnamon Life Concierge</CardTitle>
+          <CardTitle>Cinnamon Concierge</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {error ? (

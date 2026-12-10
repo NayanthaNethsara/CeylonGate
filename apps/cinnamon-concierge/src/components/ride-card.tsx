@@ -19,7 +19,7 @@ export function RideCard({
       <CardHeader className="border-b">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className={RIDE_STATUS_STYLES[ride.status]}>
+            <Badge variant="outline" className={`capitalize ${RIDE_STATUS_STYLES[ride.status]}`}>
               {ride.status}
             </Badge>
             {ride.booked_by === "concierge" && (
@@ -34,7 +34,7 @@ export function RideCard({
             Check now
           </Button>
         </div>
-        <CardTitle className="text-4xl tracking-tight normal-case tabular-nums">
+        <CardTitle className="text-4xl font-semibold tracking-[-0.03em] tabular-nums">
           {ride.pickup_at ?? "No pickup"}
         </CardTitle>
         <CardDescription>
@@ -43,14 +43,14 @@ export function RideCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold tracking-tight">
           {ride.pickup}
           <ArrowRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           {ride.drop_off}
         </p>
 
         {ride.train && (
-          <dl className="grid grid-cols-2 gap-3 border border-border/60 bg-muted/40 p-3 text-xs sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-rail/20 bg-svc-rail/5 p-3.5 text-xs sm:grid-cols-4">
             <Fact label="Train" value={`${ride.train.train_no} ${ride.train.name}`} />
             <Fact label="Departs" value={ride.train.depart_time} />
             <Fact
@@ -66,23 +66,23 @@ export function RideCard({
         )}
 
         {ride.park && (
-          <dl className="grid grid-cols-2 gap-3 border border-border/60 bg-muted/40 p-3 text-xs sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-wildlife/20 bg-svc-wildlife/5 p-3.5 text-xs sm:grid-cols-3">
             <Fact label="Park" value={ride.park.park} />
             <Fact label="Block" value={ride.park.block_name} />
             <Fact label={`${ride.park.session} gate`} value={ride.park.gate_time} />
           </dl>
         )}
 
-        <p className="text-sm text-muted-foreground">{ride.reply}</p>
+        <p className="text-sm leading-relaxed text-muted-foreground">{ride.reply}</p>
 
         {ride.changes.length > 0 && (
           <section aria-label="Changes" className="flex flex-col gap-2">
-            <h2 className="text-xs font-semibold tracking-wider uppercase">Changes</h2>
+            <h2 className="text-base font-semibold tracking-tight">Changes</h2>
             <ol className="flex flex-col gap-2">
               {ride.changes.map((change, index) => (
                 <li
                   key={`${change.at}-${index}`}
-                  className="border-l-2 border-warning pl-3 text-sm"
+                  className="rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm"
                 >
                   <span className="block text-xs text-muted-foreground">
                     {change.at} · {change.source}

@@ -34,7 +34,10 @@ def _body(code: str, message: str) -> dict[str, dict[str, str | None]]:
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HotelError)
     async def handle_hotel_error(_request: Request, exc: HotelError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=_body(exc.code, exc.message))
+        headers = {"Retry-After": "30"} if exc.code == "RATE_LIMITED" else None
+        return JSONResponse(
+            status_code=exc.status_code, content=_body(exc.code, exc.message), headers=headers
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(_request: Request, exc: RequestValidationError) -> JSONResponse:

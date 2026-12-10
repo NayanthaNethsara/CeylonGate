@@ -17,6 +17,15 @@ import { useId } from "react";
 import { NavLink } from "react-router";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import type { Stage, TripSummary } from "@/lib/api";
+
+const STAGE_LABEL: Record<Stage, string> = {
+  gather: "Planning",
+  proposed: "Plan ready",
+  awaiting_consent: "Awaiting your approval",
+  booking: "Booking now",
+  booked: "Booked",
+};
 
 type NavItem = { to: string; label: string; icon: LucideIcon; end: boolean };
 
@@ -112,8 +121,10 @@ export function AppSidebar({
   user,
   agentStatus,
   liveStream,
-  tripTitle,
-  tripMessageCount,
+  trips,
+  currentTripId,
+  currentTripTitle,
+  onOpenTrip,
   onNewTrip,
   onSignIn,
   onSignOut,
@@ -124,8 +135,10 @@ export function AppSidebar({
   user: { displayName: string; email?: string | null } | null;
   agentStatus: "online" | "offline" | "checking";
   liveStream: boolean;
-  tripTitle: string | null;
-  tripMessageCount: number;
+  trips: TripSummary[];
+  currentTripId?: string;
+  currentTripTitle: string | null;
+  onOpenTrip: (sessionId: string) => void;
   onNewTrip: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -199,27 +212,39 @@ export function AppSidebar({
 
         {!collapsed && (
           <>
-            <p className="mt-5 mb-1 px-4 text-sm font-medium text-muted-foreground">Recent</p>
-            {tripTitle ? (
-              <NavLink
-                to="/"
-                onClick={onNavigate}
-                className="flex items-center gap-3 rounded-full px-4 py-2.5 text-sm transition-colors hover:bg-foreground/6"
-              >
-                <MessageSquareTextIcon
-                  className="size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-foreground">{tripTitle}</span>
-                  <span className="tabular block text-xs text-muted-foreground">
-                    {tripMessageCount} {tripMessageCount === 1 ? "message" : "messages"}
-                  </span>
-                </span>
-              </NavLink>
+            <p className="mt-5 mb-1 px-4 text-sm font-medium text-muted-foreground">Your trips</p>
+            {trips.length ? (
+              trips.slice(0, 8).map((summary) => {
+                const active = summary.session_id === currentTripId;
+                return (
+                  <button
+                    key={summary.session_id}
+                    type="button"
+                    onClick={() => onOpenTrip(summary.session_id)}
+                    aria-current={active ? "true" : undefined}
+                    className={cn(
+                      "flex items-center gap-3 rounded-full px-4 py-2.5 text-left text-sm transition-colors",
+                      active ? "bg-sidebar-accent" : "hover:bg-foreground/6",
+                    )}
+                  >
+                    <MessageSquareTextIcon
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground">
+                        {active && currentTripTitle ? currentTripTitle : summary.title}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {STAGE_LABEL[summary.stage]}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
             ) : (
               <p className="px-4 text-sm leading-relaxed text-muted-foreground">
-                Your trip will appear here.
+                Your trips will appear here.
               </p>
             )}
           </>

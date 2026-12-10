@@ -8,6 +8,8 @@ const kindLabels: Record<ProtocolTraceItem["kind"], string> = {
   mcp_tool: "MCP tool",
   fleet: "Fleet",
   event: "Gov event",
+  agent: "Agent",
+  workflow: "ADK workflow",
 };
 
 const kindDot: Record<ProtocolTraceItem["kind"], string> = {
@@ -16,6 +18,8 @@ const kindDot: Record<ProtocolTraceItem["kind"], string> = {
   mcp_tool: "bg-svc-rail",
   fleet: "bg-svc-fleet",
   event: "bg-brand",
+  agent: "bg-success",
+  workflow: "bg-foreground",
 };
 
 export function ProtocolTrace({

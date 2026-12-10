@@ -1,158 +1,161 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   AlertCircleIcon,
+  BellRingIcon,
+  CompassIcon,
   MapIcon,
+  PalmtreeIcon,
+  PawPrintIcon,
   RotateCcwIcon,
-  RouteIcon,
-  TrainFrontIcon,
-  TreesIcon,
 } from "lucide-react";
 import { Composer } from "@/components/concierge/composer";
 import { JourneyPanel } from "@/components/concierge/journey-panel";
 import { MessageList } from "@/components/concierge/message-list";
 import { Welcome, type StarterPrompt } from "@/components/concierge/welcome";
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   ApiError,
   CEYLONGATE_WEB_URL,
   executeConciergeTrip,
-  fetchSessionStatus,
+  holdConciergeTrip,
   requestClosureRefund,
   sendConciergeMessage,
+  type TripStateResponse,
 } from "@/lib/api";
 import { clearStoredAuth, useStoredAuth } from "@/lib/auth";
 import { useConcierge } from "@/lib/concierge-context";
 
-const DEMO_PROMPT =
-  "Plan a 5-day trip for Anna, Jonas and Lena Müller: Colombo stay, Kandy-Ella train, Yala safari, and ETAs for all three.";
-const YALA_PROMPT =
-  "Check live Yala National Park block openings and find an open safari slot for 3 guests.";
-const TRAIN_PROMPT = "Search Kandy to Ella first class train seats for 3 guests tomorrow morning.";
-
 const starterPrompts: StarterPrompt[] = [
   {
-    tag: "Signature journey",
-    title: "5-day Ella, Yala & ETA trip",
-    description:
-      "Hold rooms, avoid closed Yala blocks, request consent, schedule fleet pickup, and submit 3 ETAs.",
-    prompt: DEMO_PROMPT,
-    icon: RouteIcon,
+    tag: "Start here",
+    title: "Plan a trip to Sri Lanka",
+    description: "I'll ask a few questions, then plan hotels, trains, safaris and drivers.",
+    prompt: "Plan a trip to Sri Lanka",
+    icon: CompassIcon,
   },
   {
-    tag: "Wildlife safari",
-    title: "Live Yala park status",
-    description: "Read block closures and route around closed zones automatically.",
-    prompt: YALA_PROMPT,
-    icon: TreesIcon,
+    tag: "Wildlife",
+    title: "Leopards and the hill country",
+    description: "The Kandy to Ella train, then Yala safaris, with a driver at every station.",
+    prompt: "Plan 6 days for the three of us: scenic trains and Yala safaris, packed pace",
+    icon: PawPrintIcon,
   },
   {
-    tag: "Scenic rail",
-    title: "Kandy to Ella trains",
-    description: "Search Sri Lanka Railways partner-allocated seats.",
-    prompt: TRAIN_PROMPT,
-    icon: TrainFrontIcon,
+    tag: "Slow travel",
+    title: "Culture, then the coast",
+    description: "Kandy's temples and a relaxed beach finish at Cinnamon Bey.",
+    prompt: "A relaxed week for 2 people with culture in Kandy and beach time",
+    icon: PalmtreeIcon,
   },
 ];
 
+const PAGE_TITLE = "Cinnamon Concierge";
+
 export function ConciergePage() {
   const auth = useStoredAuth();
+  const token = auth?.accessToken ?? null;
   const {
     input,
     setInput,
     sessionId,
-    setSessionId,
-    messages,
-    setMessages,
-    tripState,
-    setTripState,
+    trip,
+    acceptTrip,
+    pendingMessage,
+    setPendingMessage,
+    unseenUpdates,
+    markSeen,
     error,
     setError,
     resetTrip,
-    openSignIn,
   } = useConcierge();
   const endRef = useRef<HTMLDivElement | null>(null);
   const [journeyOpen, setJourneyOpen] = useState(false);
 
+  function onFailure(err: Error) {
+    if (err instanceof ApiError && err.status === 401) {
+      clearStoredAuth();
+      return;
+    }
+    setError(err.message);
+  }
+
   const chat = useMutation({
-    mutationFn: (message: string) =>
-      sendConciergeMessage(auth?.accessToken ?? null, message, sessionId),
+    mutationFn: (message: string) => sendConciergeMessage(token, message, sessionId),
+    onSuccess: (result: TripStateResponse) => {
+      acceptTrip(result);
+      setPendingMessage(null);
+      setInput("");
+    },
+    onError: (err: Error, message) => {
+      setPendingMessage(null);
+      setInput(message);
+      onFailure(err);
+    },
+  });
+
+  const hold = useMutation({
+    mutationFn: (id: string) => holdConciergeTrip(token, id),
+    onSuccess: acceptTrip,
+    onError: onFailure,
   });
 
   const execute = useMutation({
-    mutationFn: (activeSessionId: string) =>
-      executeConciergeTrip(auth?.accessToken ?? null, activeSessionId),
+    mutationFn: (id: string) => executeConciergeTrip(token, id),
+    onSuccess: acceptTrip,
+    onError: onFailure,
   });
 
   const refund = useMutation({
-    mutationFn: (reference: string) =>
-      requestClosureRefund(auth?.accessToken ?? null, sessionId ?? "", reference),
-    onSuccess: (data) => setTripState(data),
+    mutationFn: (reference: string) => requestClosureRefund(token, sessionId ?? "", reference),
+    onSuccess: acceptTrip,
+    onError: onFailure,
   });
 
-  const hasActiveTask = Boolean(
-    tripState?.tasks.some(
-      (task) =>
-        task.state === "working" || task.state === "input-required" || task.state === "submitted",
-    ),
-  );
-
-  const liveStatus = useQuery({
-    queryKey: ["session-status", sessionId, auth?.accessToken],
-    queryFn: () => fetchSessionStatus(auth?.accessToken ?? null, sessionId ?? ""),
-    // Bookings can still change after they are made (a park closure, a refund decision), so a
-    // trip with bookings keeps checking, more slowly.
-    enabled: Boolean(
-      auth?.accessToken &&
-      sessionId &&
-      (hasActiveTask || tripState?.consent || tripState?.bookings.length),
-    ),
-    refetchInterval: hasActiveTask ? 4_000 : tripState?.bookings.length ? 15_000 : false,
-  });
-
-  const currentTrip = liveStatus.data ?? tripState;
+  const messages = trip?.messages ?? [];
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, chat.isPending]);
+  }, [messages.length, chat.isPending, pendingMessage]);
+
+  // The list scrolls to each new update, so an update is unseen only while the tab is hidden
+  // (the guest is approving on CeylonGate, say). Then the tab title carries the count.
+  const markSeenRef = useRef(markSeen);
+  useEffect(() => {
+    markSeenRef.current = markSeen;
+  });
+  useEffect(() => {
+    if (unseenUpdates === 0) {
+      document.title = PAGE_TITLE;
+    } else if (document.visibilityState === "visible") {
+      markSeenRef.current();
+    } else {
+      document.title = `(${unseenUpdates}) ${PAGE_TITLE}`;
+    }
+  }, [unseenUpdates]);
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState !== "visible") return;
+      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+      markSeenRef.current();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      document.title = PAGE_TITLE;
+    };
+  }, []);
 
   function submitPrompt(promptText: string) {
     const message = promptText.trim();
-    if (!message) {
-      return;
-    }
-    if (!auth?.accessToken) {
-      openSignIn();
-      return;
-    }
+    if (!message || chat.isPending) return;
     setError(null);
-    setMessages((previous) => [...previous, { role: "guest", text: message }]);
-    chat.mutate(message, {
-      onSuccess: (result) => {
-        setSessionId(result.session_id);
-        setTripState(result);
-        setMessages((previous) => [
-          ...previous,
-          {
-            role: "concierge",
-            text: result.reply || "Itinerary prepared.",
-            toolTrace: result.tool_trace,
-          },
-        ]);
-        setInput("");
-      },
-      onError: (err) => {
-        setMessages((previous) => previous.slice(0, -1));
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredAuth();
-          setError("Your session expired. Sign in again to keep planning.");
-          return;
-        }
-        setError(err.message);
-      },
-    });
+    setPendingMessage(message);
+    setInput("");
+    markSeen();
+    chat.mutate(message);
   }
 
   function submit(event: FormEvent) {
@@ -163,59 +166,22 @@ export function ConciergePage() {
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-        return;
-      }
-      if (!chat.isPending) {
-        submitPrompt(input);
-      }
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      submitPrompt(input);
     }
   }
 
-  function completeBookings() {
-    if (!sessionId) return;
-    setError(null);
-    execute.mutate(sessionId, {
-      onSuccess: (result) => {
-        setTripState(result);
-        setMessages((previous) => [
-          ...previous,
-          {
-            role: "concierge",
-            text: result.reply,
-            toolTrace: result.tool_trace,
-          },
-        ]);
-      },
-      onError: (err) => setError(err.message),
-    });
-  }
-
-  const consentHref = currentTrip?.consent
-    ? currentTrip.consent.consent_url ||
-      `${CEYLONGATE_WEB_URL}/consent/${currentTrip.consent.request_id}`
+  const consentHref = trip?.consent
+    ? trip.consent.consent_url || `${CEYLONGATE_WEB_URL}/consent/${trip.consent.request_id}`
     : null;
 
-  const hasConversation = messages.length > 0;
-  const hasTrip = Boolean(
-    currentTrip &&
-    (currentTrip.plan.length > 0 ||
-      currentTrip.consent ||
-      currentTrip.bookings.length > 0 ||
-      currentTrip.tasks.length > 0),
-  );
+  const hasConversation = messages.length > 0 || Boolean(pendingMessage);
+  const hasTrip = Boolean(trip && trip.itinerary.length > 0);
 
   const errorAlert = error && (
     <Alert variant="destructive">
       <AlertCircleIcon aria-hidden="true" />
       <AlertDescription>{error}</AlertDescription>
-      {!auth && (
-        <AlertAction>
-          <Button type="button" variant="outline" size="sm" onClick={openSignIn}>
-            Sign in again
-          </Button>
-        </AlertAction>
-      )}
     </Alert>
   );
 
@@ -226,17 +192,19 @@ export function ConciergePage() {
       onSubmit={submit}
       onKeyDown={handleKeyDown}
       isPending={chat.isPending}
-      signedIn={Boolean(auth)}
-      onSignIn={openSignIn}
+      signedIn
+      onSignIn={() => undefined}
       variant={hasConversation ? "dock" : "hero"}
     />
   );
 
   const journey = (
     <JourneyPanel
-      trip={currentTrip}
+      trip={trip}
       consentHref={consentHref}
-      onCompleteBookings={completeBookings}
+      onHold={() => sessionId && hold.mutate(sessionId)}
+      isHolding={hold.isPending}
+      onCompleteBookings={() => sessionId && execute.mutate(sessionId)}
       isExecuting={execute.isPending}
       onRequestRefund={(reference) => refund.mutate(reference)}
       isRequestingRefund={refund.isPending}
@@ -249,33 +217,60 @@ export function ConciergePage() {
         {hasConversation ? (
           <>
             <h1 className="sr-only">Trip planning with the concierge</h1>
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-end gap-2 px-4 pt-3 sm:px-6 [&>*]:pointer-events-auto">
-              {hasTrip && (
+            <div className="flex flex-none items-center justify-between gap-2 border-b border-border/40 px-4 py-2.5 sm:px-6">
+              <span className="truncate rounded-full bg-card/80 px-3 py-1 text-sm font-medium text-foreground shadow-sm max-sm:hidden">
+                {trip?.title ?? "New Sri Lanka trip"}
+              </span>
+              <span className="flex items-center gap-2">
+                {unseenUpdates > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      markSeen();
+                      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+                    }}
+                    className="animate-rise"
+                  >
+                    <BellRingIcon aria-hidden="true" />
+                    {unseenUpdates} new {unseenUpdates === 1 ? "update" : "updates"}
+                  </Button>
+                )}
+                {hasTrip && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setJourneyOpen(true)}
+                    className="bg-card xl:hidden"
+                  >
+                    <MapIcon aria-hidden="true" />
+                    Your journey
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setJourneyOpen(true)}
-                  className="bg-card xl:hidden"
+                  onClick={resetTrip}
+                  className="bg-card lg:hidden"
                 >
-                  <MapIcon aria-hidden="true" />
-                  Your journey
+                  <RotateCcwIcon aria-hidden="true" />
+                  New trip
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={resetTrip}
-                className="bg-card lg:hidden"
-              >
-                <RotateCcwIcon aria-hidden="true" />
-                New trip
-              </Button>
+              </span>
             </div>
 
-            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pt-10">
-              <MessageList messages={messages} isPending={chat.isPending} endRef={endRef} />
+            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pt-4">
+              <MessageList
+                messages={messages}
+                pendingMessage={pendingMessage}
+                isPending={chat.isPending}
+                stage={trip?.stage ?? "gather"}
+                suggestions={trip?.suggestions ?? []}
+                onSuggestion={submitPrompt}
+                endRef={endRef}
+              />
             </div>
 
             <div className="relative shrink-0 px-4 pb-4 sm:px-6">
@@ -292,8 +287,9 @@ export function ConciergePage() {
         ) : (
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
             <Welcome
+              name={auth?.displayName.split(" ")[0] ?? null}
               starters={starterPrompts}
-              onPickStarter={setInput}
+              onPickStarter={submitPrompt}
               composer={
                 <div className="flex flex-col gap-3">
                   {errorAlert}
@@ -308,7 +304,7 @@ export function ConciergePage() {
       {hasTrip && (
         <aside
           aria-label="Your journey"
-          className="scroll-thin hidden w-[420px] shrink-0 animate-rise overflow-y-auto p-3 pl-0 xl:block"
+          className="scroll-thin hidden w-[440px] shrink-0 animate-rise overflow-y-auto p-3 pl-0 xl:block"
         >
           <div className="hotel-card min-h-full rounded-[1.5rem] p-6">{journey}</div>
         </aside>
@@ -318,7 +314,7 @@ export function ConciergePage() {
         <SheetContent
           side="right"
           title="Your journey"
-          className="w-[min(26rem,92vw)] overflow-y-auto p-6 pt-12"
+          className="w-[min(28rem,94vw)] overflow-y-auto p-6 pt-12"
         >
           {journey}
         </SheetContent>

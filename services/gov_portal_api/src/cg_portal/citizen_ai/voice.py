@@ -74,10 +74,11 @@ async def _generate_transcript(
     model_name: str,
     api_key: str,
 ) -> VoiceTranscriptResult:
+    from cg_common.gemini import http_options
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=http_options())
     prompt = (
         f"UI language hint: {language_hint}. "
         "Return strict JSON matching the schema with the faithful transcript and detected_language."

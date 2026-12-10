@@ -1,3 +1,4 @@
+import asyncio
 import json
 import math
 import uuid
@@ -189,7 +190,7 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
     interpreted = await s.clients.portal.post(
         "/command-box/interpret",
         headers=warden,
-        json={"text": "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open."},
+        json={"text": "Close Yala Block 1 for 10 days due to flooding; keep Block 5 open."},
     )
     if interpreted.status_code == 503:
         # No AI model: the warden closes the block on Park & blocks instead.
@@ -199,7 +200,7 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
             json={
                 "status": "closed",
                 "from_date": s.today.isoformat(),
-                "to_date": (s.today + timedelta(days=2)).isoformat(),
+                "to_date": (s.today + timedelta(days=9)).isoformat(),
                 "reason": "Flooding",
             },
         )
@@ -218,7 +219,7 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
     blocks = (await s.clients.portal.get("/command-box/park-status", headers=warden)).json()
     block_one = next(block for block in blocks if block["block_id"] == "yala-b1")
     assert block_one["status"] == "closed"
-    assert block_one["closed_to"] == (s.today + timedelta(days=2)).isoformat()
+    assert block_one["closed_to"] == (s.today + timedelta(days=9)).isoformat()
     events = (
         await s.clients.gateway.get(
             "/internal/events", headers=s.internal, params={"type": "state.changed"}
@@ -249,25 +250,44 @@ async def step_3_partner_plans(s: Scenario) -> None:
     )
     assert chat.status_code == 200, chat.text
     trip = chat.json()
-    plan = {item["source"]: item for item in trip["plan"]}
-    assert plan["wildlife"]["title"].endswith("Block 5"), plan
-    assert "Block 1 is closed" in (plan["wildlife"]["adapted_note"] or ""), plan
+    assert trip["stage"] == "proposed", trip["reply"]
+    safaris = [item for item in trip["plan"] if item["source"] == "wildlife"]
+    assert safaris and all(item["title"].endswith("Block 5") for item in safaris), safaris
+    assert "Block 1 is closed" in (safaris[0]["adapted_note"] or ""), safaris
     reads = [step["name"] for step in trip["tool_trace"]]
     assert reads.index("wildlife.get_park_status") < reads.index("wildlife.search_slots")
     assert "railways.search_trains" in reads
-    train_no = plan["railways"]["title"].split()[1]
-    safari_day = arrival + timedelta(days=1)
+    ella = next(
+        item
+        for item in trip["plan"]
+        if item["source"] == "railways" and item["title"].endswith("Kandy to Ella")
+    )
+    train_no = ella["title"].split()[1]
+    train_day = date.fromisoformat(ella["detail"][:10])
+    safari_day = date.fromisoformat(safaris[0]["detail"][:10])
+    held = await s.clients.hotel.post(
+        f"/api/concierge/sessions/{trip['session_id']}/hold", headers=guest
+    )
+    assert held.status_code == 200, held.text
+    trip = held.json()
+    assert trip["stage"] == "awaiting_consent", trip["reply"]
+    trains = sum(1 for item in trip["plan"] if item["source"] == "railways")
     s.state.update(
         agent=await s.partner_token(*CINNAMON),
         guest=guest,
         trip=trip["session_id"],
         consent_request=trip["consent"]["request_id"],
-        train_day=arrival,
-        run=f"{train_no}-{arrival.isoformat()}-first",
+        consent_items=trains + len(safaris) + 1,
+        trains=trains,
+        permits=len(safaris),
+        train_day=train_day,
+        run=f"{train_no}-{train_day.isoformat()}-first",
         slot=f"yala-b5-{safari_day.isoformat()}-morning",
     )
     s.record(
-        3, "Partner agent plans the package", f"read live state, avoids Block 1, train {train_no}"
+        3,
+        "Partner agent plans the package",
+        f"read live state, {len(safaris)} safaris avoid Block 1, train {train_no}, rooms held",
     )
 
 
@@ -281,7 +301,7 @@ async def step_4_consent(s: Scenario) -> None:
     view = (
         await s.clients.gateway.get(f"/consents/requests/{request_id}", headers=on_ceylongate)
     ).json()
-    assert len(view["items"]) == 3 and view["status"] == "pending", view
+    assert len(view["items"]) == s.state["consent_items"] and view["status"] == "pending", view
     approved = await s.clients.gateway.post(
         f"/consents/requests/{request_id}/approve", headers=on_ceylongate
     )
@@ -289,9 +309,11 @@ async def step_4_consent(s: Scenario) -> None:
     consent_id = approved.json()["consent_id"]
     log = (await s.clients.gateway.get("/internal/consents", headers=s.internal)).json()
     consent = next(row for row in log if row["id"] == consent_id)
-    assert consent["status"] == "in_use" and len(consent["items"]) == 3
+    assert consent["status"] == "in_use" and len(consent["items"]) == s.state["consent_items"]
     s.state["consent"] = consent_id
-    s.record(4, "Consent requested and approved", f"{consent_id} with 3 items")
+    s.record(
+        4, "Consent requested and approved", f"{consent_id} with {s.state['consent_items']} items"
+    )
 
 
 async def step_5_bookings(s: Scenario) -> None:
@@ -301,21 +323,38 @@ async def step_5_bookings(s: Scenario) -> None:
         f"/api/concierge/sessions/{s.state['trip']}/execute", headers=s.state["guest"]
     )
     assert executed.status_code == 200, executed.text
+    # Booking runs in the background so the chat stays free; the trip page polls for it.
     done = executed.json()
-    bookings = {booking["source"]: booking for booking in done["bookings"]}
-    assert set(bookings) == {"hotel", "railways", "wildlife", "fleet"}, bookings
-    assert bookings["wildlife"]["reference"].startswith("YL-B5-")
+    for _ in range(120):
+        if done["stage"] != "booking":
+            break
+        await asyncio.sleep(0.25)
+        done = (
+            await s.clients.hotel.get(
+                f"/api/concierge/sessions/{s.state['trip']}", headers=s.state["guest"]
+            )
+        ).json()
+    assert done["stage"] == "booked", done["messages"][-1]
+    sources = {booking["source"] for booking in done["bookings"]}
+    assert sources == {"hotel", "railways", "wildlife", "fleet"}, done["bookings"]
+    permits = [b["reference"] for b in done["bookings"] if b["source"] == "wildlife"]
+    seats = [b["reference"] for b in done["bookings"] if b["source"] == "railways"]
+    assert len(permits) == s.state["permits"] and len(seats) == s.state["trains"]
+    assert all(permit.startswith("YL-B5-") for permit in permits), permits
     run_after = await s.run(s.state["train_day"], s.state["run"])
     assert run_after["booked_partner"] == run_before["booked_partner"] + 3
     assert run_after["booked_citizen"] == run_before["booked_citizen"]
     revenue = await s.revenue()
-    assert revenue.get("railways", 0) - revenue_before.get("railways", 0) == 50
-    assert revenue.get("wildlife", 0) - revenue_before.get("wildlife", 0) == 50
+    fees = 50 * (len(seats) + len(permits))
+    # LKR 50 per booking; the fleet agent's live re-checks add a few LKR 1 reads on top.
+    for service, booked in (("railways", len(seats)), ("wildlife", len(permits))):
+        paid = revenue.get(service, 0) - revenue_before.get(service, 0)
+        assert 50 * booked <= paid < 50 * booked + 50, (service, paid)
     s.state.update(executed=done, task_id=done["tasks"][0]["task_id"])
     s.record(
         5,
-        "Train and permit booked",
-        f"{bookings['railways']['reference']} and {bookings['wildlife']['reference']}, LKR 100",
+        "Trains and permits booked",
+        f"{', '.join(seats)} and {', '.join(permits)}, LKR {fees}",
     )
 
 
@@ -490,7 +529,8 @@ async def step_13_read_only_key(s: Scenario) -> None:
 
 async def step_14_group_permit(s: Scenario) -> None:
     organiser = await s.web_token("organiser@example.com")
-    day = s.today + timedelta(days=5)
+    # After Anna's trip, so the tour group does not compete with her Block 5 safaris.
+    day = s.today + timedelta(days=7)
     created = await s.clients.gateway.post(
         "/consents/requests",
         headers={"Authorization": f"Bearer {s.state['agent']}"},

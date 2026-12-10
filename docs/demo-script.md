@@ -7,7 +7,7 @@ Target runtime: **2 minutes 50 seconds** (hard form cap: 3 minutes 00 seconds). 
 ## 1. Why These 4 Highlight Flows
 
 1. **Hybrid Partner Ecosystem + Dual ROI (`0:20 - 1:05`):** Proves how centralizing government services in the agentic era lets private businesses pay metered fees to build seamless hybrid services (MCP "vending machine" + A2A "office clerk" + Cinnamon's auto-synced vehicle fleet), funding free citizen access.
-2. **Multilingual Citizen AI + Non-Digital Inclusion (`1:05 - 1:45`):** Shows the ADK `LoopAgent` + `PiiVault` working in Sinhala/Singlish/Tamil, sealed one-tap confirmations at `0 LKR` under the `30%` citizen reserve, **Assist a Citizen** counter mode, and `/citizen/privacy`.
+2. **Multilingual Citizen AI + Non-Digital Inclusion (`1:05 - 1:45`):** Shows the ADK `Workflow` + `PiiVault` working in Sinhala/Singlish/Tamil, sealed one-tap confirmations at `0 LKR` under the `30%` citizen reserve, **Assist a Citizen** counter mode, and `/citizen/privacy`.
 3. **Officer AI Workbench + Closed-Loop Disruption (`1:45 - 2:25`):** Shows Gemma 4 advisory briefs for flagged Immigration ETAs and the ADK `Workflow` graph for Warden field updates — closing a park block once and watching citizen chat recovery options and Cinnamon's partner webhook/fleet react automatically.
 4. **Audit Integrity, Impact & Self-Hosted Open-Source Sovereignty (`2:25 - 2:50`):** Proves PDPA compliance, SHA-256 hash-chain verification, live `/impact` metrics, and `docker compose --profile selfhost up` with open-weight Gemma 4, ShieldGemma, and WSO2 Identity Server 7.0.
 
@@ -57,11 +57,11 @@ Target runtime: **2 minutes 50 seconds** (hard form cap: 3 minutes 00 seconds). 
 - **On screen:** Switch to **Tab 2** (`http://localhost:3000/citizen/assistant`, Nimal Perera).
 - **Actions:**
   1. Send a Sinhala or Singlish request (for example, booking a Yala morning safari or train seats for Nimal and saved companion Kumari).
-  2. Point out the ADK `LoopAgent` response in Sinhala and the **sealed Confirm card** (never executes a write without an explicit tap, `0 LKR` fee, protected by the `30%` citizen reserve). Click **Confirm**.
+  2. Point out the Sinhala reply, its "Checked" line (what it was read from, and that the answer was checked) and the **sealed Confirm card** (never executes a write without an explicit tap, `0 LKR` fee, protected by the `30%` citizen reserve). Click **Confirm**.
   3. Switch to `http://localhost:3000/staff/assist` (**Assist a Citizen** counter mode) for 8 seconds: show large-text counter mode, SMS OTP / NIC check, and printable receipt support for non-digital citizens.
   4. Flash `http://localhost:3000/citizen/privacy` for 5 seconds showing **Who used your data**, **Download my data (JSON)**, consent withdrawal, and **Delete chats and memory**.
 - **Spoken narration:**
-  > "Citizens use the exact same gateway at zero fee, protected by a 30% citizen quota reserve. Nimal chats in Sinhala; PII Vault masks NICs and phone numbers before Gemma 4 sees them, our ADK LoopAgent verifies every tool result, and writes wait for a one-tap Confirm. For elders or citizens without smartphones, counter officers open Assist a Citizen with OTP verification, large text, and printed receipts - and every citizen controls their data under Sri Lanka's PDPA on their privacy page."
+  > "Citizens use the exact same gateway at zero fee, protected by a 30% citizen quota reserve. Nimal chats in Sinhala; PII Vault masks NICs and phone numbers before Gemma 4 sees them, our ADK workflow checks every figure against what the services returned, and writes wait for a one-tap Confirm. For elders or citizens without smartphones, counter officers open Assist a Citizen with OTP verification, large text, and printed receipts - and every citizen controls their data under Sri Lanka's PDPA on their privacy page."
 
 ### Scene 4 (`1:45 - 2:25`) - Officer AI Workbench & Closed-Loop Disruption
 

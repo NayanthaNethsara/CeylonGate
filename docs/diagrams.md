@@ -12,34 +12,45 @@ CeylonGate defaults to **`AI_STACK=self_hosted`** (`docker compose --profile sel
 
 ```mermaid
 flowchart TB
-  subgraph edge["edge-net (Public Edge)"]
-    caddy["Caddy Reverse Proxy (TLS, HSTS, Security Headers, Blocks /internal & /local)"]
+  subgraph edge["edge-net (Public Edge & Clients)"]
+    caddy["Caddy Reverse Proxy (TLS, HSTS, Blocks /internal, /local, /docs)"]
     web["apps/ceylongate :3000 (React 19 + Vite - Citizen, Consent, Staff, Admin, Auditor, Partner, /impact)"]
-    cweb["apps/cinnamon-concierge :3001 (React 19 + Vite - Hotel Concierge & Live Fleet UI)"]
+    cweb["apps/cinnamon-concierge :3001 (React 19 + Vite - Demo Partner Concierge & Live Fleet UI)"]
   end
 
-  subgraph partner["partner-net (Isolated Partner Boundary - .env.hotel Only, Zero Gov Secrets)"]
+  subgraph partner["partner-net (Isolated Partner Zone - .env.hotel Only, Zero Gov Secrets)"]
     hotel["hotel-agent :8100 (cg_hotel - Trip Planner, Vehicle Fleet & SSE Watcher)"]
   end
 
-  subgraph gov["gov-net (Internal Government Network)"]
-    subgraph core["Microservices & Advisory-Locked Workers"]
-      gw["gateway :8000 + worker (cg_gateway - Public MCP, A2A Proxy, Consent, 11-Step Pipeline, SSE)"]
-      portal["gov-portal-api :8030 + worker (cg_portal - Citizen/Officer ADK Agents, Assist Mode, Timers, eSpeak NG)"]
-      sov["sovereign-agent :8020 + worker (cg_sovereign - A2A Case Engine, YAML Rules, AI Briefs, ES256 JWS)"]
-      sbx["sandboxes :8010 (cg_sandboxes - Railways, Wildlife, Immigration, Citizen Registry)"]
+  subgraph gov["gov-net (Internal Government Network - Zero Public Direct Access)"]
+    subgraph api["Stateless API Replicas (xN, RUN_WORKERS=false, /healthz & /readyz, DB-Rebuilt ADK Turns)"]
+      gw["gateway :8000 xN (cg_gateway - Public MCP, A2A Proxy, 11-Step Pipeline, LKR Metering, SSE)"]
+      portal["gov-portal-api :8030 xN (cg_portal - ADK Citizen LoopAgent + PiiVault, Officer Workflow, Assist, eSpeak NG)"]
+      sov["sovereign-agent :8020 xN (cg_sovereign - Internal A2A Case Engine, YAML Rules, AI Briefs, ES256 JWS)"]
     end
 
-    subgraph data["Persistence & Event Backbone"]
-      pg[("PostgreSQL 16 (Schemas: gw, sbx, sov, portal + SHA-256 Audit Chain + Outbox Tables)")]
-      redis[("Redis 7 (Rate-Limit Buckets, SSE Replay, Streams: cg.cases, cg.tasks, cg.notify, cg.dead)")]
+    subgraph workers["Async Workers (Advisory-Locked Jobs & Stream Consumer Groups)"]
+      gww["gateway-worker (Outbox Relay, Webhook Retries, Booking Reconciliation)"]
+      ptw["portal-worker (Outbox Relay, Timers, Retention, Capacity Scan, Policy Push, Notifier)"]
+      svw["sovereign-worker (Outbox Relay, Backfill Missing AI Briefs)"]
+    end
+
+    subgraph data["Data, Event Backbone & Observability"]
+      pg[("PostgreSQL 16 (4 Isolated Schemas: gw, sbx, sov, portal - Splittable per DB; SHA-256 Audit Chain; Outbox)")]
+      redis[("Redis 7 (Rate Limits, 30s SSE Tickets, Replay Buffer, Streams: cg.cases, cg.tasks, cg.notify, cg.dead)")]
+      otel["OpenTelemetry (OTLP trace_id Correlation Across Services)"]
+    end
+
+    subgraph adapters["Ministry Integration Boundary (cg_gateway/ministries/ Typed Adapters)"]
+      sbx["sandboxes :8010 (Prototype Today: Railways, Wildlife, Immigration, Citizen Registry)"]
+      realMin["Live Ministry APIs + GovPay + SMS Gateways (1-to-1 Adapter Swap for Production Pilot)"]
     end
 
     subgraph selfhost["Self-Hosted Open-Source AI & Identity (--profile selfhost, Default AI_STACK=self_hosted)"]
-      vllm["vLLM :8000 (google/gemma-4-31b-it - Citizen, Officer & Sovereign Reasoning)"]
+      vllm["vLLM :8000 (google/gemma-4-31b-it - Reasoning & Briefs)"]
       gaudio["gemma-audio :8001 (google/gemma-4-e4b-it - Multilingual STT)"]
-      whisper["whisper :8002 (faster-whisper-medium - CPU Fallback STT)"]
-      shield["shieldgemma :8003 (google/shieldgemma-9b - Fail-Closed Safety Classifier)"]
+      whisper["whisper :8002 (faster-whisper-medium - CPU STT Fallback)"]
+      shield["shieldgemma :8003 (google/shieldgemma-9b - Fail-Closed Safety)"]
       wso2is["wso2-is :9443 (WSO2 Identity Server 7.0 - Open-Source OIDC, OAuth 2.1, OBO, MFA)"]
     end
   end
@@ -58,11 +69,13 @@ flowchart TB
   hotel -- "Public MCP + A2A + Consent + GET /events SSE (OAuth 2.1 / OBO)" --> gw
   portal -- "X-Internal-Token + ES256 X-Acting-Identity" --> gw
   portal -- "X-Internal-Token" --> sov
-  gw -- "Typed Ministry Adapters Only" --> sbx
   gw -- "Internal A2A" --> sov
+  gw -- "Typed Adapters" --> sbx
+  sbx -. "1-to-1 Pilot Swap" .-> realMin
 
-  gw & portal & sov & sbx --> pg
-  gw & portal & sov --> redis
+  gw & gww & portal & ptw & sov & svw & sbx --> pg
+  gw & gww & portal & ptw & sov & svw --> redis
+  gw & portal & sov -. "OTLP Spans" .-> otel
 
   portal & sov -. "AI_STACK=self_hosted (Zero Cross-Border Egress)" .-> vllm
   portal -. "Audio STT" .-> gaudio
@@ -70,7 +83,7 @@ flowchart TB
   portal -. "Safety Check" .-> shield
   gw & portal & web & hotel -. "Local OIDC / OBO" .-> wso2is
 
-  portal & sov & hotel -. "AI_STACK=google (Demo)" .-> gemini
+  portal & sov & hotel -. "AI_STACK=google (Hosted Demo)" .-> gemini
   portal -. "Optional Cloud TTS / Armor" .-> gtts
   gw & portal & web & hotel -. "Optional Cloud IdP" .-> asgardeo
 ```
@@ -165,21 +178,23 @@ Both government AI assistants run statelessly per request in `gov_portal_api`: e
 
 ```mermaid
 flowchart LR
-  subgraph citizen["Citizen Multilingual Assistant (cg_portal/citizen_ai - ADK LoopAgent)"]
+  subgraph citizen["Citizen Multilingual Assistant (cg_portal/citizen_ai - ADK Workflow)"]
     cIn["Citizen Input (Text or Audio in si / ta / en / singlish)"] --> stt["Voice STT (Gemma 4 E4B / Whisper or Gemini 2.5 Flash, temp=0.0 JSON)"]
     stt --> cGuardIn["Input Guardrails (Regex + Fail-Closed ShieldGemma / Model Armor)"]
     cGuardIn --> vault["PiiVault (Replace NIC, Passport, Phone -> SELF, PII Tokens; Sealed in Session)"]
-    vault --> loop["ADK LoopAgent (max_iterations=2)"]
+    vault --> loop["ADK Workflow graph (edges in code)"]
 
-    subgraph adkLoop["Inside ADK LoopAgent"]
-      coord["citizen_coordinator (LlmAgent + Request Tools: list_my_requests, check_request)"]
-      rail["railways_agent"]
-      wild["wildlife_agent"]
-      acct["account_agent"]
-      ver["verifier_agent (Checks Grounding, Unicode Script & Zero PII Leakage)"]
-      coord <--> rail & wild & acct
-      coord --> ver
-      ver -- "Needs Revision" --> coord
+    subgraph adkLoop["Inside the citizen Workflow"]
+      router["citizen_router (one word)"]
+      rail["railways_node"]
+      wild["wildlife_node + requests"]
+      acct["account_node + requests"]
+      trip["trip_node (every tool)"]
+      chat["chat_node (no tools)"]
+      ver["response_verifier (checks the reply against the service results)"]
+      router --> rail & wild & acct & trip & chat
+      rail & wild & acct & trip & chat --> ver
+      ver -- "FIX (once)" --> rail & wild & acct & trip & chat
     end
 
     loop --> cGuardOut["Output Guardrails (Regex + ShieldGemma / Model Armor + Scrubbing)"]
@@ -262,3 +277,40 @@ stateDiagram-v2
 | Identity, OAuth 2.1 & MFA | Self-hosted `WSO2 Identity Server 7.0` (`wso2-is:9443`) | WSO2 Asgardeo Cloud |
 | Data & Messaging Core | `PostgreSQL 16` + `Redis 7` + `FastAPI` + `FastMCP` + `A2A SDK` | Same open-source core (`gov-net`) |
 | Cross-Border Egress | Zero (all citizen PII and inference stay in-country) | Tokenized prompts only (`PiiVault` masks raw NICs/phones/passports) |
+
+---
+
+## 7. Horizontal Scaling, High Availability & Live Ministry Swap Blueprint
+
+Every scaling primitive below is already implemented in the repository (`RUN_WORKERS=false` split, `cg_common.jobs` advisory locks, Redis Streams consumer groups with `processed_events` deduplication, isolated PostgreSQL schemas with independent Alembic migrations, and `cg_gateway/ministries/` typed adapters).
+
+```mermaid
+flowchart LR
+  subgraph webTier["Stateless API Tier (Scale to xN Replicas)"]
+    lb["Caddy / Load Balancer"] --> api1["gateway / gov-portal-api / sovereign-agent (Replica 1, RUN_WORKERS=false)"]
+    lb --> apiN["gateway / gov-portal-api / sovereign-agent (Replica N, RUN_WORKERS=false)"]
+    api1 & apiN -. "Zero In-Memory Session State (ADK Rebuilt from DB, SSE via Redis Pub/Sub)" .-> sharedBus
+  end
+
+  subgraph workerTier["Worker Tier (Scale to xN Replicas)"]
+    w1["*-worker Replica 1"]
+    wN["*-worker Replica N"]
+    w1 & wN -- "cg_common.jobs PG Advisory Lock (Only 1 Replica Runs Each Cron Tick)" --> cron["Timers, Retention, Capacity Scan, Policy Push, Booking Reconciliation"]
+    w1 & wN -- "Redis Consumer Groups (Parallel Stream Processing + processed_events Dedupe)" --> sharedBus["Redis Streams & Pub/Sub (cg.cases, cg.tasks, cg.notify, cg.dead DLQ)"]
+  end
+
+  subgraph dataTier["Isolated Schema Tier (Ready to Split per Service DB)"]
+    pgAll[("PostgreSQL 16 Today: Schemas gw, sbx, sov, portal (Separate Alembic Histories)")]
+    pgSplit[("Production Split: Dedicated DB Instances + Read Replicas per Service")]
+    pgAll -. "Zero Cross-Schema Joins -> Clean Split" .-> pgSplit
+  end
+
+  subgraph ministryTier["Ministry & Provider Swap (cg_gateway/ministries/ + notifications/)"]
+    adapters["Typed Gateway Adapters (railways.py, wildlife.py, immigration.py, registry.py)"]
+    adapters -- "Prototype Today" --> sandboxes["cg_sandboxes :8010"]
+    adapters -. "Production Pilot (No Gateway Pipeline or MCP/A2A Contract Change)" .-> liveGov["Live Ministry REST APIs + GovPay / LankaPay + Local SMS/Email Providers"]
+  end
+
+  api1 & apiN --> pgAll
+  api1 & apiN --> adapters
+```

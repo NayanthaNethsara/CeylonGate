@@ -82,7 +82,7 @@ export function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-dvh bg-sidebar lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+    <main className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <section
         aria-label="Cinnamon Life Concierge"
         className="login-hero relative hidden overflow-hidden p-10 text-[#fffaf6] lg:flex lg:flex-col lg:justify-between xl:p-14"

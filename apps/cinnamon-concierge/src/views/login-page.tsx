@@ -1,19 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import {
   BedDoubleIcon,
   CarFrontIcon,
+  KeyRoundIcon,
   Loader2Icon,
   ShieldCheckIcon,
   TrainFrontIcon,
   type LucideIcon,
 } from "lucide-react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
-import { NativeSignIn } from "@/components/auth/native-sign-in";
 import { HorizonMark } from "@/components/app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { isWso2Configured, signInDemoGuest, useStoredAuth } from "@/lib/auth";
-import { formatAuthError } from "@/lib/errors";
+import { ApiError, fetchDemoGuest, type DemoGuest } from "@/lib/api";
+import { signInDemoGuest, useStoredAuth } from "@/lib/auth";
 
 const PROMISES: { icon: LucideIcon; title: string; body: string }[] = [
   {
@@ -44,26 +44,47 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
-  const wso2 = isWso2Configured();
+  const passcodeId = useId();
+  const [guest, setGuest] = useState<DemoGuest | null>(null);
+  const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Sign in · Cinnamon Life Concierge";
+    let live = true;
+    fetchDemoGuest()
+      .then((found) => live && setGuest(found))
+      .catch((err: unknown) => {
+        if (live) setError(err instanceof Error ? err.message : "The concierge is not reachable.");
+      });
+    return () => {
+      live = false;
+    };
   }, []);
 
   if (auth) {
     return <Navigate to={next} replace />;
   }
 
-  async function demo() {
+  const name = guest?.name ?? "the demo guest";
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await signInDemoGuest();
+      await signInDemoGuest(passcode.trim());
+      setPasscode("");
       void navigate(next, { replace: true });
     } catch (err) {
-      setError(formatAuthError(err, "Demo sign-in failed. Is the hotel agent running?"));
+      setError(
+        err instanceof ApiError && err.status === 401
+          ? "That passcode is not right. Check it and try again."
+          : err instanceof Error
+            ? err.message
+            : "Sign-in failed. Please try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -124,29 +145,61 @@ export function LoginPage() {
             </Alert>
           )}
 
-          {wso2 ? (
-            <NativeSignIn
-              destination={next}
-              onSignedIn={() => void navigate(next, { replace: true })}
-            />
-          ) : (
-            <div className="flex flex-col gap-3">
-              <Button
-                type="button"
-                size="lg"
-                className="h-12 rounded-xl"
-                disabled={busy}
-                onClick={() => void demo()}
+          <form className="flex flex-col gap-4" onSubmit={(event) => void signIn(event)}>
+            <div className="flex items-center gap-3 rounded-2xl border border-border/60 bg-background/60 px-4 py-3">
+              <span
+                aria-hidden="true"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
               >
-                {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
-                Continue as Anna Müller
-              </Button>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Local demo mode: Asgardeo is not configured, so you sign in as the demo guest. Her
-                party is Anna, Jonas and Lena Müller.
-              </p>
+                {(guest?.name ?? "G").slice(0, 1)}
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate font-semibold">{guest?.name ?? "Demo guest"}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {guest ? `${guest.email} · demo account` : "Loading the demo account…"}
+                </span>
+              </span>
             </div>
-          )}
+
+            {guest?.passcode_required && (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={passcodeId} className="text-sm font-medium">
+                  Demo passcode
+                </label>
+                <div className="relative">
+                  <KeyRoundIcon
+                    className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id={passcodeId}
+                    type="password"
+                    name="passcode"
+                    autoComplete="current-password"
+                    required
+                    maxLength={128}
+                    value={passcode}
+                    onChange={(event) => setPasscode(event.target.value)}
+                    className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                  />
+                </div>
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              size="lg"
+              className="h-12 rounded-xl"
+              disabled={busy || !guest || (guest.passcode_required && !passcode.trim())}
+            >
+              {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
+              Continue as {name}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              This is a demo: everyone signs in as the same guest, travelling with Jonas and Lena
+              Müller. Nothing you type here is stored. The session ends when you close the tab.
+            </p>
+          </form>
 
           <p className="flex items-start gap-2.5 rounded-2xl bg-secondary/70 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
             <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />

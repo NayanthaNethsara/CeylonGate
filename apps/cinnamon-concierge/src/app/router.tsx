@@ -1,6 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { AppLayout } from "@/app/layout";
-import { CallbackPage } from "@/views/callback-page";
 import { ConciergePage } from "@/views/concierge-page";
 import { FleetBookPage } from "@/views/fleet-book-page";
 import { FleetFeedPage } from "@/views/fleet-feed-page";
@@ -21,6 +20,5 @@ export const router = createBrowserRouter([
     ],
   },
   { path: "/login", element: <LoginPage /> },
-  { path: "/api/auth/callback", element: <CallbackPage /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);

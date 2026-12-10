@@ -45,7 +45,7 @@
 
 {$HOTEL_API_DOMAIN} {
 	import security_headers
-	@hotel_blocked path /docs /docs/* /redoc /redoc/* /openapi.json /api/concierge/demo-login
+	@hotel_blocked path /docs /docs/* /redoc /redoc/* /openapi.json
 	respond @hotel_blocked 404
 	request_body {
 		max_size 2MB

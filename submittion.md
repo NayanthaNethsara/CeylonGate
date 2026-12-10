@@ -5,8 +5,8 @@ Prepared for **TheKade's submission** on `hack.devfest.lk`. Copy each `text` blo
 ## Before You Submit (Team Action Items)
 
 - **Demo video (required):** Record a video of 3 minutes or less following `docs/demo-script.md`, upload it to YouTube or Google Drive set to "Anyone with the link can view", and paste the URL into **Demo video**.
-- **Code repository (required):** Confirm `https://github.com/NayanthaNethsara/CeylonGate` is public and merge/push `chore/citizen-finalize` to `main`.
-- **Live link (optional):** Paste your hosted CeylonGate URL below (make sure it stays online until 3 January 2027).
+- **Code repository (required):** The repository is public and its default branch is `dev/v0.1.0-beta`, which is what judges see. `main` is 333 commits behind: fast-forward it to `dev/v0.1.0-beta` or delete it, so nobody opens a stale branch.
+- **Live link (optional):** Paste your hosted CeylonGate URL below (make sure it stays online until 3 January 2027). After the next deploy, check that Cinnamon sign-in works on the hosted site (`deploy/Caddyfile` no longer blocks `/api/concierge/demo-login`).
 - **Eval proof (optional tip):** Run `make evals` with your `GOOGLE_API_KEY` to generate `docs/evals/latest.md` and cite real pass rates and `0%` PII leakage in **How you use Google AI**.
 - **Architecture diagram (optional):** Export Diagram 0 (Overview) from `docs/diagrams.md` (via `mermaid.live` or `mmdc`) to PNG or PDF (max 5 MB) for the **Architecture diagram** upload.
 - **Bonus points (required check):** Confirm whether the team claimed the daily Gemini credits from 1-7 December on the hackathon dashboard (`Yes` or `No`), and select `Yes` for Google Antigravity.
@@ -99,7 +99,7 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
 - Gemini API (google-genai) & Gemma: In our live demo (AI_STACK=google), Gemini API runs Gemini / Gemma 4 (gemma-4-31b-it default in code & Cinnamon) for ADK agents, Pydantic officer briefs (CaseBrief, GroupPermitBrief), partner summaries, and gemini-2.5-flash (temp 0.0 JSON) for voice STT. Because governments cannot send raw citizen records to external clouds, the codebase defaults to AI_STACK=self_hosted (--profile selfhost, unit-tested with mocks) wired for local vLLM (gemma-4-31b-it, gemma-4-e4b-it + Whisper fallback, fail-closed shieldgemma-9b). Even in cloud mode, PiiVault masks NICs, passports, and phones (SELF, <PII:NIC_1>) before any model call.
 - ADK (google-adk): Stateless DB-backed Citizen Workflow (router -> railways/wildlife/account/trip/chat node -> verifier checking the reply against the service results -> screen_output, before Confirm) and Officer Workflow (screen_input -> router -> specialist -> verifier -> screen_output) with code-enforced edges.
 - Read-aloud & optional safety clients: Browser speechSynthesis with PII-scrubbed server fallback (espeak-ng in Docker or Google Cloud TTS when enabled), plus an optional Model Armor client (off by default).
-- Verification: 294 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
+- Verification: 315 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
 ```
 
 ### Architecture (30-1500 chars | exact count: 1361 / 1500)
@@ -204,10 +204,10 @@ Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are s
 - Limitations: Sinhala/Tamil phrasing needs native officer review; multi-step turns add latency; ministry APIs, SMS/email, and self-hosted GPUs await pilot infra.
 ```
 
-### What's next (optional, max 1000 chars | exact count: 804 / 1000)
+### What's next (optional, max 1000 chars | exact count: 891 / 1000)
 
 ```text
-- Ministry Pilot & Settlement: Swap sandbox adapters in cg_gateway/ministries/ for live Sri Lanka Railways, Wildlife, and Immigration APIs; integrate GovPay/LankaPay for partner billing settlement and local SMS gateways; move sign-in and staff MFA to self-hosted ThunderID.
+- Ministry Pilot & Settlement: Swap sandbox adapters in cg_gateway/ministries/ for live Sri Lanka Railways, Wildlife, and Immigration APIs; integrate GovPay/LankaPay for partner billing settlement and local SMS gateways; move sign-in and staff MFA to self-hosted ThunderID (token checks are standard OIDC; the sign-in screens need an adapter for its flow API).
 - Private-Sector Ecosystem Expansion: Onboard diverse Sri Lankan partners - such as ride-hailing platforms offering seamless Airport-to-Ella road+rail journeys, travel agencies, and hospitality groups - under Data Protection Officer and DPA oversight.
 - Wider Citizen Reach & Sovereign AI: Add high-volume ministries (Motor Traffic, Registrar General, Divisional Secretariats), expand Assist a Citizen to Grama Niladhari and post-office desks, and benchmark the 80-case multilingual eval suite on government-hosted Gemma 4 (vLLM).
 ```
@@ -230,7 +230,7 @@ Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are s
 ### AI tools used to build it (max 1000 chars | exact count: 717 / 1000)
 
 ```text
-- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 294-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
+- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 315-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
 - Gemini web chat: Research, ideation, and design exploration.
 - Nano Banana: Visual and image asset generation.
 - Google Stitch: UI design and layout prototyping.

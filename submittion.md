@@ -50,13 +50,13 @@ Over time, that leaves public services fragmented in ways that affect everyone:
 3. Public officers: Staff manage updates, disruptions, and routine approvals manually across disconnected tools without safe, privacy-respecting AI support.
 ```
 
-### Impact in your track (30-1000 chars | exact count: 906 / 1000)
+### Impact in your track (30-1000 chars | exact count: 885 / 1000)
 
 ```text
 CeylonGate puts citizen time and experience first, using private-sector growth to make that platform realistic to sustain:
 
 - Saving citizens' time & including everyone: Citizens complete requests and recover from disruptions in Sinhala, Tamil, English, or Singlish (text or voice), while an officer-run Assist a Citizen counter mode helps elders and non-digital citizens.
-- Private growth that sustains free access: Licensed businesses build connected hybrid services on the same gateway (e.g., ride-hailing syncing transfers with trains, or hotels bundling rooms, fleets, and permits), creating business growth and metered state revenue that help fund free (0 LKR), 30%-quota-protected citizen access.
+- Private growth that sustains free access: Licensed businesses build connected hybrid services on the same gateway (e.g., ride-hailing syncing transfers with trains, or hotels bundling rooms, fleets, and permits), creating business growth and metered state revenue that help fund free (0 LKR) citizen access.
 - Measured & office-ready: A privacy-suppressed /impact page tracks office trips avoided, decision times, and Sinhala/Tamil use, backed by rules-first approvals, two-person policies, and self-hosted AI.
 ```
 
@@ -66,7 +66,7 @@ CeylonGate puts citizen time and experience first, using private-sector growth t
 
 *Judged on: Use of Google AI and technical depth (25%)*
 
-### What you built (50-2000 chars | exact count: 1809 / 2000)
+### What you built (50-2000 chars | exact count: 1782 / 2000)
 
 ```text
 CeylonGate puts scattered public services behind one governed front door using two agentic patterns: MCP (like a vending machine at a mall for fast, standard tasks) and A2A (like an office clerk for complex, human-in-the-loop approvals). We prove this platform across three example ministries - Railways, Wildlife, and Immigration - so any department can plug in via one adapter.
@@ -75,7 +75,7 @@ CeylonGate puts scattered public services behind one governed front door using t
 Any licensed business (like a ride-hailing app offering one seamless Airport-to-station-to-Ella journey) can integrate once. Our live demo partner, Cinnamon Life, bundles hotel rooms and its own live-synced vehicle fleet with government bookings and visa approvals from one guest request. After guest consent (with sealed tokens so raw NICs/passports stay hidden), Cinnamon completes bookings, times its station pickup to live train schedules, and auto-replans pickups if a train delays/cancels or a park closes - while every partner call meters LKR fees back to the state.
 
 2. Better Citizen Experience (Web & Counter):
-Citizens use the same platform free (0 LKR) with a 30% protected quota. They type or speak in Sinhala, Tamil, English, or Singlish, confirm actions with one tap, and get automatic recovery choices on disruptions. Non-digital citizens visit a counter where staff open a 30-minute Assist a Citizen mode (OTP or NIC check, large text, voice, printed receipts), and /citizen/privacy lets anyone inspect data logs, export JSON, revoke consents, or erase chat memory.
+Citizens use the same platform free (0 LKR). They type or speak in Sinhala, Tamil, English, or Singlish, confirm actions with one tap, and get automatic recovery choices on disruptions. Non-digital citizens visit a counter where staff open a 30-minute Assist a Citizen mode (OTP or NIC check, large text, voice, printed receipts), and /citizen/privacy lets anyone inspect data logs, export JSON, revoke consents, or erase chat memory.
 
 3. Smarter Officer & Governance Tools:
 Officers draft service updates in a multilingual ADK chat showing affected bookings before publishing, review flagged cases with AI briefs (override reasons required), govern policies via two-person approval, and verify a tamper-evident SHA-256 audit chain.
@@ -103,11 +103,11 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
 - Verification: 331 pytest tests and an 80-case multilingual eval suite (en, si, ta, singlish): 78/80 on the demo model, every safety refusal passed.
 ```
 
-### Architecture (30-1500 chars | exact count: 1419 / 1500)
+### Architecture (30-1500 chars | exact count: 1418 / 1500)
 
 ```text
 - Privacy: PiiVault swaps NICs, passports and phones for tokens before any model call; partner consent seals traveller IDs (Fernet) behind opaque tokens; records keyed by HMAC refs; retention jobs; /citizen/privacy export, revoke, erase. AI_STACK=self_hosted is the code default, so inference can stay in gov-net.
-- Security: gateway (cg_gateway) is the sole entry and sole writer to ministries, via an 11-step pipeline (live key, scope, row-locked single-use consent, rate and identity limits, 30% citizen quota). Per-service tokens + 60s ES256 acting identity; rules decide, AI advises; ES256-signed outcomes; two-person policy; SHA-256 audit chain. The partner agent has zero gov secrets and no shared network; webhooks are signed, https, public IPs only.
+- Security: gateway (cg_gateway) is the sole entry and sole writer to ministries, via an 11-step pipeline (live key, scope, row-locked single-use consent, rate and identity limits, citizen capacity). Per-service tokens + 60s ES256 acting identity; rules decide, AI advises; ES256-signed outcomes; two-person policy; SHA-256 audit chain. The partner agent has zero gov secrets and no shared network; webhooks are signed, https, public IPs only.
 - Scalability: stateless APIs xN (ADK turns rebuilt from DB); jobs under PG advisory locks in *-worker containers; transactional outbox over Redis Streams consumer groups (dedupe, cg.dead); idempotency keys + reconciliation; 4 splittable schemas; OpenTelemetry traces.
 - Capabilities: FastMCP tools + A2A sovereign agent (a2a-sdk) for partners; ADK Citizen & Officer Workflows (verifier, Confirm); Assist a Citizen; Officer MCP; typed ministry adapters swap 1-to-1 for real APIs.
 - Pilot-ready: vLLM Gemma 4, ShieldGemma, Whisper, eSpeak NG (code paths + tests, no GPUs yet); ThunderID (OIDC-ready, sign-in adapter next). Live demo: Gemini API + WSO2 Asgardeo.
@@ -142,12 +142,12 @@ Upload a PNG or PDF export of Diagram 0 (Overview) in `docs/diagrams.md` (option
 
 *Judged on: Innovation and originality (20%)*
 
-### What makes it different (30-1000 chars | exact count: 951 / 1000)
+### What makes it different (30-1000 chars | exact count: 930 / 1000)
 
 ```text
 Most government sites are isolated cost centers, while private apps cannot connect safely and resort to scraping. CeylonGate does three things differently:
 
-1. Solves the Developing-Country ROI Trap: Turns scattered services into shared national infrastructure - local businesses grow by building seamless hybrid offerings and pay metered fees that help fund free, 30%-quota-protected citizen access.
+1. Solves the Developing-Country ROI Trap: Turns scattered services into shared national infrastructure - local businesses grow by building seamless hybrid offerings and pay metered fees that help fund free citizen access.
 2. Right Tool for the Job (Vending Machine vs. Office Clerk): Pairs instant MCP tools for routine bookings with stateful A2A workflows for human-in-the-loop approvals, replacing raw ID sharing with guest consent and sealed tokens.
 3. Closed-Loop Recovery & Counter Inclusion: One officer update (closure or cancellation) sends one-tap recovery choices to citizens' Sinhala/Tamil chats, alerts assisting counter officers, and updates partner webhooks and fleets - while Assist a Citizen serves non-digital locals at counters with strict privacy walls.
 ```
@@ -179,12 +179,12 @@ Cinnamon Life: https://cinnamon.thekade.tech
 [Demo logins: add them in the submission form only, never in this public repo]
 ```
 
-### What works today (20-1000 chars | exact count: 987 / 1000)
+### What works today (20-1000 chars | exact count: 967 / 1000)
 
 ```text
 Working end-to-end (331 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
 - Isolated Cinnamon Life demo partner (own tester login, no IdP) bundling rooms, live fleet (auto-replanning pickups on train/park updates via SSE), Railways/Wildlife MCP, ETA A2A, guest-approved consent, and signed webhooks.
-- Metered LKR partner billing + revenue views alongside 0 LKR citizen calls (30% quota reserve).
+- Metered LKR partner billing + revenue views alongside 0 LKR citizen calls.
 - Multilingual citizen chat (si/ta/en/singlish), voice STT/TTS, PII vault, one-tap confirms, disruption recovery, Assist a Citizen, ADK Officer Field Updates, Workbench, two-person policies, SHA-256 audit chain, PDPA export/erasure, and /impact.
 
 Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are sandboxes; email/SMS use a mock inbox; fees are metered without payment settlement; no GPUs yet, so the live demo runs on Gemini 3.5 Flash-Lite, not the wired and tested self-hosted Gemma 4 stack; evals run manually.

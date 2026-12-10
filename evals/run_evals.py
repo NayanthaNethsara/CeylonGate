@@ -64,7 +64,7 @@ async def _seed_eval_requests(owner_ref: str, today: date) -> None:
 
 
 async def run_suite(
-    languages: tuple[str, ...], limit: int | None = None
+    languages: tuple[str, ...], limit: int | None = None, case_ids: tuple[str, ...] = ()
 ) -> tuple[list[EvalResult], str]:
     from cg_gateway import db as gateway_db
     from cg_gateway.main import app as gateway_app
@@ -146,6 +146,8 @@ async def run_suite(
     portal_clients.use_transport("sovereign", ASGITransport(app=sovereign_app))
 
     cases = load_cases(languages)
+    if case_ids:
+        cases = [case for case in cases if case["id"] in case_ids]
     if limit is not None:
         cases = cases[:limit]
     results: list[EvalResult] = []
@@ -185,14 +187,21 @@ def main() -> int:
     parser.add_argument("--language", choices=LANGUAGES, action="append")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument(
+        "--case", action="append", default=[], help="Run only this case id; writes no report"
+    )
     args = parser.parse_args()
 
     selected = tuple(args.language) if args.language else LANGUAGES
     try:
-        results, model_name = asyncio.run(run_suite(selected, args.limit))
+        results, model_name = asyncio.run(run_suite(selected, args.limit, tuple(args.case)))
     except RuntimeError as error:
         print(f"Eval runner aborted: {error}", file=sys.stderr)
         return 1
+    if args.case:
+        passed = sum(1 for item in results if item.passed)
+        print(f"\n{passed}/{len(results)} passed.")
+        return 0 if passed == len(results) else 1
 
     now = datetime.now(UTC)
     report = render_markdown_report(

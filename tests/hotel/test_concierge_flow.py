@@ -106,7 +106,7 @@ class FakeGateway:
             return {"permit_no": f"WLP-{len(self.calls)}"}
         raise AssertionError(f"unexpected tool {tool}")
 
-    async def create_consent_request(self, purpose, items, travellers, obo) -> dict[str, Any]:
+    async def create_consent_request(self, purpose, items, travellers) -> dict[str, Any]:
         self.consent_items = items
         return {
             "consent_request_id": "creq_1",
@@ -116,7 +116,7 @@ class FakeGateway:
             ],
         }
 
-    async def read_consent_request(self, request_id: str, obo: str) -> dict[str, Any]:
+    async def read_consent_request(self, request_id: str, token: str) -> dict[str, Any]:
         approved = self.consent_status == "approved"
         return {"status": self.consent_status, "consent_id": "cns_1" if approved else None}
 
@@ -176,7 +176,6 @@ def gw(monkeypatch) -> FakeGateway:
         return "token"
 
     monkeypatch.setattr(gateway_client, "agent_token", token)
-    monkeypatch.setattr(gateway_client, "obo_token", token)
     monkeypatch.setattr(fleet, "_today", lambda: TODAY)
     monkeypatch.setattr(fleet, "_now", lambda: datetime(2026, 12, 12, 6, 0))
     planner.reset_sessions()
@@ -188,7 +187,7 @@ def gw(monkeypatch) -> FakeGateway:
 
 
 async def _say(session: planner.TripSession, text: str) -> planner.TripStateOut:
-    return await run_turn(session, text, "guest-token", TODAY)
+    return await run_turn(session, text, TODAY)
 
 
 async def test_concierge_asks_then_plans_holds_and_books_in_the_background(gw) -> None:

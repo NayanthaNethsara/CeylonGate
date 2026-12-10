@@ -70,7 +70,7 @@ AGENT_SCOPES = (
     "openid railways:read railways:book wildlife:read wildlife:book "
     "immigration:eta.submit wildlife:group.request"
 )
-OBO_SCOPES = (
+AGENT_SCOPES = (
     "railways:read railways:book wildlife:read wildlife:book "
     "immigration:eta.submit wildlife:group.request"
 )
@@ -135,7 +135,7 @@ async def _wso2_agent_token(settings: Any) -> dict[str, Any]:
         response = await client.post(
             f"{base_url}/oauth2/token",
             auth=client_auth,
-            data={"grant_type": "client_credentials", "scope": OBO_SCOPES},
+            data={"grant_type": "client_credentials", "scope": AGENT_SCOPES},
         )
         _raise_from_response(response)
         return dict(response.json())
@@ -173,40 +173,6 @@ async def _fetch_agent_token() -> dict[str, Any]:
         return dict(response.json())
 
 
-async def obo_token(guest_token: str) -> str:
-    settings = get_settings()
-    actor = await agent_token()
-    if settings.auth_provider == "wso2":
-        base_url = settings.wso2_base_url.rstrip("/")
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{base_url}/oauth2/token",
-                auth=(settings.client_id, settings.client_secret),
-                data={
-                    "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
-                    "subject_token": guest_token,
-                    "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-                    "actor_token": actor,
-                    "actor_token_type": "urn:ietf:params:oauth:token-type:access_token",
-                    "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
-                    "scope": OBO_SCOPES,
-                },
-            )
-            _raise_from_response(response)
-            return str(response.json()["access_token"])
-    async with _client() as client:
-        response = await client.post(
-            "/local/oauth2/token",
-            data={
-                "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
-                "subject_token": guest_token,
-                "actor_token": actor,
-            },
-        )
-        _raise_from_response(response)
-        return str(response.json()["access_token"])
-
-
 async def call_mcp(
     tool: str, args: dict[str, Any], token: str, consent_id: str | None = None
 ) -> dict[str, Any]:
@@ -233,9 +199,10 @@ async def call_mcp(
 
 
 async def create_consent_request(
-    purpose: str, items: list[dict[str, Any]], travellers: list[dict[str, str]], obo: str
+    purpose: str, items: list[dict[str, Any]], travellers: list[dict[str, str]]
 ) -> dict[str, Any]:
-    token = obo
+    """Ask the travellers to approve the items on CeylonGate. The hotel asks as itself."""
+    token = await agent_token()
     async with _client() as client:
         response = await client.post(
             "/consents/requests",

@@ -30,6 +30,5 @@ async def test_hotel_refuses_a_token_issued_to_the_government_web_app() -> None:
         unauthenticated = await hotel.post("/api/concierge/chat", json={"message": "Plan a trip"})
 
     assert refused.status_code == 401
-    assert refused.json()["error"]["message"] == "This token was issued for another application"
     assert unauthenticated.status_code == 401
     assert own

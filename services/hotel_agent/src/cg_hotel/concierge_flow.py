@@ -61,7 +61,6 @@ REFERENCE = re.compile(r"\b(?:C[LKWB]-[A-Z0-9]{5}|PNR[- ]?\w+|WLP-\w+|ride_[0-9a
 class ConciergeTurn:
     session: TripSession
     message: str
-    guest_token: str
     today: date
     update: TripBriefUpdate = field(default_factory=TripBriefUpdate)
     notes: list[str] = field(default_factory=list)
@@ -263,13 +262,13 @@ def build_concierge_workflow(turn: ConciergeTurn, model: Any) -> Workflow:
         return turn.draft
 
     async def hold_rooms(ctx: Context, node_input: Any) -> str:
-        turn.draft = await planner.hold_trip(session, turn.guest_token)
+        turn.draft = await planner.hold_trip(session)
         turn.suggestions = session.suggestions
         return turn.draft
 
     async def start_booking(ctx: Context, node_input: Any) -> str:
         try:
-            turn.draft = await planner.begin_booking(session, turn.guest_token)
+            turn.draft = await planner.begin_booking(session)
         except HotelError as error:
             if error.code != "CONSENT_REQUIRED":
                 raise
@@ -389,10 +388,8 @@ def _reply_problem(text: str, turn: ConciergeTurn) -> str | None:
     return None
 
 
-async def run_turn(
-    session: TripSession, message: str, guest_token: str, today: date | None = None
-) -> TripStateOut:
-    turn = ConciergeTurn(session, message, guest_token, today or planner._today())
+async def run_turn(session: TripSession, message: str, today: date | None = None) -> TripStateOut:
+    turn = ConciergeTurn(session, message, today or planner._today())
     workflow = build_concierge_workflow(turn, concierge_model())
     adk_sessions = InMemorySessionService()
     await adk_sessions.create_session(

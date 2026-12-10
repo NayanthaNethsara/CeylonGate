@@ -2,19 +2,31 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, FastAPI, Path
+from fastapi import APIRouter, FastAPI, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from cg_hotel import a2a_server, fleet, planner, rooms, watcher, webhook
-from cg_hotel.auth import CurrentGuest, Guest, issue_demo_token
+from cg_hotel.auth import (
+    CurrentGuest,
+    Guest,
+    issue_session,
+    passcode_matches,
+    passcode_required,
+)
 from cg_hotel.concierge_flow import run_turn
 from cg_hotel.config import get_settings
 from cg_hotel.errors import HotelError, install_error_handlers
 from cg_hotel.planner import TripSession, TripStateOut, TripSummaryOut
-from cg_hotel.security import GuardMiddleware, enforce_guest
+from cg_hotel.security import (
+    GuardMiddleware,
+    check_login_lockout,
+    client_address,
+    enforce_guest,
+    record_login_failure,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -28,33 +40,50 @@ Reference = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{3,40}$")]
 
 
 class DemoLoginIn(BaseModel):
-    email: str = Field(default="anna@example.de", max_length=120)
-    name: str = Field(default="Anna Müller", max_length=80)
+    passcode: str = Field(default="", max_length=128)
 
 
 class DemoLoginOut(BaseModel):
     access_token: str
+    token_type: Literal["Bearer"] = "Bearer"
+    expires_in: int
     subject: str
     name: str
 
 
-@api_router.post("/demo-login", response_model=DemoLoginOut)
-async def demo_login(body: DemoLoginIn) -> DemoLoginOut:
+class DemoGuestOut(BaseModel):
+    name: str
+    email: str
+    passcode_required: bool
+
+
+@api_router.get("/demo-login", response_model=DemoGuestOut)
+async def demo_guest() -> DemoGuestOut:
+    """Who the demo sign-in signs in as, so the login page can show it."""
     settings = get_settings()
-    if settings.auth_provider != "local":
-        raise HotelError(
-            "NOT_FOUND", "Demo sign-in is only available with HOTEL_AUTH_PROVIDER=local"
-        )
-    subject = body.email.strip().lower()
-    token = issue_demo_token(
-        subject,
-        lifetime_seconds=3600,
-        email=subject,
-        name=body.name,
-        azp=settings.web_client_id,
-        email_verified=True,
+    return DemoGuestOut(
+        name=settings.demo_guest_name,
+        email=settings.demo_guest_email,
+        passcode_required=passcode_required(settings),
     )
-    return DemoLoginOut(access_token=token, subject=subject, name=body.name)
+
+
+@api_router.post("/demo-login", response_model=DemoLoginOut)
+async def demo_login(body: DemoLoginIn, request: Request) -> DemoLoginOut:
+    settings = get_settings()
+    address = client_address(request)
+    check_login_lockout(address)
+    if not passcode_matches(settings, body.passcode):
+        record_login_failure(address)
+        logger.warning("demo sign-in refused: wrong passcode")
+        raise HotelError("UNAUTHENTICATED", "That passcode is not right")
+    token, lifetime = issue_session(settings)
+    return DemoLoginOut(
+        access_token=token,
+        expires_in=lifetime,
+        subject=settings.demo_guest_email.strip().lower(),
+        name=settings.demo_guest_name,
+    )
 
 
 class ChatIn(BaseModel):
@@ -73,7 +102,7 @@ def _own(session: TripSession, guest: Guest) -> TripSession:
 async def chat(body: ChatIn, guest: CurrentGuest) -> TripStateOut:
     enforce_guest("chat", guest.subject)
     session = planner.get_or_create_session(body.session_id, guest.subject)
-    return await run_turn(_own(session, guest), body.message.strip(), guest.token)
+    return await run_turn(_own(session, guest), body.message.strip())
 
 
 @api_router.get("/sessions", response_model=list[TripSummaryOut])
@@ -94,14 +123,14 @@ async def read_trip(session_id: SessionId, guest: CurrentGuest) -> TripStateOut:
 async def hold_trip(session_id: SessionId, guest: CurrentGuest) -> TripStateOut:
     enforce_guest("book", guest.subject)
     session = _own(planner.get_session(session_id), guest)
-    return planner.say(session, await planner.hold_trip(session, guest.token), session.suggestions)
+    return planner.say(session, await planner.hold_trip(session), session.suggestions)
 
 
 @api_router.post("/sessions/{session_id}/execute", response_model=TripStateOut)
 async def execute_trip(session_id: SessionId, guest: CurrentGuest) -> TripStateOut:
     enforce_guest("book", guest.subject)
     session = _own(planner.get_session(session_id), guest)
-    text = await planner.begin_booking(session, guest.token)
+    text = await planner.begin_booking(session)
     return planner.say(session, text, session.suggestions)
 
 
@@ -118,9 +147,7 @@ async def refund_booking(
 @api_router.get("/sessions/{session_id}/status", response_model=TripStateOut)
 async def session_status(session_id: SessionId, guest: CurrentGuest) -> TripStateOut:
     enforce_guest("agent", guest.subject)
-    return await planner.refresh_session_status(
-        _own(planner.get_session(session_id), guest), guest.token
-    )
+    return await planner.refresh_session_status(_own(planner.get_session(session_id), guest))
 
 
 class RideRequestIn(BaseModel):

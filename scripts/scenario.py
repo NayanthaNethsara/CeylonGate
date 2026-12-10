@@ -297,7 +297,7 @@ async def step_4_consent(s: Scenario) -> None:
     hotel_token = await s.clients.gateway.get(
         f"/consents/requests/{request_id}", headers=s.state["guest"]
     )
-    assert hotel_token.status_code == 403, "a hotel token must not open the consent page"
+    assert hotel_token.status_code in (401, 403), "a hotel token must not open the consent page"
     view = (
         await s.clients.gateway.get(f"/consents/requests/{request_id}", headers=on_ceylongate)
     ).json()

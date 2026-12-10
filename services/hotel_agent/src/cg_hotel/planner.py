@@ -1294,7 +1294,7 @@ def _consent_items(session: TripSession) -> list[dict[str, Any]]:
     return items[:8]
 
 
-async def hold_trip(session: TripSession, guest_token: str) -> str:
+async def hold_trip(session: TripSession) -> str:
     """Hold every room and ask the guest to approve the government items on CeylonGate.
     Returns a plain draft of the reply."""
     if session.stage == "awaiting_consent":
@@ -1325,12 +1325,11 @@ async def hold_trip(session: TripSession, guest_token: str) -> str:
     items = _consent_items(session)
     if not items:
         session.stage = "awaiting_consent"
-        return await begin_booking(session, guest_token)
+        return await begin_booking(session)
     consent = await gateway_client.create_consent_request(
         purpose=f"{brief.days}-day Sri Lanka trip for {brief.pax}",
         items=items,
         travellers=party,
-        obo=await gateway_client.obo_token(guest_token),
     )
     _trace(session, "consent.request", "mcp_tool", f"Asked the guest to approve {len(items)} items")
     session.traveller_tokens = [item["token"] for item in consent["traveller_tokens"]]
@@ -1407,7 +1406,7 @@ async def _parse_travellers(session: TripSession, task: dict[str, Any]) -> list[
 _running: dict[str, asyncio.Task[None]] = {}
 
 
-async def begin_booking(session: TripSession, guest_token: str) -> str:
+async def begin_booking(session: TripSession) -> str:
     """Check the consent, then book in the background so the chat stays free. Progress and
     the result arrive in the chat as updates. Returns a plain draft of the reply."""
     if session.executed:
@@ -1416,9 +1415,10 @@ async def begin_booking(session: TripSession, guest_token: str) -> str:
         return "I'm already booking your trip; I'll post here as each part completes."
     if session.stage != "awaiting_consent":
         raise HotelError("VALIDATION_ERROR", "Ask the concierge to plan and hold a trip first")
-    obo = await gateway_client.obo_token(guest_token)
     if session.consent_request_id:
-        consent_view = await gateway_client.read_consent_request(session.consent_request_id, obo)
+        consent_view = await gateway_client.read_consent_request(
+            session.consent_request_id, await gateway_client.agent_token()
+        )
         session.consent_status = str(consent_view["status"])
         session.consent_id = consent_view.get("consent_id")
         if session.consent_status != "approved" or not session.consent_id:
@@ -1440,7 +1440,7 @@ async def begin_booking(session: TripSession, guest_token: str) -> str:
     session.stage = "booking"
     session.suggestions = suggestions_for(session)
     save_session(session)
-    _running[session.session_id] = asyncio.create_task(_run_booking(session, obo, job.job_id))
+    _running[session.session_id] = asyncio.create_task(_run_booking(session, job.job_id))
     return (
         "Approved, thank you. I'm booking everything now: the hotels, the government trains "
         "and safari permits, your Cinnamon drivers and the ETA applications. It runs in the "
@@ -1460,11 +1460,11 @@ def _step(session: TripSession, job: JobOut, text: str) -> None:
     save_session(session)
 
 
-async def _run_booking(session: TripSession, obo: str, job_id: str) -> None:
+async def _run_booking(session: TripSession, job_id: str) -> None:
     job = _job(session, job_id)
     assert job is not None
     try:
-        done = await _book_everything(session, obo, job)
+        done = await _book_everything(session, job)
     except Exception as error:
         logger.exception("booking failed for %s", session.session_id)
         message = error.message if isinstance(error, HotelError) else "an unexpected error"
@@ -1490,7 +1490,10 @@ async def _run_booking(session: TripSession, obo: str, job_id: str) -> None:
     post_update(session, _booked_text(session, done), "Concierge", "success")
 
 
-async def _book_everything(session: TripSession, obo: str, job: JobOut) -> list[str]:
+async def _book_everything(session: TripSession, job: JobOut) -> list[str]:
+    # The hotel books as itself. The guest's approval on CeylonGate, presented as the consent,
+    # is what lets the gateway act for the travellers.
+    token = await gateway_client.agent_token()
     done: list[str] = []
     stays = 0
     for leg in session.legs:
@@ -1520,7 +1523,7 @@ async def _book_everything(session: TripSession, obo: str, job: JobOut) -> list[
                     "travellers": session.traveller_tokens,
                     "idempotency_key": f"{session.session_id}-{leg.leg_id}",
                 },
-                obo,
+                token,
                 consent_id=session.consent_id,
             )
             _trace(
@@ -1548,7 +1551,7 @@ async def _book_everything(session: TripSession, obo: str, job: JobOut) -> list[
                     "travellers": session.traveller_tokens,
                     "idempotency_key": f"{session.session_id}-{leg.leg_id}",
                 },
-                obo,
+                token,
                 consent_id=session.consent_id,
             )
             _trace(
@@ -1599,7 +1602,7 @@ async def _book_everything(session: TripSession, obo: str, job: JobOut) -> list[
 
     eta = next((leg for leg in session.legs if leg.source == "immigration"), None)
     if eta and eta.status != "submitted" and session.consent_id:
-        task = await _submit_eta(session, obo)
+        task = await _submit_eta(session, token)
         eta.status, eta.reference = "submitted", task["id"]
         _step(session, job, "ETA applications sent to the Department of Immigration (A2A)")
         done.append(f"ETA applications ({_status_text(task) or 'in progress'})")
@@ -1716,7 +1719,7 @@ def _sync_fleet(session: TripSession) -> None:
             existing.summary, existing.status = summary, status
 
 
-async def _submit_eta(session: TripSession, obo: str) -> dict[str, Any]:
+async def _submit_eta(session: TripSession, token: str) -> dict[str, Any]:
     brief = session.brief
     submitted = await gateway_client.a2a_send(
         {
@@ -1726,13 +1729,13 @@ async def _submit_eta(session: TripSession, obo: str) -> dict[str, Any]:
             "departure_date": brief.departure_date.isoformat() if brief.departure_date else None,
             "purpose": "tourism",
         },
-        obo,
+        token,
         consent_id=session.consent_id,
     )
     task = _extract_task(submitted)
     _trace(session, "eta_application", "a2a", f"Submitted ETA task {task['id']}")
     if task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED":
-        task = await answer_government_request(session, task, obo)
+        task = await answer_government_request(session, task, token)
     view = TaskStatusView(
         task_id=task["id"],
         skill="eta_application",
@@ -1766,13 +1769,13 @@ def _requested(task: dict[str, Any]) -> str | None:
 
 
 async def answer_government_request(
-    session: TripSession, task: dict[str, Any], obo: str
+    session: TripSession, task: dict[str, Any], token: str
 ) -> dict[str, Any]:
     if _requested(task) != "proof_of_accommodation":
         return task
     proof = rooms.find_booking_for_query(session.hotel_ref)
     answered = await gateway_client.a2a_send(
-        proof, obo, task_id=task["id"], context_id=task.get("contextId")
+        proof, token, task_id=task["id"], context_id=task.get("contextId")
     )
     _trace(
         session,
@@ -1783,11 +1786,11 @@ async def answer_government_request(
     return _extract_task(answered)
 
 
-async def refresh_session_status(session: TripSession, guest_token: str) -> TripStateOut:
+async def refresh_session_status(session: TripSession) -> TripStateOut:
     if session.consent_request_id and session.consent_status == "pending":
         try:
             view = await gateway_client.read_consent_request(
-                session.consent_request_id, await gateway_client.obo_token(guest_token)
+                session.consent_request_id, await gateway_client.agent_token()
             )
             session.consent_status = str(view["status"])
             session.consent_id = view.get("consent_id")

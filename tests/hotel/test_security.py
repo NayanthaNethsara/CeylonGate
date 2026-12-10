@@ -80,11 +80,71 @@ def test_limiter_forgets_the_oldest_callers_when_full() -> None:
 def test_production_refuses_development_settings() -> None:
     with pytest.raises(ValueError, match="HOTEL_AUTH_PROVIDER must be wso2"):
         HotelSettings(app_env="production", _env_file=None)
-    HotelSettings(
-        app_env="production",
-        auth_provider="wso2",
-        wso2_base_url="https://api.asgardeo.io/t/example",
-        client_secret="issued-secret",
-        cors_origins="https://concierge.example.com",
-        _env_file=None,
-    )
+    ready = {
+        "app_env": "production",
+        "auth_provider": "wso2",
+        "wso2_base_url": "https://api.asgardeo.io/t/example",
+        "client_secret": "issued-secret",
+        "cors_origins": "https://concierge.example.com",
+        "session_secret": "s" * 40,
+        "demo_passcode": "open-sesame-42",
+        "_env_file": None,
+    }
+    HotelSettings(**ready)
+    with pytest.raises(ValueError, match="HOTEL_DEMO_PASSCODE"):
+        HotelSettings(**{**ready, "demo_passcode": ""})
+    with pytest.raises(ValueError, match="HOTEL_SESSION_SECRET"):
+        HotelSettings(**{**ready, "session_secret": "short"})
+
+
+@pytest.fixture
+def passcode(monkeypatch):
+    from cg_hotel import config
+    from pydantic import SecretStr
+
+    settings = config.get_settings()
+    monkeypatch.setattr(settings, "demo_passcode", SecretStr("open-sesame-42"))
+    return "open-sesame-42"
+
+
+async def test_demo_login_needs_the_passcode_when_one_is_set(hotel, passcode) -> None:
+    guest = (await hotel.get("/api/concierge/demo-login")).json()
+    assert guest == {"name": "Anna Müller", "email": "anna@example.de", "passcode_required": True}
+    wrong = await hotel.post("/api/concierge/demo-login", json={"passcode": "guess"})
+    assert wrong.status_code == 401
+    right = await hotel.post("/api/concierge/demo-login", json={"passcode": passcode})
+    assert right.status_code == 200
+    assert right.json()["expires_in"] > 0
+
+
+async def test_wrong_passcodes_lock_the_address_for_a_while(hotel, passcode) -> None:
+    codes = [
+        (await hotel.post("/api/concierge/demo-login", json={"passcode": "nope"})).status_code
+        for _ in range(6)
+    ]
+    assert codes == [401] * 5 + [429]
+    locked = await hotel.post("/api/concierge/demo-login", json={"passcode": passcode})
+    assert locked.status_code == 429
+
+
+async def test_forged_and_foreign_tokens_are_refused(hotel) -> None:
+    import time
+
+    import jwt
+
+    login = (await hotel.post("/api/concierge/demo-login", json={})).json()
+    header, body, _signature = login["access_token"].split(".")
+    now = int(time.time())
+    claims = {"sub": "anna@example.de", "iat": now, "exp": now + 60}
+    forged = [
+        f"{header}.{body}.AAAA",
+        jwt.encode({**claims, "iss": "cinnamon-concierge", "aud": "cinnamon-web"}, "x" * 40),
+        jwt.encode(
+            {**claims, "iss": "cinnamon-concierge", "aud": "cinnamon-web"}, None, algorithm="none"
+        ),
+    ]
+    for token in forged:
+        response = await hotel.get(
+            "/api/concierge/sessions", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert response.status_code == 401, token

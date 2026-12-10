@@ -39,7 +39,7 @@ flowchart LR
   portal & sov -. "AI_STACK=self_hosted (or Gemini API)" .-> ai
 ```
 
-See [docs/diagrams.md](docs/diagrams.md) for all 6 detailed technical diagrams (network segmentation, 11-step gateway pipeline, MCP vs. A2A + fleet sequence, ADK agent graphs, outbox disruption fan-out, and sovereign A2A state machine).
+See [docs/diagrams.md](docs/diagrams.md) for all 7 detailed technical diagrams (network segmentation, 11-step gateway pipeline, MCP vs. A2A + fleet sequence, ADK agent graphs, outbox disruption fan-out, sovereign A2A state machine, and horizontal scaling/ministry swap).
 
 ## Components
 
@@ -48,7 +48,7 @@ See [docs/diagrams.md](docs/diagrams.md) for all 6 detailed technical diagrams (
 | Gateway | `8000` | `services/gateway` (`cg_gateway`) | Sole public partner surface: FastMCP tools, A2A proxy, consent & sealed traveller tokens, 11-step policy pipeline, LKR metering, SHA-256 audit chain, partner portal API, webhooks, SSE |
 | Ministry sandboxes | `8010` | `services/sandboxes` (`cg_sandboxes`) | Internal stand-ins for Sri Lanka Railways, Wildlife Conservation, Immigration, and Citizen Registry |
 | Sovereign agent | `8020` | `services/sovereign_agent` (`cg_sovereign`) | Internal A2A server (`a2a-sdk`) for ETA applications and group safari permits: YAML rules decide, AI drafts officer briefs, ES256 JWS signs outcomes |
-| Gov portal API | `8030` | `services/gov_portal_api` (`cg_portal`) | Citizen/staff APIs, ADK `LoopAgent` citizen assistant (with `PiiVault`, STT, TTS, guardrails), ADK `Workflow` officer field updates, Assisted Counter Mode, timers/retention, `/impact`, Officer MCP bridge |
+| Gov portal API | `8030` | `services/gov_portal_api` (`cg_portal`) | Citizen/staff APIs, ADK `Workflow` citizen assistant (with `PiiVault`, STT, TTS, guardrails), ADK `Workflow` officer field updates, Assisted Counter Mode, timers/retention, `/impact`, Officer MCP bridge |
 | Hotel agent (demo) | `8100` | `services/hotel_agent` (`cg_hotel`) | Isolated Cinnamon Life concierge and live-synced vehicle fleet (`GET /events` SSE) calling only public gateway endpoints with zero government secrets |
 | CeylonGate web | `3000` | `apps/ceylongate` | React 19 + Vite app for citizens, `/citizen/privacy`, consent approval, staff workbench, `/staff/updates`, `/staff/assist`, admin, auditor, partner portal, and public `/impact` |
 | Cinnamon web (demo) | `3001` | `apps/cinnamon-concierge` | React 19 + Vite hotel concierge and live vehicle-fleet portal with protocol trace |
@@ -111,7 +111,7 @@ docs/                      architecture, diagrams, PDPA compliance, self-hosted 
 
 ## Documentation
 
-- [Technical diagrams](docs/diagrams.md): 6 detailed Mermaid.js diagrams and the open-source vs. cloud sovereignty matrix
+- [Technical diagrams](docs/diagrams.md): 7 detailed Mermaid.js diagrams, scaling blueprint, and the open-source vs. cloud sovereignty matrix
 - [Architecture](docs/architecture.md): components, trust boundaries, gateway pipeline, outbox streams, and main flows
 - [PDPA compliance](docs/pdpa.md): alignment with Sri Lanka's Personal Data Protection Act No. 9 of 2022
 - [Self-hosted deployment](docs/self-hosted.md): GPU sizing and data residency for `AI_STACK=self_hosted` (`vLLM`, Gemma 4, ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0)

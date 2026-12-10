@@ -34,7 +34,7 @@ Priorities: **P0** before any real deployment, **P1** before scaling or onboardi
 | 16 | Split large files | P2 | Done: portal `routers/railways.py`; `views/staff/railways/` |
 | 17 | Sandbox MCP servers | P2 | Done: officer MCP tools on the gateway (`/internal/mcp`) through the portal's `/mcp/officer`; sandbox servers removed |
 | 18 | Citizen fallback text in Sinhala and Tamil | P2 | Done (a native speaker should review the wording) |
-| 19 | ADK `LoopAgent` is deprecated | P2 | **Open**: move to `Workflow` once it can host `LlmAgent` sub-agents |
+| 19 | ADK `LoopAgent` is deprecated | P2 | Done: the citizen assistant runs on a `Workflow` graph like the officer assistant |
 | 20 | Web env prefix `NEXT_PUBLIC_*` | P2 | **Open**: rename to `VITE_*` together with every `.env` and build argument, in one change |
 | 21 | Sandbox realism (seat reuse, refunds on open blocks) | P2 | Done: seats never reuse a held seat; refunds only on a block closed that day |
 | 22 | Unused `Principal.token_id` | P2 | Done: removed, with the unused `display_name` |

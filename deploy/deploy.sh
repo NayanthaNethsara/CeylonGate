@@ -38,6 +38,7 @@ aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS 
 
 docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d --remove-orphans
+docker compose -f docker-compose.prod.yml restart caddy
 
 for svc in sandboxes:8010 gateway:8000 sovereign-agent:8020 gov-portal-api:8030; do
   name="${svc%%:*}"

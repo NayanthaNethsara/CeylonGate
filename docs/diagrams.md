@@ -1,5 +1,7 @@
 # CeylonGate Technical Architecture Diagrams
 
+## 0. Overview
+
 Who uses CeylonGate, the one front door every call passes through, and where AI runs. Citizen data stays inside the government network.
 
 ```mermaid
@@ -111,7 +113,7 @@ flowchart LR
 
 ## 4. Scalable Deployment & Open-Source Sovereignty
 
-Stateless API containers scale horizontally (`RUN_WORKERS=false`), background workers coordinate via PostgreSQL advisory locks and Redis consumer groups, and one flag switches between open-source self-hosting (`AI_STACK=self_hosted`) and the hosted demo (`AI_STACK=google`).
+Stateless API containers scale horizontally (`RUN_WORKERS=false`), background workers coordinate via PostgreSQL advisory locks and Redis consumer groups (separate `*-worker` containers in `docker-compose.yml`; the single-host `docker-compose.prod.yml` runs the same jobs inside the API containers), and one flag switches between open-source self-hosting (`AI_STACK=self_hosted`) and the hosted demo (`AI_STACK=google`).
 
 ```mermaid
 flowchart TB
@@ -145,5 +147,5 @@ flowchart TB
 | Reasoning & ADK Agents | `vLLM` serving `google/gemma-4-31b-it` in `gov-net`     | Gemini API (`gemma-4-31b-it` / Gemini Flash)                    |
 | Voice Input (STT)      | `google/gemma-4-e4b-it` + `faster-whisper-medium`       | Gemini API (`gemini-2.5-flash`)                                 |
 | Safety & Read-Aloud    | `google/shieldgemma-9b` + `espeak-ng`                   | Regex + optional Model Armor / Google Cloud TTS                 |
-| Identity & MFA         | Self-hosted `ThunderID` (`thunderid:8090`)               | WSO2 Asgardeo                                                   |
+| Identity & MFA         | Self-hosted `ThunderID` (`thunderid:8090`), sign-in adapter pending | WSO2 Asgardeo                                       |
 | Cross-Border Egress    | Zero (all PII and inference stay in-country)            | Tokenized prompts only (`PiiVault` masks NICs/phones/passports) |

@@ -83,6 +83,8 @@ def publish_officer_needed(session: AsyncSession, case: Case, asked_by: str | No
             "reason": "answered" if asked_by else "new",
             "asked_by": asked_by,
             "sla_due_at": case.sla_due_at.isoformat() if case.sla_due_at else None,
+            # A group safari goes to the wardens of the park it is for, not every park.
+            "block": case.request.get("block") if case.skill == "group_permit_request" else None,
         },
     )
 

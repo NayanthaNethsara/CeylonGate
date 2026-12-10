@@ -1,4 +1,5 @@
 import json
+from datetime import date, timedelta
 
 import httpx
 import httpx2
@@ -81,12 +82,11 @@ async def test_webhook_and_a2a_signature_verification(gateway: Gateway) -> None:
 async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
     from cg_gateway.main import app as gateway_app
     from cg_gateway.main import mcp_app
-    from cg_hotel import fleet, gateway_client, rooms
+    from cg_hotel import fleet, gateway_client, planner, rooms
     from cg_hotel.main import app as hotel_app
-    from cg_hotel.planner import reset_sessions
     from cg_hotel.signing import use_jwks_transport
 
-    reset_sessions()
+    planner.reset_sessions()
     rooms.reset_rooms()
     fleet.reset_rides()
 
@@ -128,7 +128,7 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             await gateway.portal.post(
                 "/command-box/interpret",
                 headers=warden,
-                json={"text": "Close Yala Block 1 for 3 days due to flooding; keep Block 5 open."},
+                json={"text": "Close Yala Block 1 for 21 days due to flooding; keep Block 5 open."},
             )
         ).json()
         confirmed = await gateway.portal.post(
@@ -146,21 +146,38 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             assert login.status_code == 200
             guest_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
+            arrival = (date.today() + timedelta(days=1)).isoformat()
             chat = await hotel.post(
                 "/api/concierge/chat",
                 headers=guest_headers,
                 json={
                     "message": (
-                        "Plan a 5-day Colombo, Kandy-Ella train and Yala trip with ETAs for 3."
+                        f"Plan a 5-day trip from {arrival} for 3 people: the Kandy-Ella "
+                        "train, a Yala safari and some beach."
                     )
                 },
             )
             assert chat.status_code == 200, chat.text
             trip = chat.json()
-            wildlife_item = next(item for item in trip["plan"] if item["source"] == "wildlife")
-            assert wildlife_item["title"].endswith("Block 5")
-            assert wildlife_item["adapted_note"] and "Block 1" in wildlife_item["adapted_note"]
-            consent_req_id = trip["consent"]["request_id"]
+            assert trip["stage"] == "proposed", trip["reply"]
+            legs = [leg for day in trip["itinerary"] for leg in day["legs"]]
+            wildlife_leg = next(leg for leg in legs if leg["source"] == "wildlife")
+            assert wildlife_leg["title"].endswith("Block 5")
+            assert wildlife_leg["note"] and "Block 1" in wildlife_leg["note"]
+            assert {leg["source"] for leg in legs} == {
+                "hotel",
+                "railways",
+                "wildlife",
+                "fleet",
+                "immigration",
+            }
+            session_id = trip["session_id"]
+
+            held = await hotel.post(
+                f"/api/concierge/sessions/{session_id}/hold", headers=guest_headers
+            )
+            assert held.status_code == 200, held.text
+            consent_req_id = held.json()["consent"]["request_id"]
 
             approved_consent = await gateway.client.post(
                 f"/consents/requests/{consent_req_id}/approve",
@@ -169,11 +186,15 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             assert approved_consent.status_code == 200, approved_consent.text
 
             executed = await hotel.post(
-                f"/api/concierge/sessions/{trip['session_id']}/execute",
+                f"/api/concierge/sessions/{session_id}/execute",
                 headers=guest_headers,
             )
             assert executed.status_code == 200, executed.text
-            done = executed.json()
+            await planner.wait_for_booking(session_id)
+            done = (
+                await hotel.get(f"/api/concierge/sessions/{session_id}", headers=guest_headers)
+            ).json()
+            assert done["stage"] == "booked", done["messages"][-1]
             assert {b["source"] for b in done["bookings"]} == {
                 "hotel",
                 "railways",
@@ -181,9 +202,9 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
                 "fleet",
             }
             fleet_rides = (await hotel.get("/api/fleet/rides", headers=guest_headers)).json()
-            assert len(fleet_rides) == 1
-            assert fleet_rides[0]["booked_by"] == "concierge"
-            assert fleet_rides[0]["status"] == "scheduled"
+            assert len(fleet_rides) >= 6
+            assert all(ride["booked_by"] == "concierge" for ride in fleet_rides)
+            assert {ride["status"] for ride in fleet_rides} <= {"planned", "scheduled"}
             assert len(done["tasks"]) == 1
             task_id = done["tasks"][0]["task_id"]
             assert done["tasks"][0]["state"] == "working"
@@ -220,16 +241,17 @@ async def test_hotel_agent_end_to_end_flow(gateway: Gateway) -> None:
             )
             assert webhook.status_code == 200 and webhook.json()["updated"] is True
 
-            status = (
-                await hotel.get(
-                    f"/api/concierge/sessions/{trip['session_id']}/status",
-                    headers=guest_headers,
-                )
+            # The webhook alone brings the officer's decision back: the hotel fetches the
+            # signed outcome with its own agent token and tells the guest in the chat.
+            after = (
+                await hotel.get(f"/api/concierge/sessions/{session_id}", headers=guest_headers)
             ).json()
-            task = status["tasks"][0]
+            task = after["tasks"][0]
             assert task["state"] == "completed"
             assert len(task["travellers"]) == 3
             assert all(t["status"] == "approved" and t["verified"] for t in task["travellers"])
+            news = after["messages"][-1]
+            assert news["kind"] == "update" and news["source"] == "Department of Immigration"
     finally:
         gateway_client.use_gateway_transport(None)
         use_jwks_transport(None)

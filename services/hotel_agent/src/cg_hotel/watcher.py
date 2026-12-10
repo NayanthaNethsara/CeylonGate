@@ -4,7 +4,7 @@ from collections import deque
 from datetime import datetime
 from typing import Any
 
-from cg_hotel import fleet, gateway_client
+from cg_hotel import fleet, gateway_client, planner
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,7 @@ async def watch_government_events() -> None:
                 updated = await fleet.apply_event(event)
                 remember(event_id, event, updated)
                 if updated:
+                    planner.note_ride_changes(updated, "CeylonGate live update")
                     logger.info("re-planned %s after %s", ", ".join(updated), event.get("type"))
         except asyncio.CancelledError:
             raise

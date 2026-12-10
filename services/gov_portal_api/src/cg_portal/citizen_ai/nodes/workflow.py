@@ -1,6 +1,7 @@
 """The citizen assistant as an ADK Workflow graph.
 
     START
+      -> start           a short answer to the last specialist's question keeps that specialist
       -> citizen_router  (LLM, short prompt: railways, wildlife, account, trip, chat or other)
       -> route_message
            railways -> railways_node  train tools
@@ -13,7 +14,8 @@
            verify -> response_verifier (LLM) -> review
                        fix  -> back to the same specialist with the verifier's notes
                        done -> screen_output
-           skip   -> screen_output   (a plain sentence: no tools, no card, no figures)
+           skip   -> screen_output   (a plain sentence, or one short question, with no card or
+                                      figure)
       screen_output: internal names, personal numbers, leaked instructions, an over-long chat
       reply, then the safety service
 
@@ -24,9 +26,11 @@ prepare a card; nothing happens until the citizen presses Confirm. Instructions 
 each model call starts, so the verifier sees the cards the specialist has just prepared.
 """
 
+import time
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.context import Context
 from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.workflow import Workflow
@@ -37,6 +41,7 @@ from cg_portal.citizen_ai.nodes.turn import (
     CitizenTurnState,
     calendar_lines,
     history_lines,
+    kept_route,
     recent_exchange,
     result_lines,
     today_line,
@@ -102,6 +107,15 @@ def build_citizen_workflow(
     wildlife = build_wildlife_tools(tools)
     account = build_account_tools(tools)
     requests = build_request_tools(tools)
+    started: dict[str, float] = {}
+
+    def node_started(callback_context: CallbackContext) -> None:
+        started[callback_context.agent_name] = time.perf_counter()
+
+    def node_finished(callback_context: CallbackContext) -> None:
+        name = callback_context.agent_name
+        if name in started:
+            state.timings.append((name, round((time.perf_counter() - started.pop(name)) * 1000)))
 
     def agent(name: str, prompt: str, node_tools: list[Any]) -> LlmAgent:
         return LlmAgent(
@@ -112,6 +126,8 @@ def build_citizen_workflow(
             # The conversation reaches each node through its instruction; the node's own input
             # is only the citizen's message (and the verifier's notes on a retry).
             include_contents="none",
+            before_agent_callback=node_started,
+            after_agent_callback=node_finished,
             **(callbacks if node_tools else {}),
         )
 
@@ -126,6 +142,13 @@ def build_citizen_workflow(
     verifier = agent("response_verifier", "verifier_node", [])
 
     def start(ctx: Context, node_input: Any) -> str:
+        kept = kept_route(state)
+        if kept:
+            # route_message reads the route from its input, as it does from the router's answer.
+            state.step("router.kept")
+            ctx.route = "keep"
+            return kept
+        ctx.route = "ask"
         return state.text
 
     def route_message(ctx: Context, node_input: Any) -> str:
@@ -183,7 +206,7 @@ def build_citizen_workflow(
 
     edges: list[Any] = [
         ("START", start),
-        (start, router),
+        (start, {"ask": router, "keep": route_message}),
         (router, route_message),
         (
             route_message,

@@ -30,7 +30,9 @@ make seed                         # apply every migration, then load the demo da
 
 The example files work as they are for local sign-in. For the AI features, set `GOOGLE_API_KEY` in `.env` and `HOTEL_GOOGLE_API_KEY` in `.env.hotel`.
 
-`make seed` ends with `Sandboxes, gateway, portal and sovereign agent reset to the demo seed.`
+`make seed` ends with `Sandboxes, gateway, portal and sovereign agent reset to the demo seed.` It also flushes Redis (rate limits, the public event feed and stream groups), since those still refer to the old rows, and loads a small baseline of earlier demo activity for `/impact`. Restart the Cinnamon agent afterwards: its trips are in memory, or in `HOTEL_DATA_PATH` when set.
+
+On the hosted demo, run the **Seed Demo Database** GitHub Action from a `dev/**` branch (type `seed-demo`) after the deploy that ships the current `deploy/run-seed.sh`. The script stops the app services, migrates, flushes Redis, reseeds, deletes Cinnamon's SQLite file on its volume, starts everything again and fails if a service is not ready.
 
 ## Start the services
 

@@ -23,6 +23,7 @@ from cg_portal.citizen_ai.guardrails import (
 from cg_portal.citizen_ai.memory import compact_session_context, format_shared_memory
 from cg_portal.citizen_ai.model import get_model
 from cg_portal.citizen_ai.nodes import CitizenTurnState, build_citizen_workflow
+from cg_portal.citizen_ai.nodes.turn import route_of
 from cg_portal.citizen_ai.notifications import add_notification, queue_notification
 from cg_portal.citizen_ai.persistence import store
 from cg_portal.citizen_ai.persistence.store import PendingBooking
@@ -145,6 +146,7 @@ async def citizen_turn(
         text=tokenized_input,
         today=datetime.now(COLOMBO_TZ).date(),
         history=[(msg.role, msg.content) for msg in prior_messages],
+        last_route=route_of(prior_messages[-1].tool_trace) if prior_messages else "",
         summary=summary,
         memory=format_shared_memory(memory),
         # Read fresh every turn, so the assistant answers from the current record, never from
@@ -176,6 +178,12 @@ async def citizen_turn(
         ):
             pass
         reply = state.reply
+        logger.info(
+            "Citizen turn %s: route %s, %s",
+            session_row.id,
+            state.route,
+            ", ".join(f"{node} {ms} ms" for node, ms in state.timings) or "no model call",
+        )
     except Exception:
         logger.exception("Citizen assistant turn failed for session %s", session_row.id)
         reply = _fallback_text(language, "error")

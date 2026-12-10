@@ -23,8 +23,12 @@ class CitizenTurnState:
     memory: str = ""
     requests: str = ""
     route: str = ""
+    # The specialist that answered the last turn, read from that reply's stored trace.
+    last_route: str = ""
     reply: str = ""
     rounds: int = 0
+    # (node, milliseconds) for each model step this turn, for the turn's log line.
+    timings: list[tuple[str, int]] = field(default_factory=list)
 
     @property
     def language(self) -> str:
@@ -32,6 +36,41 @@ class CitizenTurnState:
 
     def step(self, name: str, *, status: str = "ok") -> None:
         self.tools.trace.append({"name": name, "kind": "workflow", "status": status})
+
+
+TOOL_ROUTES = frozenset({"railways", "wildlife", "account", "trip"})
+FOLLOW_UP_WORDS = 4
+FOLLOW_UP_CHARS = 40
+
+
+def route_of(trace: list[dict[str, Any]] | None) -> str:
+    """The specialist a stored reply came from, or "" when it had none."""
+    for item in trace or []:
+        name = str(item.get("name", ""))
+        if name.startswith("router.") and name[7:] in TOOL_ROUTES:
+            return name[7:]
+    return ""
+
+
+def kept_route(state: CitizenTurnState) -> str:
+    """The last specialist, when this message is a short answer to its question.
+
+    "Yes", "the second one", "two of us" or "tomorrow" answer what the assistant just asked, so
+    the same specialist takes them without a router call. A question, a longer message or a
+    reply to a government update goes through the router as usual."""
+    if state.last_route not in TOOL_ROUTES or not state.history:
+        return ""
+    role, last = state.history[-1]
+    text = state.text.strip()
+    if (
+        role != "assistant"
+        or not last.rstrip().endswith(("?", "？"))
+        or "?" in text
+        or len(text) > FOLLOW_UP_CHARS
+        or len(text.split()) > FOLLOW_UP_WORDS
+    ):
+        return ""
+    return state.last_route
 
 
 def _clip(text: str, limit: int) -> str:

@@ -156,7 +156,7 @@ flowchart TB
 
 | Capability             | `AI_STACK=self_hosted` (Code Default, Open-Source)      | `AI_STACK=google` (Hosted Demo)                                 |
 | ---------------------- | ------------------------------------------------------- | --------------------------------------------------------------- |
-| Reasoning & ADK Agents | `vLLM` serving `google/gemma-4-31b-it` in `gov-net`     | Gemini API (`gemma-4-31b-it` / Gemini Flash)                    |
+| Reasoning & ADK Agents | `vLLM` serving `google/gemma-4-31b-it` in `gov-net`     | Gemini API (`gemini-3.5-flash-lite`, no GPUs in the demo)       |
 | Voice Input (STT)      | `google/gemma-4-e4b-it` + `faster-whisper-medium`       | Gemini API (`gemini-2.5-flash`)                                 |
 | Safety & Read-Aloud    | `google/shieldgemma-9b` + `espeak-ng`                   | Regex + optional Model Armor / Google Cloud TTS                 |
 | Identity & MFA         | Self-hosted `ThunderID` (`thunderid:8090`), sign-in adapter pending | WSO2 Asgardeo                                       |

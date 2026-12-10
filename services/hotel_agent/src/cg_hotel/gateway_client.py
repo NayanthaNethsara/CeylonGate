@@ -1,8 +1,11 @@
 import asyncio
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
@@ -12,6 +15,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from cg_hotel.config import get_settings
 from cg_hotel.errors import HotelError
 
+logger = logging.getLogger(__name__)
 _transport: httpx.AsyncBaseTransport | None = None
 _mcp_client_factory: Any = None
 
@@ -173,9 +177,7 @@ async def _fetch_agent_token() -> dict[str, Any]:
         return dict(response.json())
 
 
-async def call_mcp(
-    tool: str, args: dict[str, Any], token: str, consent_id: str | None = None
-) -> dict[str, Any]:
+def _mcp_client(token: str, consent_id: str | None = None) -> Client:
     headers = {"Authorization": f"Bearer {token}"}
     if consent_id:
         headers["X-CG-Consent"] = consent_id
@@ -183,8 +185,69 @@ async def call_mcp(
     if _mcp_client_factory is not None:
         kwargs["httpx_client_factory"] = _mcp_client_factory
     mcp_url = f"{get_settings().gateway_url.rstrip('/')}/mcp/"
-    async with Client(StreamableHttpTransport(mcp_url, **kwargs)) as client:
+    return Client(StreamableHttpTransport(mcp_url, **kwargs))
+
+
+# One MCP session shared by the look-ups of a planning pass: opening a session costs an
+# initialize handshake and a fresh connection, which is most of a single call's time.
+class _SharedSession:
+    def __init__(self, token: str) -> None:
+        self.token = token
+        self.client: Client | None = None
+        self.unavailable = False
+        self.lock = asyncio.Lock()
+
+    async def open(self) -> Client | None:
+        """The open session, opened by the first call that needs it; None if it cannot open,
+        so each call then opens its own and reports its own failure."""
+        async with self.lock:
+            if self.client is None and not self.unavailable:
+                client = _mcp_client(self.token)
+                try:
+                    await client.__aenter__()
+                    self.client = client
+                except Exception as error:  # noqa: BLE001 - calls fall back to their own
+                    logger.warning("shared MCP session unavailable: %s", repr(error)[:200])
+                    self.unavailable = True
+            return self.client
+
+
+_shared_session: ContextVar[_SharedSession | None] = ContextVar(
+    "cinnamon_mcp_session", default=None
+)
+
+
+@asynccontextmanager
+async def mcp_session(token: str) -> AsyncIterator[None]:
+    """Inside this block, call_mcp with this token and no consent reuses one session, also
+    from tasks started inside it."""
+    shared = _SharedSession(token)
+    marker = _shared_session.set(shared)
+    try:
+        yield
+    finally:
+        _shared_session.reset(marker)
+        if shared.client is not None:
+            try:
+                await shared.client.__aexit__(None, None, None)
+            except Exception as error:  # noqa: BLE001 - the plan is already made
+                logger.warning("closing the shared MCP session failed: %s", repr(error)[:200])
+
+
+async def call_mcp(
+    tool: str, args: dict[str, Any], token: str, consent_id: str | None = None
+) -> dict[str, Any]:
+    shared = _shared_session.get()
+    client = (
+        await shared.open()
+        if shared is not None and shared.token == token and consent_id is None
+        else None
+    )
+    if client is not None:
         result = await client.call_tool(tool, args, raise_on_error=False)
+    else:
+        async with _mcp_client(token, consent_id) as own:
+            result = await own.call_tool(tool, args, raise_on_error=False)
     if result.is_error:
         text = result.content[0].text if result.content else "{}"
         try:

@@ -4,7 +4,10 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
 
 ## Quick Setup Before Recording
 
-1. Reset a clean state and verify services: `make seed && make health`.
+1. Reset a clean state and verify services:
+   - **Locally:** `make seed && make health`, then restart the Cinnamon agent (it keeps trips in memory).
+   - **Hosted demo:** deploy first (push to a `dev/**` branch), then run the **Seed Demo Database** GitHub Action from that branch and type `seed-demo`. It stops the services, migrates, flushes Redis, reseeds every government database, clears Cinnamon's saved trips and rides, and fails if a service does not come back ready.
+   - Both load a small baseline of earlier demo activity for `/impact`, so its figures clear the privacy threshold of 5. Present it as demo data, not pilot results.
 2. Approve **Cinnamon Life** once as Platform Admin (`a.rajapaksha@ceylongate.gov.lk`) on `/admin/partners`.
 3. Pre-open 4 browser tabs at **125% zoom** (1080p):
    - **Tab 1 (Partner):** `http://localhost:3001/` (`anna@example.de`) + `http://localhost:3001/fleet/rides`.
@@ -41,7 +44,7 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
   1. As Nimal, ask in Sinhala or Singlish for a Yala safari in the same block as Anna's safaris, on a date inside the closure you will publish in Scene 4. Point out the Sinhala reply, its **"Checked:"** verification line, and the **0 LKR Confirm card** (30% citizen reserve), then click **Confirm**. Without this booking, Nimal gets no recovery choices in Scene 4.
   2. Flash `/staff/assist` (6s: **Assist a Citizen** counter mode with OTP/NIC check, large text, printed receipt) and `/citizen/privacy` (4s: data log, JSON export, delete memory).
 - **Say:**
-  > "Citizens use the exact same gateway at zero fee with a 30% protected quota. PII Vault masks NICs and phones before Gemma sees them, our ADK workflow checks every figure against service results, and writes wait for a one-tap Confirm. For non-digital citizens, staff run Assist a Citizen at counters with OTP checks and strict privacy walls."
+  > "Citizens use the exact same gateway at zero fee with a 30% protected quota. PII Vault masks NICs and phones before any model sees them, our ADK workflow checks every figure against service results, and writes wait for a one-tap Confirm. For non-digital citizens, staff run Assist a Citizen at counters with OTP checks and strict privacy walls."
 
 ### Scene 4 (`1:45 - 2:35`) - Officer AI, Closed-Loop Magic & Close
 
@@ -51,7 +54,7 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
   3. Immediately show (a) Nimal's chat receiving **one-tap move/refund choices** and (b) Cinnamon's chat. The signed webhook has already posted "ETA approved for Anna Müller, Jonas Müller, Lena Müller", with each signature verified, plus the booking and fleet updates. The tab title shows the update count if Cinnamon was in the background.
   4. Flash `/admin/oversight` (the **Audit chain** card reads **Verified, no breaks**; click **Verify again**) and `/impact` (office trips avoided).
 - **Say:**
-  > "Rules decide, AI advises. Immigration reviews a brief and issues a signed outcome; a warden publishes one block closure, and CeylonGate immediately pushes one-tap recovery options to Nimal's chat, alerts counter staff, and updates Cinnamon's webhook and fleet. Auditors verify the SHA-256 audit chain, citizens see real trips saved on `/impact`, and the stack is wired to self-host on open-weight Gemma 4 and WSO2."
+  > "Rules decide, AI advises. Immigration reviews a brief and issues a signed outcome; a warden publishes one block closure, and CeylonGate immediately pushes one-tap recovery options to Nimal's chat, alerts counter staff, and updates Cinnamon's webhook and fleet. Auditors verify the SHA-256 audit chain, `/impact` counts the office trips saved, and the stack is wired to self-host on open-weight Gemma 4 and WSO2."
 
 ---
 
@@ -59,5 +62,5 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
 
 - Speed up (`1.5x-2x`) or cut LLM spinner waits so the final video stays under `2:45`.
 - Zoom to `125%` so consent tokens, the "Checked:" line, and the audit chain result are clearly readable.
-- Rehearse once, then run `make seed` again: rehearsal bookings and closures change what the recording shows.
+- Rehearse once, then reset again (`make seed` or the **Seed Demo Database** action): rehearsal bookings, closures and Cinnamon trips change what the recording shows. After a reset, approve Cinnamon Life again on `/admin/partners`.
 - Record narration after capturing the clean screen clicks for relaxed pacing.

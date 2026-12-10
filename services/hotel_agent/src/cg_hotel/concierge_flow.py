@@ -1,7 +1,8 @@
 """One concierge turn as an ADK Workflow graph.
 
     START
-      -> brief_reader   (LLM: the trip details and intent in the guest's message, as JSON)
+      -> brief_reader   (LLM: the trip details and intent in the guest's message, as JSON;
+                         skipped when the guest taps an answer chip the rules already read)
       -> read_brief     (rules parser + the model's JSON; rules fill what the model missed)
       -> decide         (plain code: what the conversation needs next)
            ask      -> ask_guest      one question with answer chips, no model
@@ -65,6 +66,7 @@ class ConciergeTurn:
     update: TripBriefUpdate = field(default_factory=TripBriefUpdate)
     notes: list[str] = field(default_factory=list)
     route: str = ""
+    chip: bool = False
     task: str = ""
     draft: str = ""
     reply: str = ""
@@ -221,12 +223,18 @@ def build_concierge_workflow(turn: ConciergeTurn, model: Any) -> Workflow:
     )
 
     def start(ctx: Context, node_input: Any) -> str:
+        turn.chip = _is_answer_chip(turn)
         planner.remember_guest(session, turn.message)
+        ctx.route = "rules" if turn.chip else "read"
         return turn.message
 
     def read_brief(ctx: Context, node_input: Any) -> str:
-        model_update = _parse_reader(str(node_input or ""))
-        turn.steps.append("brief_reader" if model_update else "brief_reader.rules")
+        if turn.chip:
+            model_update = None
+            turn.steps.append("brief_reader.chip")
+        else:
+            model_update = _parse_reader(str(node_input or ""))
+            turn.steps.append("brief_reader" if model_update else "brief_reader.rules")
         turn.update = merge_updates(parse_rules(turn.message, turn.today), model_update)
         return turn.message
 
@@ -256,8 +264,10 @@ def build_concierge_workflow(turn: ConciergeTurn, model: Any) -> Workflow:
         turn.suggestions = session.suggestions
         turn.task = (
             "Present this trip plan in at most 110 words: the shape of the journey in one or "
-            "two sentences, any change you had to make and why, then ask whether to hold it. "
-            "Do not list every leg; the guest sees the day-by-day plan beside the chat."
+            "two sentences, any change you had to make and why, one thoughtful note drawn from "
+            "the facts (an early start, a long travel day, a day to rest), then ask whether to "
+            "hold it or change anything. Do not list every leg; the guest sees the day-by-day "
+            "plan beside the chat."
         )
         return turn.draft
 
@@ -294,7 +304,7 @@ def build_concierge_workflow(turn: ConciergeTurn, model: Any) -> Workflow:
         name="concierge_workflow",
         edges=[
             ("START", start),
-            (start, reader),
+            (start, {"read": reader, "rules": read_brief}),
             (reader, read_brief),
             (read_brief, decide),
             (
@@ -318,6 +328,16 @@ def build_concierge_workflow(turn: ConciergeTurn, model: Any) -> Workflow:
     )
 
 
+def _is_answer_chip(turn: ConciergeTurn) -> bool:
+    """A tapped chip from one of the trip questions (dates, party, interests). The rules
+    parser reads these exactly, so the reader model would only add a second wait."""
+    session = turn.session
+    if session.stage != "gather":
+        return False
+    tapped = turn.message.strip().lower()
+    return any(tapped == chip.strip().lower() for chip in session.suggestions)
+
+
 def _decide(turn: ConciergeTurn) -> str:
     """What the conversation needs next. Plain code, so the model's reading of a message can
     change the trip details but never skip a step."""
@@ -327,9 +347,10 @@ def _decide(turn: ConciergeTurn) -> str:
         turn.draft = planner.answer_fallback(session)
         turn.suggestions = session.suggestions or planner.suggestions_for(session)
         turn.task = (
-            "Answer the guest's latest message in two or three sentences, using only the trip "
+            "Answer the guest's latest message in two to four sentences, using only the trip "
             "facts and the conversation. If it asks for something you cannot do, say what you "
-            "can do instead. Never claim something is booked unless the facts say so."
+            "can do instead. Then offer the one next step that would help them most. Never "
+            "claim something is booked unless the facts say so."
         )
         return "answer"
 
@@ -366,7 +387,8 @@ def _decide(turn: ConciergeTurn) -> str:
             continue
         session.asked.append(topic)
         text, chips = planner.question(topic, turn.today)
-        turn.draft = f"{' '.join(turn.notes)} {text}".strip()
+        heard = planner.noted(before, brief) if topic != "dates" else ""
+        turn.draft = " ".join(part for part in (heard, *turn.notes, text) if part)
         turn.suggestions = chips
         return "ask"
 

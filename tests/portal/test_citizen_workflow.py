@@ -246,3 +246,60 @@ async def test_each_turn_is_built_from_the_stored_conversation(
     assert f"Assistant: {scripted.chat_reply}" in instruction
     assert "Government update:" in instruction
     assert "group safari on 2026-12-20 is approved" in instruction
+
+
+class AskingModel(ScriptedModel):
+    """Specialists that answer with a question, as a guiding assistant does."""
+
+    def _answer(self, node: str, responses: list[dict[str, Any]], asked: str) -> LlmResponse:
+        if node == "wildlife_node":
+            return _say("Would you like a morning or an afternoon safari?")
+        if node == "railways_node" and not responses:
+            return _call("search_trains", origin="Kandy", destination="Ella", date="2026-12-05")
+        if node == "railways_node":
+            return _say("Which of these trains suits you best?")
+        return super()._answer(node, responses, asked)
+
+
+@pytest.fixture
+def asking(monkeypatch: Any) -> AskingModel:
+    from cg_portal.citizen_ai import runtime
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "citizen_model_provider", "gemini")
+    monkeypatch.setattr(settings, "google_api_key", "dummy-key")
+    model = AskingModel(calls=[], instructions={}, route="wildlife")
+    monkeypatch.setattr(runtime, "get_model", lambda _role: model)
+    return model
+
+
+async def test_a_short_answer_to_a_question_keeps_the_specialist(
+    gateway: Gateway, asking: AskingModel
+) -> None:
+    _reply, session_id, _trace, _pending = await citizen_ai.citizen_turn(
+        NIC, "I want a Yala safari next week", "en", None
+    )
+    assert asking.calls == ["citizen_router", "wildlife_node"]
+
+    asking.calls.clear()
+    _reply, _session, trace, _pending = await citizen_ai.citizen_turn(
+        NIC, "morning please", "en", session_id
+    )
+    assert asking.calls == ["wildlife_node"]
+    assert _names(trace)[:2] == ["router.kept", "router.wildlife"]
+
+    asking.calls.clear()
+    await citizen_ai.citizen_turn(NIC, "what about trains to Ella?", "en", session_id)
+    assert asking.calls[0] == "citizen_router"
+
+
+async def test_a_short_question_after_a_look_up_skips_the_verifier(
+    gateway: Gateway, asking: AskingModel
+) -> None:
+    asking.route = "railways"
+    reply, _session, trace, pending = await citizen_ai.citizen_turn(
+        NIC, "Trains from Kandy to Ella on 5 December", "en", None
+    )
+    assert reply == "Which of these trains suits you best?"
+    assert asking.calls == ["citizen_router", "railways_node", "railways_node"]
+    assert "railways.search_trains" in _names(trace) and not pending

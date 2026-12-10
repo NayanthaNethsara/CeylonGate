@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from cg_common.errors import CGError
 from cg_common.ids import new_id
 from cg_common.signing import canonical_body, detached_signature
 from cg_common.telemetry import current_trace_id
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_gateway.db import get_database
 from cg_gateway.models import Partner, WebhookDelivery
 from cg_gateway.repositories import WebhookRepository
+from cg_gateway.services.partner_urls import check_partner_url
 
 RETRY_BACKOFF_SECONDS = (30, 120, 600)
 WEBHOOK_RETRY_INTERVAL_SECONDS = 15
@@ -42,6 +44,10 @@ async def _send_signed(
 ) -> tuple[int | None, str | None]:
     if not webhook_url:
         return None, "No webhook URL configured"
+    try:
+        await check_partner_url(webhook_url)
+    except CGError as exc:
+        return None, exc.message
     body = canonical_body(
         {"type": event_type, "data": payload, "ts": datetime.now(UTC).isoformat()}
     )

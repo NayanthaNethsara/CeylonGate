@@ -14,6 +14,7 @@ from cg_gateway.db import Session
 from cg_gateway.models import Partner, PartnerApplication
 from cg_gateway.policy import policy_value
 from cg_gateway.repositories import PartnerRepository
+from cg_gateway.services.partner_urls import check_partner_url
 
 router = APIRouter()
 
@@ -88,7 +89,10 @@ async def approve_application(
     partner.rate_limit_per_min = body.rate_limit_per_min or int(
         await policy_value(session, "partner.default_rate_limit")
     )
-    partner.agent_card_url = body.agent_card_url or application.agent_card_url
+    agent_card_url = body.agent_card_url or application.agent_card_url
+    if agent_card_url:
+        await check_partner_url(agent_card_url)
+    partner.agent_card_url = agent_card_url
     partner.approved_by = officer.id
     partner.approved_at = now
     application.status = "approved"

@@ -119,7 +119,7 @@ services:
         "--port",
         "8000",
         "--proxy-headers",
-        "--forwarded-allow-ips=172.28.0.0/24",
+        "--forwarded-allow-ips=172.28.0.10",
       ]
     env_file:
       - .env
@@ -204,7 +204,7 @@ services:
         "--port",
         "8030",
         "--proxy-headers",
-        "--forwarded-allow-ips=172.28.0.0/24",
+        "--forwarded-allow-ips=172.28.0.10",
       ]
     env_file:
       - .env
@@ -240,7 +240,7 @@ services:
         "--port",
         "8100",
         "--proxy-headers",
-        "--forwarded-allow-ips=172.28.0.0/24",
+        "--forwarded-allow-ips=*",
       ]
     depends_on:
       gateway:
@@ -254,9 +254,10 @@ services:
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck
+    # The partner agent shares no network with government services. It reaches the gateway
+    # and receives webhooks only through the public domains, like any other partner.
     networks:
       - partner-net
-      - edge-net
 
   caddy:
     image: caddy:2-alpine
@@ -281,10 +282,13 @@ services:
       hotel-agent:
         condition: service_healthy
     networks:
-      - edge-net
+      edge-net:
+        ipv4_address: 172.28.0.10
+      partner-net:
 
 networks:
   gov-net:
+  # Only Caddy and the hotel agent join partner-net, so the hotel may trust any forwarder on it.
   partner-net:
   edge-net:
     ipam:

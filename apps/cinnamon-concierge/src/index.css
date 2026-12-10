@@ -255,14 +255,16 @@
   .peach-stage {
     background: linear-gradient(170deg, rgb(255 244 236 / 0.085), rgb(255 244 236 / 0.045));
     border: 1px solid rgb(255 255 255 / 0.13);
-    box-shadow: var(--glass-edge), 0 30px 80px -30px rgb(0 0 0 / 0.55);
+    box-shadow:
+      var(--glass-edge),
+      0 30px 80px -30px rgb(0 0 0 / 0.55);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
   }
 
   /* The trip bar over the conversation: frosted, so messages blur as they pass under it. */
   .glass-bar {
-    background: rgb(23 18 15 / 0.55);
+    background: rgb(26 20 17 / 0.94);
     border-bottom: 1px solid var(--border);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
@@ -293,7 +295,8 @@
   .login-hero {
     background-color: #1c1714;
     background-image:
-      linear-gradient(rgb(28 23 20 / 0.66), rgb(28 23 20 / 0.66)), url("./assets/login-backdrop.jpg");
+      linear-gradient(rgb(28 23 20 / 0.66), rgb(28 23 20 / 0.66)),
+      url("./assets/login-backdrop.jpg");
     background-size: cover;
     background-position: center;
     background-attachment: fixed;
@@ -320,7 +323,10 @@
     background: rgb(255 255 255 / 0.1);
     border: 1px solid rgb(255 255 255 / 0.24);
     color: #fffaf6;
-    transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 160ms ease;
   }
   .glass-field:hover {
     background: rgb(255 255 255 / 0.14);

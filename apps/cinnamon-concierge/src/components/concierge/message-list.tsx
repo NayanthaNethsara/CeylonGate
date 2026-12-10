@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useState } from "react";
 import {
   BellRingIcon,
   CarFrontIcon,
@@ -125,7 +125,6 @@ export function MessageList({
   stage,
   suggestions,
   onSuggestion,
-  endRef,
 }: {
   messages: TripMessage[];
   pendingMessage: string | null;
@@ -133,7 +132,6 @@ export function MessageList({
   stage: Stage;
   suggestions: string[];
   onSuggestion: (text: string) => void;
-  endRef: Ref<HTMLDivElement>;
 }) {
   const lastConcierge = messages.findLastIndex((message) => message.role === "concierge");
   return (
@@ -194,7 +192,6 @@ export function MessageList({
         </div>
       )}
       {isPending && <Thinking stage={stage} />}
-      <div ref={endRef} />
     </div>
   );
 }

@@ -45,7 +45,10 @@ export function Welcome({
 
         {composer}
 
-        <section aria-label="Start with one of these" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <section
+          aria-label="Start with one of these"
+          className="grid grid-cols-1 gap-3 md:grid-cols-3"
+        >
           {starters.map((starter, index) => {
             const Icon = starter.icon;
             return (

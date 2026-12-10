@@ -1,29 +1,20 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircleIcon, PanelLeftOpenIcon } from "lucide-react";
-import { Outlet, useNavigate } from "react-router";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { AppSidebar, BrandMark } from "@/components/app-sidebar";
-import { SignInDialog } from "@/components/sign-in-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { fetchConciergeHealth } from "@/lib/api";
-import {
-  clearStoredAuth,
-  isWso2Configured,
-  signInDemoGuest,
-  startOAuthLogin,
-  useStoredAuth,
-} from "@/lib/auth";
+import { clearStoredAuth, useStoredAuth } from "@/lib/auth";
 import { ConciergeProvider, useConcierge } from "@/lib/concierge-context";
-import { formatAuthError } from "@/lib/errors";
 import { cn } from "cn";
 
 export function AppLayout() {
   const auth = useStoredAuth();
-  const [signInOpen, setSignInOpen] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const identityServerReady = isWso2Configured();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const health = useQuery({
     queryKey: ["health"],
@@ -32,62 +23,35 @@ export function AppLayout() {
     refetchInterval: 10_000,
   });
 
-  async function continueToSignIn() {
-    setSignInOpen(false);
-    setAuthError(null);
-    try {
-      await startOAuthLogin(window.location.pathname || "/");
-    } catch (err) {
-      setAuthError(formatAuthError(err, "Could not start sign-in."));
-    }
-  }
-
-  async function continueAsDemoGuest() {
-    setSignInOpen(false);
-    setAuthError(null);
-    try {
-      await signInDemoGuest();
-    } catch (err) {
-      setAuthError(formatAuthError(err, "Demo sign-in failed."));
-    }
+  if (!auth) {
+    // Every page plans or books for a guest, so sign-in comes first, on our own page.
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
   }
 
   const agentStatus = health.isError ? "offline" : health.data ? "online" : "checking";
 
   return (
-    <ConciergeProvider onOpenSignIn={() => setSignInOpen(true)}>
+    <ConciergeProvider
+      onOpenSignIn={() => void navigate(`/login?next=${encodeURIComponent(location.pathname)}`)}
+    >
       <Shell
-        user={auth ? { displayName: auth.displayName, email: auth.email } : null}
+        user={{ displayName: auth.displayName, email: auth.email }}
         agentStatus={agentStatus}
         liveStream={Boolean(health.data?.watching_events)}
-        onSignIn={() => setSignInOpen(true)}
+        onSignIn={() => void navigate("/login")}
         alerts={
-          (health.isError || authError) && (
+          health.isError && (
             <div className="flex flex-col gap-2 px-4 pt-3 sm:px-6">
-              {health.isError && (
-                <Alert variant="destructive" className="mx-auto max-w-3xl">
-                  <AlertCircleIcon aria-hidden="true" />
-                  <AlertDescription>
-                    The Cinnamon agent service is unavailable. Start it with make dev-hotel-agent.
-                  </AlertDescription>
-                </Alert>
-              )}
-              {authError && (
-                <Alert variant="destructive" className="mx-auto max-w-3xl">
-                  <AlertCircleIcon aria-hidden="true" />
-                  <AlertDescription>{authError}</AlertDescription>
-                </Alert>
-              )}
+              <Alert variant="destructive" className="mx-auto max-w-3xl">
+                <AlertCircleIcon aria-hidden="true" />
+                <AlertDescription>
+                  The Cinnamon agent service is unavailable. Start it with make dev-hotel-agent.
+                </AlertDescription>
+              </Alert>
             </div>
           )
         }
-      />
-      <SignInDialog
-        open={signInOpen}
-        onOpenChange={setSignInOpen}
-        onConfirm={() => void continueToSignIn()}
-        onDemoSignIn={() => void continueAsDemoGuest()}
-        identityServerReady={identityServerReady}
       />
     </ConciergeProvider>
   );
@@ -110,7 +74,7 @@ function Shell({
   alerts: ReactNode;
 }) {
   const navigate = useNavigate();
-  const { messages, resetTrip } = useConcierge();
+  const { trip, trips, sessionId, openTrip, resetTrip } = useConcierge();
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -132,8 +96,6 @@ function Shell({
     });
   }
 
-  const firstGuestMessage = messages.find((message) => message.role === "guest")?.text ?? null;
-
   function startNewTrip() {
     resetTrip();
     setNavOpen(false);
@@ -145,8 +107,14 @@ function Shell({
     user,
     agentStatus,
     liveStream,
-    tripTitle: firstGuestMessage,
-    tripMessageCount: messages.length,
+    trips,
+    currentTripId: sessionId,
+    currentTripTitle: trip?.title ?? null,
+    onOpenTrip: (id: string) => {
+      openTrip(id);
+      setNavOpen(false);
+      void navigate("/");
+    },
     onNewTrip: startNewTrip,
     onSignIn: () => {
       setNavOpen(false);

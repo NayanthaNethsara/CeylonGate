@@ -192,35 +192,159 @@ export function clearStoredAuth(): void {
   window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
-export async function startOAuthLogin(returnTo?: string): Promise<void> {
-  const { baseUrl, clientId } = getWso2Config();
-  if (!baseUrl || !clientId || baseUrl.includes("<your_org_name>")) {
+export type AuthParam = {
+  param: string;
+  type: string;
+  order: number;
+  displayName?: string;
+  confidential?: boolean;
+  isConfidential?: boolean;
+};
+
+export type Authenticator = {
+  authenticatorId: string;
+  authenticator?: string;
+  idp?: string;
+  metadata?: {
+    promptType?: "USER_PROMPT" | "INTERNAL_PROMPT" | "REDIRECTION_PROMPT";
+    params?: AuthParam[];
+  };
+  requiredParams?: string[];
+};
+
+export type AuthMessage = { type: string; messageId?: string; message: string };
+
+export type AuthStep = {
+  flowId: string;
+  stepType: "AUTHENTICATOR_PROMPT" | "MULTI_OPTIONS_PROMPT";
+  authenticators: Authenticator[];
+  messages: AuthMessage[];
+  authnUrl: string;
+};
+
+type FlowResponse = {
+  flowId?: string;
+  flowStatus?: "INCOMPLETE" | "FAIL_INCOMPLETE" | "FAILED_INCOMPLETE" | "SUCCESS_COMPLETED";
+  nextStep?: {
+    stepType: AuthStep["stepType"];
+    authenticators?: Authenticator[];
+    messages?: AuthMessage[];
+  };
+  links?: { name: string; href: string; method: string }[];
+  authData?: { code?: string };
+  code?: string;
+  description?: string;
+  message?: string;
+};
+
+export type FlowResult = { status: "next"; step: AuthStep } | { status: "done"; auth: StoredAuth };
+
+function requireWso2Config() {
+  const config = getWso2Config();
+  if (!config.baseUrl || !config.clientId || config.baseUrl.includes("<your_org_name>")) {
     throw new Error(
       "Authentication provider is not configured. Check WSO2 settings in your environment.",
     );
   }
+  return config;
+}
+
+function redirectUri(): string {
+  return `${window.location.origin}/api/auth/callback`;
+}
+
+async function preparePkce(): Promise<{ state: string; challenge: string }> {
   const verifier = generateRandomString(48);
   const state = generateRandomString(24);
-  const challenge = await createCodeChallenge(verifier);
   window.sessionStorage.setItem(VERIFIER_KEY, verifier);
   window.sessionStorage.setItem(STATE_KEY, state);
-  if (returnTo) {
-    window.sessionStorage.setItem(RETURN_TO_KEY, sanitizeReturnTo(returnTo, "/"));
-  } else {
-    window.sessionStorage.removeItem(RETURN_TO_KEY);
-  }
+  return { state, challenge: await createCodeChallenge(verifier) };
+}
 
-  const params = new URLSearchParams({
+function authorizeParams(clientId: string, state: string, challenge: string) {
+  return new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: `${window.location.origin}/api/auth/callback`,
+    redirect_uri: redirectUri(),
     scope: WSO2_SCOPES,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
     prompt: "login",
   });
-  window.open(`${baseUrl}/oauth2/authorize?${params.toString()}`, "_self");
+}
+
+export function rememberReturnTo(returnTo: string): void {
+  window.sessionStorage.setItem(RETURN_TO_KEY, sanitizeReturnTo(returnTo, "/"));
+}
+
+/** The fallback: Asgardeo's own hosted page, then back to /api/auth/callback. */
+export async function startOAuthLogin(returnTo?: string): Promise<void> {
+  const { baseUrl, clientId } = requireWso2Config();
+  const { state, challenge } = await preparePkce();
+  if (returnTo) {
+    rememberReturnTo(returnTo);
+  } else {
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
+  }
+  const params = authorizeParams(clientId, state, challenge);
+  window.location.assign(`${baseUrl}/oauth2/authorize?${params.toString()}`);
+}
+
+async function fetchIdentityServer(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    throw new Error(formatAuthError(err), { cause: err });
+  }
+}
+
+async function exchangeCode(code: string): Promise<StoredAuth> {
+  const { baseUrl, clientId } = requireWso2Config();
+  const verifier = window.sessionStorage.getItem(VERIFIER_KEY);
+  if (!verifier) {
+    throw new Error("Sign-in session expired. Please start again.");
+  }
+  const response = await fetchIdentityServer(`${baseUrl}/oauth2/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Accept-Language": "en-US,en;q=0.9",
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: redirectUri(),
+      code_verifier: verifier,
+    }).toString(),
+  });
+  const text = await response.text();
+  let data: {
+    access_token?: string;
+    id_token?: string;
+    error_description?: string;
+    error?: string;
+  } = {};
+  try {
+    data = text ? (JSON.parse(text) as typeof data) : {};
+  } catch {
+    data = {};
+  }
+  if (!response.ok || !data.access_token) {
+    const rawReason = `${data.error ?? ""} ${data.error_description ?? ""}`.trim();
+    throw new Error(
+      formatAuthError(
+        rawReason || formatHttpFallback(response.status),
+        "Token exchange failed. Please sign in again.",
+      ),
+    );
+  }
+  window.sessionStorage.removeItem(VERIFIER_KEY);
+  window.sessionStorage.removeItem(STATE_KEY);
+  const auth = buildAuthFromToken(data.access_token, data.id_token);
+  saveStoredAuth(auth);
+  return auth;
 }
 
 export function exchangeCodeForToken(code: string, returnedState: string): Promise<StoredAuth> {
@@ -228,71 +352,100 @@ export function exchangeCodeForToken(code: string, returnedState: string): Promi
   if (existing) {
     return existing;
   }
-
-  const exchangePromise = (async () => {
-    const { baseUrl, clientId } = getWso2Config();
-    const expectedState = window.sessionStorage.getItem(STATE_KEY);
-    const verifier = window.sessionStorage.getItem(VERIFIER_KEY);
-
-    if (!expectedState || expectedState !== returnedState || !verifier) {
-      throw new Error("OAuth state or PKCE verifier mismatch");
-    }
-
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code,
-      redirect_uri: `${window.location.origin}/api/auth/callback`,
-      code_verifier: verifier,
-    });
-
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}/oauth2/token`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-        body: body.toString(),
-      });
-    } catch (err) {
-      throw new Error(formatAuthError(err), { cause: err });
-    }
-    const text = await response.text();
-    let data: {
-      access_token?: string;
-      id_token?: string;
-      error_description?: string;
-      error?: string;
-    } = {};
-    try {
-      data = text ? (JSON.parse(text) as typeof data) : {};
-    } catch {
-      data = {};
-    }
-    if (!response.ok || !data.access_token) {
-      const rawReason = `${data.error ?? ""} ${data.error_description ?? ""}`.trim();
-      throw new Error(
-        formatAuthError(
-          rawReason || formatHttpFallback(response.status),
-          "Token exchange failed. Please sign in again.",
-        ),
-      );
-    }
-
-    window.sessionStorage.removeItem(VERIFIER_KEY);
-    window.sessionStorage.removeItem(STATE_KEY);
-    const auth = buildAuthFromToken(data.access_token, data.id_token);
-    saveStoredAuth(auth);
-    return auth;
-  })().catch((err: unknown) => {
+  const expectedState = window.sessionStorage.getItem(STATE_KEY);
+  const exchange =
+    expectedState && expectedState === returnedState
+      ? exchangeCode(code)
+      : Promise.reject(new Error("OAuth state or PKCE verifier mismatch"));
+  const tracked = exchange.catch((err: unknown) => {
     pendingExchanges.delete(code);
     throw err;
   });
+  pendingExchanges.set(code, tracked);
+  return tracked;
+}
 
-  pendingExchanges.set(code, exchangePromise);
-  return exchangePromise;
+async function readFlow(response: Response): Promise<FlowResponse> {
+  const text = await response.text();
+  let data: FlowResponse = {};
+  try {
+    data = text ? (JSON.parse(text) as FlowResponse) : {};
+  } catch {
+    data = {};
+  }
+  if (!response.ok) {
+    const rawError = `${data.code ?? ""} ${data.description ?? data.message ?? ""}`.trim();
+    throw new Error(formatAuthError(rawError || formatHttpFallback(response.status)));
+  }
+  return data;
+}
+
+async function toFlowResult(data: FlowResponse, fallbackAuthnUrl: string): Promise<FlowResult> {
+  const code = data.authData?.code ?? data.code;
+  if (data.flowStatus === "SUCCESS_COMPLETED" && code) {
+    return { status: "done", auth: await exchangeCode(code) };
+  }
+  if (data.flowStatus === "FAIL_INCOMPLETE" || data.flowStatus === "FAILED_INCOMPLETE") {
+    const stepMessage = data.nextStep?.messages?.find((item) => item.message);
+    throw new Error(
+      formatAuthError(
+        stepMessage?.message ?? `${data.code ?? ""} ${data.description ?? ""}`.trim(),
+        "Those details did not match. Please try again.",
+      ),
+    );
+  }
+  if (!data.flowId || !data.nextStep) {
+    throw new Error("The identity server did not return a sign-in step. Please try again.");
+  }
+  const authnLink = data.links?.find((link) => link.name === "authentication");
+  return {
+    status: "next",
+    step: {
+      flowId: data.flowId,
+      stepType: data.nextStep.stepType,
+      authenticators: data.nextStep.authenticators ?? [],
+      messages: data.nextStep.messages ?? [],
+      authnUrl: authnLink?.href ?? fallbackAuthnUrl,
+    },
+  };
+}
+
+/** App-native sign-in: Asgardeo's authentication API drives our own form, no redirect. */
+export async function startNativeLogin(): Promise<FlowResult> {
+  const { baseUrl, clientId } = requireWso2Config();
+  const { state, challenge } = await preparePkce();
+  const params = authorizeParams(clientId, state, challenge);
+  params.set("response_mode", "direct");
+  const response = await fetchIdentityServer(`${baseUrl}/oauth2/authorize`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+  return toFlowResult(await readFlow(response), `${baseUrl}/oauth2/authn`);
+}
+
+export async function submitAuthenticator(
+  step: AuthStep,
+  authenticatorId: string,
+  params?: Record<string, string>,
+): Promise<FlowResult> {
+  const response = await fetchIdentityServer(step.authnUrl, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      flowId: step.flowId,
+      selectedAuthenticator: params ? { authenticatorId, params } : { authenticatorId },
+    }),
+  });
+  return toFlowResult(await readFlow(response), step.authnUrl);
 }
 
 export async function signInDemoGuest(): Promise<StoredAuth> {

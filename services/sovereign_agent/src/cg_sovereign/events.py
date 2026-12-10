@@ -44,25 +44,40 @@ def status_text(case: Case) -> str:
 
 
 def publish_case_update(
-    session: AsyncSession, case: Case, *, status_message: str | None = None
+    session: AsyncSession,
+    case: Case,
+    *,
+    status_message: str | None = None,
+    officer_id: str | None = None,
+    officer_action: str | None = None,
 ) -> None:
     """Tell the gateway an officer moved the case, so it can update the partner or citizen.
+    The officer who did it goes with it, so the audit chain records the decision under their
+    name (`decided` or `asked`), not the agent's.
 
     Call before the commit that saves the change."""
+    data: dict[str, object] = {
+        "task_id": case.a2a_task_id,
+        "partner_id": case.partner_id,
+        "skill": case.skill,
+        "case_id": case.id,
+        "state": PUBLIC_STATE[case.state],
+        "status_message": status_message or status_text(case),
+    }
+    if officer_id:
+        data |= {
+            "officer_id": officer_id,
+            "officer_action": officer_action or "decided",
+            "decision": case.decision,
+            "override": bool(case.override),
+        }
     add_event(
         session,
         OutboxEvent,
         stream=CASES_STREAM,
         type="case.updated",
         subject=case.a2a_task_id,
-        data={
-            "task_id": case.a2a_task_id,
-            "partner_id": case.partner_id,
-            "skill": case.skill,
-            "case_id": case.id,
-            "state": PUBLIC_STATE[case.state],
-            "status_message": status_message or status_text(case),
-        },
+        data=data,
     )
 
 

@@ -66,15 +66,23 @@ async def handle_case_update(
                 },
             )
             delivery_id = delivery.id
+    # An officer's decision or question is recorded under the officer's name, so their own
+    # activity and the auditor's views show it; other moves are the agent's.
     # Joined with the consumer's ProcessedEvent transaction so nothing commits twice.
+    officer_id = body.get("officer_id")
+    details = {"state": body["state"], "case_id": body["case_id"], "skill": body["skill"]}
+    if officer_id:
+        details |= {"decision": body.get("decision"), "override": body.get("override", False)}
     await append_audit(
         session,
-        actor_type="system",
-        actor_id="sovereign-agent",
-        action="a2a.task_updated",
-        resource=body["task_id"],
+        actor_type="officer" if officer_id else "system",
+        actor_id=officer_id or "sovereign-agent",
+        action=f"case.{body.get('officer_action') or 'decided'}"
+        if officer_id
+        else "a2a.task_updated",
+        resource=body["case_id"] if officer_id else body["task_id"],
         outcome="allowed",
-        details={"state": body["state"], "case_id": body["case_id"], "skill": body["skill"]},
+        details=details,
         commit=False,
     )
     event_payload = {

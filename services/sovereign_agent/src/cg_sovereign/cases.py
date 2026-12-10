@@ -409,7 +409,7 @@ async def officer_decide(
         choice != case.recommendation for choice in officer_decisions
     )
     _finish_if_decided(session, case, officer_id)
-    publish_case_update(session, case)
+    publish_case_update(session, case, officer_id=officer_id)
     await session.commit()
     return case
 
@@ -429,7 +429,7 @@ async def officer_request_info(
         )
     )
     move(session, case, "input_required", officer_id, "Officer asked for more information")
-    publish_case_update(session, case)
+    publish_case_update(session, case, officer_id=officer_id, officer_action="asked")
     await session.commit()
     return case
 
@@ -466,6 +466,6 @@ async def warden_decide(
         move(session, case, "input_required", officer_id, f"Warden offered {start_time}")
     else:
         move(session, case, "rejected", officer_id, "Warden rejected the request")
-    publish_case_update(session, case)
+    publish_case_update(session, case, officer_id=officer_id)
     await session.commit()
     return case

@@ -20,6 +20,7 @@ import {
   CEYLONGATE_WEB_URL,
   executeConciergeTrip,
   fetchSessionStatus,
+  requestClosureRefund,
   sendConciergeMessage,
 } from "@/lib/api";
 import { clearStoredAuth, useStoredAuth } from "@/lib/auth";
@@ -85,6 +86,12 @@ export function ConciergePage() {
       executeConciergeTrip(auth?.accessToken ?? null, activeSessionId),
   });
 
+  const refund = useMutation({
+    mutationFn: (reference: string) =>
+      requestClosureRefund(auth?.accessToken ?? null, sessionId ?? "", reference),
+    onSuccess: (data) => setTripState(data),
+  });
+
   const hasActiveTask = Boolean(
     tripState?.tasks.some(
       (task) =>
@@ -95,8 +102,14 @@ export function ConciergePage() {
   const liveStatus = useQuery({
     queryKey: ["session-status", sessionId, auth?.accessToken],
     queryFn: () => fetchSessionStatus(auth?.accessToken ?? null, sessionId ?? ""),
-    enabled: Boolean(auth?.accessToken && sessionId && (hasActiveTask || tripState?.consent)),
-    refetchInterval: hasActiveTask ? 4_000 : false,
+    // Bookings can still change after they are made (a park closure, a refund decision), so a
+    // trip with bookings keeps checking, more slowly.
+    enabled: Boolean(
+      auth?.accessToken &&
+      sessionId &&
+      (hasActiveTask || tripState?.consent || tripState?.bookings.length),
+    ),
+    refetchInterval: hasActiveTask ? 4_000 : tripState?.bookings.length ? 15_000 : false,
   });
 
   const currentTrip = liveStatus.data ?? tripState;
@@ -225,6 +238,8 @@ export function ConciergePage() {
       consentHref={consentHref}
       onCompleteBookings={completeBookings}
       isExecuting={execute.isPending}
+      onRequestRefund={(reference) => refund.mutate(reference)}
+      isRequestingRefund={refund.isPending}
     />
   );
 

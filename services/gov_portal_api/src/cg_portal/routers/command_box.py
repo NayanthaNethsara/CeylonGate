@@ -1,8 +1,6 @@
 from datetime import date
 from typing import Annotated, Any
 
-from cg_common.errors import CGError
-from cg_common.structured import generate_structured
 from cg_common.web import enforce_rate_limit
 from fastapi import APIRouter, Depends, Query
 
@@ -10,8 +8,10 @@ from cg_portal import clock
 from cg_portal.access import Grant, requires
 from cg_portal.clients import gateway
 from cg_portal.db import Session
+from cg_portal.officer_ai import officer_turn
 from cg_portal.services.command_box import (
     ConfirmIn,
+    ConversationSummary,
     InterpretIn,
     ManualBlockStatusIn,
     StateChangeOut,
@@ -20,7 +20,9 @@ from cg_portal.services.command_box import (
     build_train_statuses,
     cancel_draft,
     confirm_draft,
+    get_conversation,
     interpret_command,
+    list_conversations,
     list_history,
 )
 
@@ -31,9 +33,7 @@ Publish = Annotated[Grant, Depends(requires("publish_field_update"))]
 @router.post("/interpret", response_model=StateChangeOut)
 async def interpret(body: InterpretIn, grant: Publish, session: Session) -> StateChangeOut:
     await enforce_rate_limit(f"officer_ai:{grant.staff.id}", 30, 60)
-    return await interpret_command(
-        session, grant, body, today=clock.today(), generate_fn=generate_structured
-    )
+    return await interpret_command(session, grant, body, today=clock.today(), run_fn=officer_turn)
 
 
 @router.post("/{change_id}/confirm", response_model=StateChangeOut)
@@ -48,14 +48,29 @@ async def cancel(change_id: str, grant: Publish, session: Session) -> StateChang
     return await cancel_draft(session, change_id, grant)
 
 
+@router.get("/conversations", response_model=list[ConversationSummary])
+async def conversations(grant: Publish, session: Session) -> list[ConversationSummary]:
+    """The officer's own field-update conversations, latest first."""
+    return await list_conversations(session, grant)
+
+
+@router.get("/conversations/{conversation_id}", response_model=list[StateChangeOut])
+async def conversation(
+    conversation_id: str, grant: Publish, session: Session
+) -> list[StateChangeOut]:
+    """Every message of one conversation with what the assistant drafted for it."""
+    return await get_conversation(session, conversation_id, grant, today=clock.today())
+
+
 @router.get("/history", response_model=list[StateChangeOut])
 async def history(grant: Publish, session: Session) -> list[StateChangeOut]:
     return await list_history(session, grant)
 
 
 @router.get("/park-status")
-async def park_status(_grant: Publish) -> list[dict[str, Any]]:
-    return await gateway("GET", "/internal/wildlife/parks/yala/status")
+async def park_status(grant: Publish) -> list[dict[str, Any]]:
+    grant.require_wildlife()
+    return await gateway("GET", f"/internal/wildlife/parks/{grant.park}/status")
 
 
 @router.get("/park-slots")
@@ -64,10 +79,10 @@ async def park_slots(
     day: Annotated[date | None, Query(alias="date")] = None,
     block: str | None = None,
 ) -> list[dict[str, Any]]:
-    if grant.staff.department_id != "wildlife":
-        raise CGError("FORBIDDEN", "Park slots are available to wildlife staff only")
-    params = {"park": "yala", "date": (day or clock.today()).isoformat()}
+    grant.require_wildlife()
+    params = {"park": grant.park, "date": (day or clock.today()).isoformat()}
     if block:
+        grant.require_block(block)
         params["block"] = block
     return await gateway("GET", "/internal/wildlife/slots", params=params)
 

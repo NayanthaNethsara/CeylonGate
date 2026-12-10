@@ -145,3 +145,5 @@ class RefundOut(BaseModel):
     reason: str
     status: str
     approved_by: str | None
+    # The park block of the refunded permit, so each park's warden sees their own refunds.
+    block_id: str | None = None

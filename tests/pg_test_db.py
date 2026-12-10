@@ -174,6 +174,19 @@ def _parse_test_command(prompt: str, schema: type[Any]) -> Any:
     return schema.model_validate({"changes": changes})
 
 
+async def test_officer_turn(turn: Any) -> Any:
+    """Stands in for the officer agent graph: drafts what the rule parser reads in the text,
+    on top of nothing (each message restates the whole draft, as the tests write them)."""
+    from cg_portal.services.field_changes import OfficerTurn, ParsedChanges
+
+    parsed = _parse_test_command(f"Today is {turn.today}\nText: {turn.text}", ParsedChanges)
+    steps = [
+        {"tool": "draft.set_change", "status": "ok", "detail": change.target}
+        for change in parsed.changes
+    ]
+    return OfficerTurn(reply="", changes=parsed.changes or None, steps=steps)
+
+
 async def test_generate_structured(_role: str, _system: str, prompt: str, schema: type[Any]) -> Any:
     """Deterministic offline model double used by automated integration tests."""
     name = schema.__name__

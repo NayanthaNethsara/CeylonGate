@@ -88,14 +88,36 @@ export type ParsedChange = {
 
 export type StateChangeRecord = {
   id: string;
+  conversation_id: string | null;
   raw_text: string;
-  status: "draft" | "confirmed" | "cancelled";
+  language: string;
+  /**
+   * `replaced`: a later message in the conversation redrafted it.
+   * `answered`: the assistant replied without drafting anything.
+   */
+  status: "draft" | "replaced" | "confirmed" | "cancelled" | "answered";
   changes: ParsedChange[];
   effects: { target: string; total: number; partner: number; citizen: number }[];
   source: string;
   message: string | null;
+  /** The assistant's answer, in the language the officer wrote in. */
+  reply: string | null;
+  warnings: string[];
+  /** What the assistant looked up or changed to answer. */
+  steps: { tool: string; status: "ok" | "error"; detail: string }[];
+  officer_name: string | null;
   created_at: string;
   published_at: string | null;
+};
+
+/** One field-update conversation in the officer's history. */
+export type FieldConversation = {
+  id: string;
+  title: string;
+  status: StateChangeRecord["status"];
+  messages: number;
+  started_at: string;
+  updated_at: string;
 };
 
 export type CaseSummary = {
@@ -313,6 +335,8 @@ export type AssistedReceipt = {
 };
 
 export type AssistedSessionView = {
+  /** The fixed counter code while no SMS gateway exists (development only). */
+  demo_code?: string | null;
   id: string;
   staff_id: string;
   citizen_name: string | null;

@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { PrinterIcon, ShieldAlertIcon, TimerIcon } from "lucide-react";
 import { ChoiceToggle } from "@/components/choice-toggle";
-import { LanguageSwitcher } from "@/components/language-switcher";
 import { SectionCard } from "@/components/section-card";
 import { Note, PageHeader } from "@/components/typography";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +11,8 @@ import { useVoiceRecorder, type RecordedAudio } from "@/hooks/use-voice-recorder
 import { ApiError, type PendingBooking } from "@/lib/api";
 import type { AssistedReceipt, AssistedSessionView } from "@/lib/api/staff";
 import { useI18n } from "@/lib/i18n/context";
+import { cn } from "@/lib/utils";
+import { detectLocale } from "@/lib/i18n/detect";
 import { LOCALE_META } from "@/lib/i18n/types";
 import {
   useAccessToken,
@@ -22,6 +22,7 @@ import {
   useAssistedConfirm,
   useAssistedSession,
   useAssistedTurn,
+  useCurrentAssistedSession,
   useEndAssistedSession,
   useStartAssistedSession,
   useVerifyAssistedSession,
@@ -50,8 +51,11 @@ export function AssistCitizenPage() {
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [readingAloud, setReadingAloud] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
-  const sessionQuery = useAssistedSession(assistId);
+  // After a reload, the counter session this officer left open comes back.
+  const currentSession = useCurrentAssistedSession();
+  const sessionQuery = useAssistedSession(assistId ?? currentSession.data?.id ?? null);
   const startMutation = useStartAssistedSession();
   const verifyMutation = useVerifyAssistedSession();
   const turnMutation = useAssistedTurn();
@@ -68,6 +72,11 @@ export function AssistCitizenPage() {
       ? Math.max(0, Math.floor((Date.parse(session.expires_at) - nowMs) / 1000))
       : 0;
   const active = sessionStatus === "active" && secondsLeft > 0;
+  const entries = session?.chat ? messagesToEntries(session.chat.messages) : [];
+  // The language follows what the citizen says, never the officer's screen.
+  const lastQuestion = [...entries].reverse().find((item) => item.kind === "turn");
+  const talkLocale =
+    lastQuestion && lastQuestion.kind === "turn" ? detectLocale(lastQuestion.question) : locale;
 
   useEffect(() => {
     if (sessionStatus !== "active") return;
@@ -83,7 +92,7 @@ export function AssistCitizenPage() {
       return;
     }
     transcribeVoice.mutate(
-      { audio_base64: audio.audioBase64, mime_type: audio.mimeType, language: locale },
+      { audio_base64: audio.audioBase64, mime_type: audio.mimeType, language: talkLocale },
       {
         onSuccess: (result) => {
           const text = result.transcript.trim();
@@ -113,7 +122,6 @@ export function AssistCitizenPage() {
     stopRecording,
   } = useVoiceRecorder(handleVoiceCapture);
 
-  const entries = session?.chat ? messagesToEntries(session.chat.messages) : [];
   const pending = session?.chat?.pending ?? [];
   const receipts: AssistedReceipt[] = session?.receipts ?? [];
   const latestEntry = [...entries]
@@ -129,7 +137,15 @@ export function AssistCitizenPage() {
       : latestEntry.content
     : "";
 
+  // Keep the newest message in view inside the chat pane; the page itself does not scroll.
+  const chatSize = session?.chat?.messages.length ?? 0;
+  useEffect(() => {
+    const pane = scrollRef.current;
+    if (pane) pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
+  }, [chatSize, pendingQuestion, pending.length, outcomes.length]);
+
   function resetCounter() {
+    void currentSession.refetch();
     setAssistId(null);
     setLocalSession(null);
     setOtpCode("");
@@ -178,7 +194,7 @@ export function AssistCitizenPage() {
     setPendingQuestion(message);
     setDraft("");
     turnMutation.mutate(
-      { sessionId: session.id, message, language: locale },
+      { sessionId: session.id, message, language: detectLocale(message) },
       {
         onSuccess: () => {
           setPendingQuestion(null);
@@ -263,16 +279,17 @@ export function AssistCitizenPage() {
       setReadingAloud(false);
       return;
     }
+    const replyLocale = detectLocale(latestReply);
     const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
     const voices = synth ? synth.getVoices() : [];
     const hasNative =
       Boolean(synth) &&
-      (voices.some((voice) => voice.lang.toLowerCase().startsWith(locale)) ||
-        (locale === "en" && voices.length > 0));
+      (voices.some((voice) => voice.lang.toLowerCase().startsWith(replyLocale)) ||
+        (replyLocale === "en" && voices.length > 0));
     if (synth && hasNative) {
       synth.cancel();
       const utterance = new SpeechSynthesisUtterance(latestReply);
-      utterance.lang = LOCALE_META[locale].speechLang;
+      utterance.lang = LOCALE_META[replyLocale].speechLang;
       utterance.onend = () => setReadingAloud(false);
       utterance.onerror = () => setReadingAloud(false);
       setReadingAloud(true);
@@ -281,7 +298,7 @@ export function AssistCitizenPage() {
     }
     setReadingAloud(true);
     speakVoice.mutate(
-      { text: latestReply, language: locale },
+      { text: latestReply, language: replyLocale },
       {
         onSuccess: (audio) => {
           const player = new Audio(`data:${audio.mime_type};base64,${audio.audio_base64}`);
@@ -307,16 +324,57 @@ export function AssistCitizenPage() {
     );
   }
 
+  /** Print the receipts alone, on a clean sheet, not the whole screen. */
+  function printReceipts() {
+    if (!session) return;
+    const escape = (value: string) =>
+      value.replace(
+        /[&<>"']/g,
+        (char) =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
+      );
+    const rows = receipts
+      .map(
+        (receipt) =>
+          `<li><strong>${escape(receipt.reference)}</strong> (${escape(receipt.status)})<br>` +
+          `<small>${escape(
+            t("staff.assist.receiptMeta", {
+              id: receipt.receipt_id,
+              officer: receipt.officer_name,
+              time: formatDateTime(receipt.issued_at),
+            }),
+          )}</small></li>`,
+      )
+      .join("");
+    const sheet = window.open("", "_blank", "width=480,height=640");
+    if (!sheet) return;
+    sheet.document.write(
+      `<!doctype html><html><head><title>${escape(t("staff.assist.receiptsTitle"))}</title>` +
+        "<style>body{font:14px/1.5 system-ui,sans-serif;margin:24px}h1{font-size:18px}" +
+        "ul{padding:0;list-style:none}li{border-top:1px solid #ccc;padding:10px 0}</style>" +
+        `</head><body><h1>CeylonGate · ${escape(t("staff.assist.receiptsTitle"))}</h1>` +
+        `<p>${escape(session.citizen_name ?? "")}</p><ul>${rows}</ul></body></html>`,
+    );
+    sheet.document.close();
+    sheet.focus();
+    sheet.print();
+  }
+
   const mins = Math.floor(secondsLeft / 60);
   const secs = secondsLeft % 60;
+  const inSession = Boolean(session && session.status !== "pending_otp");
 
   return (
-    <StaffPortal>
-      <PageHeader
-        eyebrow={t("staff.assist.eyebrow")}
-        title={t("staff.assist.title")}
-        description={t("staff.assist.description")}
-      />
+    <StaffPortal viewportFit={inSession}>
+      {inSession ? (
+        <h1 className="sr-only">{t("staff.assist.title")}</h1>
+      ) : (
+        <PageHeader
+          eyebrow={t("staff.assist.eyebrow")}
+          title={t("staff.assist.title")}
+          description={t("staff.assist.description")}
+        />
+      )}
 
       {!session && (
         <SectionCard title={t("staff.assist.startTitle")} description={t("staff.assist.startDesc")}>
@@ -351,7 +409,6 @@ export function AssistCitizenPage() {
             {method === "nic_in_person" && (
               <>
                 <Alert>
-                  <ShieldAlertIcon className="size-4" aria-hidden="true" />
                   <AlertDescription>{t("staff.assist.flaggedWarning")}</AlertDescription>
                 </Alert>
                 <div className="flex flex-col gap-1.5">
@@ -382,6 +439,9 @@ export function AssistCitizenPage() {
                 <AlertDescription>{localizeApiError(verifyMutation.error)}</AlertDescription>
               </Alert>
             )}
+            {session.demo_code && (
+              <Note>{t("staff.assist.demoCode", { code: session.demo_code })}</Note>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="assist-otp">{t("staff.assist.otpLabel")}</Label>
               <Input
@@ -399,7 +459,15 @@ export function AssistCitizenPage() {
                   ? t("staff.assist.verifying")
                   : t("staff.assist.verifyButton")}
               </Button>
-              <Button type="button" variant="outline" onClick={resetCounter}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={endMutation.isPending}
+                onClick={() =>
+                  // End it on the server too, or the waiting session would come back on reload.
+                  endMutation.mutate({ sessionId: session.id }, { onSettled: resetCounter })
+                }
+              >
                 {t("common.cancel")}
               </Button>
             </div>
@@ -407,23 +475,22 @@ export function AssistCitizenPage() {
         </SectionCard>
       )}
 
-      {session && session.status !== "pending_otp" && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border border-border/60 bg-card px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-base font-semibold text-foreground">
+      {session && inSession && (
+        <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <section
+            aria-label={t("staff.assist.title")}
+            className="flex h-[calc(100dvh-6rem)] min-h-[28rem] flex-col border border-border bg-card lg:h-auto lg:min-h-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="truncate text-sm font-semibold text-foreground">
                   {t("staff.assist.activeBanner", { name: session.citizen_name ?? "" })}
                 </span>
                 {session.flagged_for_review && (
                   <Badge variant="destructive">{t("staff.assist.flaggedBadge")}</Badge>
                 )}
                 {active && (
-                  <Badge
-                    variant="secondary"
-                    className="inline-flex items-center gap-1 tabular-nums"
-                  >
-                    <TimerIcon className="size-3.5" aria-hidden="true" />
+                  <Badge variant="secondary" className="tabular-nums">
                     {t("staff.assist.timeLeft", {
                       minutes: mins,
                       seconds: String(secs).padStart(2, "0"),
@@ -431,17 +498,19 @@ export function AssistCitizenPage() {
                   </Badge>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <LanguageSwitcher />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setLargeText((value) => !value)}
-                >
-                  {largeText ? t("staff.assist.largeTextOn") : t("staff.assist.largeTextOff")}
-                </Button>
-                {active ? (
+              <div className="flex items-center gap-2">
+                {active && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={largeText}
+                    onClick={() => setLargeText((value) => !value)}
+                  >
+                    {largeText ? t("staff.assist.largeTextOn") : t("staff.assist.largeTextOff")}
+                  </Button>
+                )}
+                {active && (
                   <Button
                     type="button"
                     size="sm"
@@ -456,61 +525,67 @@ export function AssistCitizenPage() {
                   >
                     {t("staff.assist.endSession")}
                   </Button>
-                ) : (
-                  <Button type="button" size="sm" variant="outline" onClick={resetCounter}>
-                    {t("staff.assist.newCitizen")}
-                  </Button>
                 )}
               </div>
             </div>
 
-            {!active && (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  {t("staff.assist.sessionEnded", { status: session.status })}
-                </AlertDescription>
-              </Alert>
-            )}
+            {/* Once the session ends the conversation is cleared from the screen,
+                so the next person at the counter never sees it. Receipts stay. */}
+            {active ? (
+              <>
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+                  <div
+                    className={cn(
+                      "mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 py-6",
+                      largeText && "text-base sm:text-lg",
+                    )}
+                  >
+                    {entries.length === 0 && !pendingQuestion ? (
+                      <div className="m-auto flex max-w-md flex-col items-center gap-2 text-center">
+                        <p className="text-base font-semibold text-foreground">
+                          {t("staff.assist.emptyTitle")}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {t("staff.assist.emptyBody")}
+                        </p>
+                      </div>
+                    ) : (
+                      <MessageList
+                        entries={entries}
+                        pendingUserMessage={pendingQuestion}
+                        isThinking={turnMutation.isPending}
+                        readingAloud={readingAloud}
+                        onSelectStarter={(_lang, prompt) => sendMessage(prompt)}
+                        onToggleReadAloud={toggleReadAloud}
+                      />
+                    )}
 
-            <Alert>
-              <AlertTitle>{t("staff.assist.blockedNotice")}</AlertTitle>
-            </Alert>
+                    <PendingPlanCard
+                      pending={pending}
+                      outcomes={outcomes}
+                      planError={confirmMutation.error ?? cancelMutation.error}
+                      planBusy={confirmMutation.isPending || cancelMutation.isPending}
+                      confirmingBookingId={
+                        confirmMutation.isPending ? confirmMutation.variables?.bookingId : undefined
+                      }
+                      onConfirm={handleConfirm}
+                      onCancel={handleCancel}
+                    />
 
-            <div className={largeText ? "text-base sm:text-lg" : ""}>
-              <div className="flex flex-col gap-4 border border-border/60 bg-card p-4">
-                <MessageList
-                  entries={entries}
-                  pendingUserMessage={pendingQuestion}
-                  isThinking={turnMutation.isPending}
-                  readingAloud={readingAloud}
-                  onSelectStarter={(_lang, prompt) => sendMessage(prompt)}
-                  onToggleReadAloud={toggleReadAloud}
-                />
+                    {turnMutation.error && (
+                      <Alert variant="destructive" role="alert">
+                        <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
+                      </Alert>
+                    )}
+                    {speechNote && (
+                      <Alert>
+                        <AlertDescription>{speechNote}</AlertDescription>
+                      </Alert>
+                    )}
+                  </div>
+                </div>
 
-                <PendingPlanCard
-                  pending={pending}
-                  outcomes={outcomes}
-                  planError={confirmMutation.error ?? cancelMutation.error}
-                  planBusy={confirmMutation.isPending || cancelMutation.isPending}
-                  confirmingBookingId={
-                    confirmMutation.isPending ? confirmMutation.variables?.bookingId : undefined
-                  }
-                  onConfirm={handleConfirm}
-                  onCancel={handleCancel}
-                />
-
-                {turnMutation.error && (
-                  <Alert variant="destructive" role="alert">
-                    <AlertDescription>{localizeApiError(turnMutation.error)}</AlertDescription>
-                  </Alert>
-                )}
-                {speechNote && (
-                  <Alert>
-                    <AlertDescription>{speechNote}</AlertDescription>
-                  </Alert>
-                )}
-
-                {active && (
+                <div className="border-t border-border p-3">
                   <AssistantComposer
                     draft={draft}
                     hasToken={Boolean(token)}
@@ -523,19 +598,30 @@ export function AssistCitizenPage() {
                     onKeyDown={handleKeyDown}
                     onToggleListening={() => void toggleListening()}
                   />
-                )}
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-6">
+                <div className="flex max-w-md flex-col items-center gap-3 text-center">
+                  <p className="text-base font-semibold text-foreground">
+                    {t("staff.assist.endedTitle")}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{t("staff.assist.sessionEnded")}</p>
+                  <Button type="button" onClick={resetCounter}>
+                    {t("staff.assist.newCitizen")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          </div>
+            )}
+          </section>
 
-          <aside className="flex min-w-0 flex-col gap-4">
+          <aside className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto">
             <SectionCard
               title={t("staff.assist.receiptsTitle")}
               description={t("staff.assist.receiptsDesc")}
               action={
                 receipts.length > 0 ? (
-                  <Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
-                    <PrinterIcon className="size-3.5" aria-hidden="true" />
+                  <Button type="button" size="sm" variant="outline" onClick={printReceipts}>
                     {t("staff.assist.printReceipts")}
                   </Button>
                 ) : undefined
@@ -562,6 +648,9 @@ export function AssistCitizenPage() {
                 </ul>
               )}
             </SectionCard>
+            <Note className="border border-border bg-card p-4">
+              {t("staff.assist.blockedNotice")}
+            </Note>
           </aside>
         </div>
       )}

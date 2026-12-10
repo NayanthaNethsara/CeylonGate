@@ -15,6 +15,7 @@ from tests.pg_test_db import (
     flush_test_redis,
     reset_schemas,
     test_generate_structured,
+    test_officer_turn,
 )
 
 PORTAL_HEADERS = {"X-Internal-Token": "test-portal-token"}
@@ -120,8 +121,20 @@ async def deliver_events() -> int:
         total += moved
 
 
-def as_officer(staff_id: str) -> Actor:
-    return Actor(kind="officer", id=staff_id, role="test")
+def as_officer(staff_id: str, *, office: str | None = None, department: str | None = None) -> Actor:
+    return Actor(kind="officer", id=staff_id, role="test", office=office, department=department)
+
+
+def as_supervisor(staff_id: str = "stf_wickramasinghe") -> Actor:
+    """A railway supervisor: train and carriage changes need the railways department."""
+    return Actor(kind="officer", id=staff_id, role="railways_supervisor", department="railways")
+
+
+def as_warden(staff_id: str = "stf_perera") -> Actor:
+    """A Yala warden: park changes need the office that runs the park."""
+    return Actor(
+        kind="officer", id=staff_id, role="warden", department="wildlife", office="off_yala"
+    )
 
 
 def as_citizen(nic: str) -> Actor:
@@ -144,7 +157,7 @@ async def close_block(gateway: Gateway, block: str = "yala-b5", day: str = "2026
             "to_date": day,
             "reason": "Flooded track",
         },
-        actor=as_officer("stf_perera"),
+        actor=as_warden(),
     )
     assert closed.status_code == 200, closed.text
 
@@ -162,6 +175,8 @@ def guest_token(subject: str = "anna.mueller", email: str = "anna@example.de") -
 async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     monkeypatch.setenv("CACHE_URL", TEST_CACHE_URL)
+    # Real random counter codes, so verification tests prove what production does.
+    monkeypatch.setenv("ASSISTED_DEMO_OTP", "")
     get_settings.cache_clear()
     await ensure_test_database()
     redis_cache = await flush_test_redis()
@@ -204,8 +219,8 @@ async def build_system(monkeypatch) -> AsyncIterator[Gateway]:
     monkeypatch.setattr(portal_clock, "today", lambda: TODAY)
     monkeypatch.setattr(hotel_planner, "_today", lambda: TODAY)
     monkeypatch.setattr(hotel_fleet, "_today", lambda: TODAY)
+    monkeypatch.setattr(portal_command_box, "officer_turn", test_officer_turn)
     for ai_mod in (
-        portal_command_box,
         portal_admin_partners,
         portal_demand,
         sovereign_briefs,

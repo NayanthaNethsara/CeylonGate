@@ -21,6 +21,7 @@ from cg_hotel.planner import (
     get_session,
     plan_trip,
     refresh_session_status,
+    request_closure_refund,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -95,6 +96,12 @@ async def chat(body: ChatIn, guest: CurrentGuest) -> TripStateOut:
 async def execute_trip(session_id: str, guest: CurrentGuest) -> TripStateOut:
     _enforce_guest_rate_limit(f"execute:{guest.subject}", 10, 60)
     return await execute_approved_trip(_own(get_session(session_id), guest), guest.token)
+
+
+@api_router.post("/sessions/{session_id}/bookings/{reference}/refund", response_model=TripStateOut)
+async def refund_booking(session_id: str, reference: str, guest: CurrentGuest) -> TripStateOut:
+    _enforce_guest_rate_limit(f"refund:{guest.subject}", 10, 60)
+    return await request_closure_refund(_own(get_session(session_id), guest), reference)
 
 
 @api_router.get("/sessions/{session_id}/status", response_model=TripStateOut)

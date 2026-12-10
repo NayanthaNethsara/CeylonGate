@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     citizen_max_tool_calls_per_turn: int = 10
     citizen_max_loop_iterations: int = 2
     citizen_recent_message_window: int = 6
+    # Counter verification code used instead of a random one while no SMS gateway exists.
+    # Honoured only when app_env is "development"; production always sends a random code.
+    assisted_demo_otp: str = "000000"
+    officer_max_tool_calls_per_turn: int = 8
+    officer_max_loop_iterations: int = 2
 
     otel_exporter_otlp_endpoint: str = ""
 

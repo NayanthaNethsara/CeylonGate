@@ -22,11 +22,13 @@ from cg_portal.citizen_ai.requests import (
     PARK_CLOSURE,
     TRAIN_CANCELLED,
     apply_update,
+    counter_officer,
     list_requests,
     note_text,
     open_request,
     post_chat_note,
     sms_text,
+    tell_counter_officer,
 )
 from cg_portal.clients import gateway
 from cg_portal.models import CitizenTask
@@ -131,6 +133,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
             "reason": data.get("reason") or "",
             "alternative_slot": alternative["slot_id"] if alternative else None,
             "choices": [choice.id for choice in choices],
+            **counter_officer(data.get("assisted_by")),
         },
         state="input-required",
         session_id=chat_id,
@@ -138,6 +141,7 @@ async def prepare_disruption(session: AsyncSession, data: dict[str, Any]) -> Cit
         unread=True,
         db=session,
     )
+    tell_counter_officer(session, task)
     add_notification(
         session,
         owner_ref,

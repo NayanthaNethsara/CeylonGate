@@ -81,9 +81,12 @@ export function canAccessRoute(identity: SessionIdentity, rawPath: string): bool
   const routeToolChecks: Record<string, (tools: string[]) => boolean> = {
     "/staff": (tools) => tools.includes("my_work"),
     "/staff/park": (tools) => tools.includes("park_ops"),
+    "/staff/updates": (tools) => tools.includes("command_box"),
     "/staff/command": (tools) => tools.includes("command_box"),
     "/staff/workbench": (tools) => tools.includes("workbench") || tools.includes("permit_requests"),
     "/staff/capacity": (tools) => tools.includes("capacity"),
+    "/staff/assist": (tools) => tools.includes("assist_citizen"),
+    "/staff/activity": (tools) => tools.includes("my_activity"),
     "/admin/partners": (tools) => tools.includes("partners"),
     "/admin/staff": (tools) => tools.includes("staff"),
     "/admin/policies": (tools) => tools.includes("policies"),

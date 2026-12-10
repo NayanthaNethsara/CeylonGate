@@ -1,6 +1,6 @@
 # CeylonGate architecture
 
-This document describes how the system works today. For gaps and recommended changes, see [architecture-review.md](architecture-review.md).
+This document describes how the system works today. See [diagrams.md](diagrams.md) for detailed Mermaid diagrams, [pdpa.md](pdpa.md) for PDPA controls, [self-hosted.md](self-hosted.md) for the open-source self-hosted stack, and [architecture-review.md](architecture-review.md) for gaps and recommended changes.
 
 ## 1. What the system does
 
@@ -176,11 +176,18 @@ The other direction works the same way. When a case reaches an officer, the sove
 9. **Messages.** Email and SMS go through the `cg.notify` stream (`cg_portal/citizen_ai/notifications/`). A caller asks for a message with `add_notification` in the transaction of the change it reports; the portal's relay publishes it and the `portal-notifier` consumer group hands it to one provider per channel. Every message is emailed; an SMS is added only when the citizen must act or a request is decided, cut to two Unicode segments (134 characters). Identity numbers are scrubbed before the message is stored. Only mock providers exist: they write to `portal.citizen_notifications`, the inbox the citizen app shows. A real provider implements the same `send` and should pass the message key as an idempotency key, since a message can be handed over again after a crash; the inbox is unique on event and channel. Sending never blocks a citizen's request, any number of portal workers share it, and a message that keeps failing moves to `cg.dead`.
 10. **Retention.** A chat can be continued for `retention.chat_days` (30) after its last use. The `portal.retention` job (hourly) deletes chats past that, except one a request was sent from while the request is open or closed less than that long ago; closed requests after `retention.closed_request_days` (90); and citizen emails and SMS, and officer inbox items, after `retention.notification_days` (90). These are policy values (5.6) that are read by the portal and never pushed. `DELETE /citizen/memory` deletes every chat, the citizen's memory and their closed requests at once; open requests stay so an officer's reply still reaches them.
 
-### 5.4 Officer field updates (Command Box)
+### 5.4 Officer field updates
 
-Wardens and railways supervisors type what changed, in Sinhala, Tamil or English. The officer model parses it into structured changes (close or open a block, cancel, delay or restore a train, ...) restricted to the officer's own department and office. The draft shows the number of partner and citizen bookings affected. On confirm the portal calls the gateway's `/internal/state-changes`, which updates the ministry system, audits it and publishes `state.changed` for partners and dashboards. A manual park-operations page does the same without AI.
+Wardens and railways supervisors type what changed, in Sinhala, Tamil or English, in a full-height conversational workspace (`/staff/updates`). `cg_portal.officer_ai` runs the turn on a stateless ADK `Workflow` graph (`screen_input -> officer_router -> drafting/lookup/chat -> officer_verifier -> screen_output`), keeping conversation drafts grounded in live ministry state and enforcing routing and guardrails in code. The draft shows the number of partner and citizen bookings affected. On confirm the portal calls the gateway's `/internal/state-changes`, which updates the ministry system, audits it and publishes `state.changed` for partners and dashboards. Manual operations screens (`/staff/park`, `/staff` railways) and Officer MCP (`/mcp/officer`) perform the same changes without requiring AI.
 
-When a block closes, permit holders can ask for a refund (the citizen assistant's `request_closure_refund`, or `POST /citizen/bookings/{id}/decline-alternative`). The wildlife system accepts a refund only for an issued permit on a block that is closed on the permit's date; the warden approves it in the workbench.
+When a closure or cancellation hits a booking, the gateway tells whoever holds it, whichever channel it came through, in the same transaction as the audit entry (`_tell_holders` in `cg_gateway/services/operations.py`):
+
+- **Citizen booking:** a `booking.disrupted` event on `cg.tasks`; the portal opens a request and prepares choices in the citizen's chat.
+- **Partner booking:** a signed `booking.disrupted` webhook to that partner, staged with the change and retried until delivered. It names the booking, the reason and `next_steps` (`wildlife.reschedule_permit` and `wildlife.request_closure_refund`, or `railways.rebook_booking` and `railways.cancel_booking`). The public `state.changed` feed only drives live dashboards.
+
+Permit holders can then ask for a refund: citizens through the assistant's `request_closure_refund` or `POST /citizen/bookings/{id}/decline-alternative`, partners through the MCP tool `wildlife.request_closure_refund` (their own bookings only, no fee). The wildlife system accepts a refund only for an issued permit on a block that is closed on the permit's date; the warden approves it in the workbench. The decision goes back the same way: `refund.decided` on `cg.tasks` for a citizen, a signed `refund.decided` webhook for a partner.
+
+A request sent at a counter (Assist a citizen) records the officer who helped (`assisted_by` in the request's detail). Each officer decision on it also lands in that officer's inbox, so they can answer when the citizen comes back; the citizen is told on their own channels. A booking made at a counter keeps the officer too (`gw.bookings.assisted_by`), so a later closure or cancellation that hits it reaches that officer's inbox as well.
 
 ### 5.5 Capacity and citizen quota
 
@@ -222,6 +229,12 @@ Updates that must reach another service, even when it is down, go through a tran
 
 Delivery is at least once. Handlers that commit more than once (the audit append commits) can repeat their earlier writes if a copy crashes mid-event; route sync is idempotent, and the citizen event commits together with the audit row. Tests run the relays and consumers with `Gateway.deliver_events()` in `tests/system.py`.
 
+### 5.10 Assisted counter mode, public impact & Cinnamon fleet
+
+- **Assisted counter mode (`/staff/assist`):** Staff with `assist_citizen` open a 30-minute session after an SMS one-time code or an audited in-person NIC check (`cg_portal/routers/assist.py`). The workspace offers large text, multilingual voice input, read-aloud TTS, and printable receipts while explicitly blocking staff from changing citizen consents, exporting data, or deleting memory (`FORBIDDEN`).
+- **Public impact (`/impact`):** `cg_portal/impact.py` aggregates completed online requests and computes estimated office trips avoided, median time-to-decision, one-tap confirmation rate, Sinhala/Tamil chat share, and reminder response rate. Counts below `5` (and secondary cells that could reveal them by subtraction) are suppressed.
+- **Cinnamon fleet (`cg_hotel/fleet.py`, `watcher.py`):** When Cinnamon Life books a guest's train seats or safari permit, it automatically schedules a matching vehicle-fleet transfer and watches the gateway's `GET /events` SSE stream to re-plan pickups if a train is delayed/cancelled or a park block closes.
+
 ## 6. Errors
 
 Every service returns errors as `{"error": {"code", "message", "trace_id"}}`. Codes and HTTP statuses are defined once in `cg_common.errors`. Internal calls re-raise the upstream code, so a refusal deep in the sandboxes reaches the caller unchanged. MCP tools return the same body inside a `ToolError`; A2A returns it in the JSON-RPC `error.data`.
@@ -244,7 +257,7 @@ schemas/          request and response models, where a service has many (sandbox
 seed.py           demo data
 ```
 
-The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence).
+The gateway adds `ministries/` (one adapter per ministry system: railways, wildlife, immigration, citizen registry; the only code that knows their APIs), `pipeline/` (the policy checks), `tools.py` (MCP tool executors), `mcp_server.py` (partner tools) and `officer_mcp.py` (officer tools). The portal adds `citizen_ai/` (assistant runtime, agents, tools, guardrails, privacy, memory, persistence) and `officer_ai/` (ADK `Workflow` field-updates assistant).
 
 Background jobs (webhook retries, the capacity scan, policy pushes, missing briefs) are `cg_common.jobs.Job`s. Each tick takes a PostgreSQL advisory lock named after the job, so with several copies of a service only one works per tick. By default they run inside the API process (`RUN_WORKERS=true`), which is how local dev and the single-host demo (`docker-compose.prod.yml`) run. `docker-compose.yml` sets `RUN_WORKERS=false` on the API containers and runs the jobs in `gateway-worker`, `gov-portal-api-worker` and `sovereign-agent-worker`, built from the same images; production does the same once it runs more than one copy of a service or heavier background work.
 

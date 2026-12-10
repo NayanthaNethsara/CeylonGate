@@ -105,11 +105,12 @@ export const router = createBrowserRouter([
         }),
       },
       {
-        path: "/staff/command",
+        path: "/staff/updates",
         lazy: async () => ({
-          Component: (await import("@/views/staff/command-box-page")).CommandBoxPage,
+          Component: (await import("@/views/staff/field-updates-page")).FieldUpdatesPage,
         }),
       },
+      { path: "/staff/command", element: <Navigate to="/staff/updates" replace /> },
       {
         path: "/staff/workbench",
         lazy: async () => ({
@@ -120,6 +121,12 @@ export const router = createBrowserRouter([
         path: "/staff/capacity",
         lazy: async () => ({
           Component: (await import("@/views/staff/capacity-page")).CapacityPage,
+        }),
+      },
+      {
+        path: "/staff/activity",
+        lazy: async () => ({
+          Component: (await import("@/views/staff/my-activity-page")).MyActivityPage,
         }),
       },
       {

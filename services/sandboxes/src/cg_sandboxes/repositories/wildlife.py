@@ -95,11 +95,23 @@ class WildlifeRepository:
     async def get_group_request(self, request_id: str) -> GroupRequest | None:
         return await self.session.get(GroupRequest, request_id)
 
-    async def list_refunds(self, status: str | None = None) -> list[Refund]:
-        query = select(Refund)
+    async def list_refunds(self, status: str | None = None) -> list[tuple[Refund, str | None]]:
+        """Refunds with the block of each refunded permit."""
+        query = (
+            select(Refund, Slot.block_id)
+            .outerjoin(Permit, Permit.permit_no == Refund.permit_no)
+            .outerjoin(Slot, Slot.slot_id == Permit.slot_id)
+        )
         if status is not None:
             query = query.where(Refund.status == status)
-        return list(await self.session.scalars(query))
+        return [
+            (refund, block_id) for refund, block_id in (await self.session.execute(query)).all()
+        ]
+
+    async def refund_block(self, refund: Refund) -> str | None:
+        permit = await self.get_permit(refund.permit_no)
+        slot = await self.get_slot(permit.slot_id) if permit else None
+        return slot.block_id if slot else None
 
     def add_refund(self, refund: Refund) -> None:
         self.session.add(refund)

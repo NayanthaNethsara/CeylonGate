@@ -119,6 +119,10 @@ async def refunds(status: str | None = None) -> list[dict[str, Any]]:
     return await _call("GET", "/refunds", params=query(status=status))
 
 
+async def refund(refund_id: str) -> dict[str, Any]:
+    return await _call("GET", f"/refunds/{refund_id}")
+
+
 async def request_refund(permit_no: str, reason: str) -> dict[str, Any]:
     return await _call("POST", "/refunds", json={"permit_no": permit_no, "reason": reason})
 

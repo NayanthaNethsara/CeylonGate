@@ -138,6 +138,29 @@ async def test_assisted_sms_otp_flow_audit_receipts_and_blocked_actions(
     ended = await gateway.portal.post(f"/staff/assist/sessions/{assist['id']}/end", headers=warden)
     assert ended.status_code == 200
     assert ended.json()["status"] == "ended"
+    # The citizen's conversation is not served once the session has ended.
+    assert ended.json()["chat"] is None
+    reread = await gateway.portal.get(f"/staff/assist/sessions/{assist['id']}", headers=warden)
+    assert reread.json()["chat"] is None
+
+    # Days later the block closes: the officer who booked it at the counter hears about it.
+    from cg_portal.models import StaffNotification
+    from sqlalchemy import select
+
+    from tests.system import close_block
+
+    await close_block(gateway)
+    await gateway.deliver_events()
+    async with portal_database().session() as session:
+        helper = (await session.get(AssistedSession, assist["id"])).staff_id
+        notes = (
+            await session.scalars(
+                select(StaffNotification).where(StaffNotification.kind == "counter_update")
+            )
+        ).all()
+    assert [(note.staff_id, note.title) for note in notes] == [
+        (helper, "A safari booked at your counter was hit by a block closure")
+    ]
 
 
 async def test_assisted_in_person_nic_fallback_flags_review_and_enforces_expiry_and_rbac(
@@ -288,3 +311,150 @@ async def test_assisted_otp_lockout_rate_limit_and_audit_rollback(
             )
         )
         assert rows == []
+
+
+async def test_one_citizen_at_a_time_resumes_after_reload_and_tells_the_citizen(
+    gateway: Gateway, monkeypatch
+) -> None:
+    from cg_portal.routers import assist as assist_router
+
+    warden = await gateway.staff(WARDEN_EMAIL)
+    citizen = await gateway.citizen(NIC)
+    nothing = await gateway.portal.get("/staff/assist/sessions/current", headers=warden)
+    assert nothing.status_code == 200 and nothing.json() is None
+
+    started = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={
+                "nic": NIC,
+                "verification_method": "nic_in_person",
+                "in_person_reason": "Phone battery is dead",
+            },
+            headers=warden,
+        )
+    ).json()
+
+    # A page reload finds the open session again.
+    current = (await gateway.portal.get("/staff/assist/sessions/current", headers=warden)).json()
+    assert current["id"] == started["id"] and current["status"] == "active"
+
+    # No second citizen while this one is open.
+    second = await gateway.portal.post(
+        "/staff/assist/sessions",
+        json={
+            "nic": "198845601234",
+            "verification_method": "nic_in_person",
+            "in_person_reason": "No mobile phone",
+        },
+        headers=warden,
+    )
+    assert second.status_code == 409
+    assert "Nimal Perera" in second.json()["error"]["message"]
+
+    # The citizen hears about a session opened without their SMS code.
+    await gateway.deliver_events()
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert any(item["event_type"] == "assisted.started" for item in notices)
+
+    # The citizen's language comes from what they say, not the officer's screen.
+    heard: list[str] = []
+
+    async def fake_turn(_nic, _message, language, session_id, **_kwargs):
+        heard.append(language)
+        return "ok", session_id or "chat_1", [], []
+
+    monkeypatch.setattr(assist_router, "citizen_turn", fake_turn)
+    for message in ("යාල අවසර පත්‍රයක් ඕනේ", "Trains to Ella tomorrow"):
+        turn = await gateway.portal.post(
+            f"/staff/assist/sessions/{started['id']}/turn",
+            json={"message": message, "language": "ta"},
+            headers=warden,
+        )
+        assert turn.status_code == 200, turn.text
+    assert heard == ["si", "en"]
+
+    ended = await gateway.portal.post(f"/staff/assist/sessions/{started['id']}/end", headers=warden)
+    assert ended.json()["status"] == "ended"
+    await gateway.deliver_events()
+    notices = (await gateway.portal.get("/citizen/notifications", headers=citizen)).json()
+    assert any(item["event_type"] == "assisted.ended" for item in notices)
+    after = await gateway.portal.get("/staff/assist/sessions/current", headers=warden)
+    assert after.json() is None
+
+
+async def test_demo_counter_code_works_only_in_development(gateway: Gateway, monkeypatch) -> None:
+    from cg_common.config import get_settings
+
+    warden = await gateway.staff(WARDEN_EMAIL)
+    monkeypatch.setattr(get_settings(), "assisted_demo_otp", "000000")
+
+    monkeypatch.setattr(get_settings(), "app_env", "production")
+    real = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={"nic": NIC, "verification_method": "sms_otp"},
+            headers=warden,
+        )
+    ).json()
+    assert real["demo_code"] is None
+
+    monkeypatch.setattr(get_settings(), "app_env", "development")
+    demo = (
+        await gateway.portal.post(
+            "/staff/assist/sessions",
+            json={"nic": NIC, "verification_method": "sms_otp"},
+            headers=warden,
+        )
+    ).json()
+    assert demo["demo_code"] == "000000"
+    verified = await gateway.portal.post(
+        f"/staff/assist/sessions/{demo['id']}/verify", json={"code": "000000"}, headers=warden
+    )
+    assert verified.status_code == 200 and verified.json()["demo_code"] is None
+
+
+async def test_officer_who_helped_hears_the_decision_on_a_counter_request(
+    gateway: Gateway,
+) -> None:
+    from cg_common.ids import user_ref
+    from cg_portal.citizen_ai.requests import REFUND, apply_update, counter_officer, open_request
+    from cg_portal.db import get_database
+    from cg_portal.models import StaffNotification
+    from sqlalchemy import select
+
+    owner = user_ref(NIC)
+    await open_request(
+        owner_ref=owner,
+        kind=REFUND,
+        external_ref="rfd_counter_1",
+        title="Closure refund for permit WLP-9",
+        detail={"permit_no": "WLP-9", **counter_officer("stf_perera")},
+        state="pending",
+    )
+    # A request the citizen sent themselves names no officer.
+    await open_request(
+        owner_ref=owner,
+        kind=REFUND,
+        external_ref="rfd_own_1",
+        title="Closure refund for permit WLP-10",
+        detail={"permit_no": "WLP-10"},
+        state="pending",
+    )
+    for ref in ("rfd_counter_1", "rfd_own_1"):
+        await apply_update(
+            kind=REFUND, external_ref=ref, state="approved", status_message="Refund approved."
+        )
+    # The same decision arriving again tells nobody twice.
+    await apply_update(kind=REFUND, external_ref="rfd_counter_1", state="approved")
+
+    async with get_database().session() as session:
+        notes = (
+            await session.scalars(
+                select(StaffNotification).where(StaffNotification.kind == "counter_update")
+            )
+        ).all()
+    assert [(note.staff_id, note.title) for note in notes] == [
+        ("stf_perera", "Closure refund you helped with: approved")
+    ]
+    assert "WLP-9" in notes[0].body and NIC not in notes[0].body

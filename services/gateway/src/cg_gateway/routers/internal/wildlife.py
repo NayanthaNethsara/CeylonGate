@@ -26,6 +26,7 @@ class RefundRequestIn(BaseModel):
 
 class RefundDecisionIn(BaseModel):
     status: Literal["approved", "rejected"]
+    note: str | None = Field(default=None, max_length=500)
 
 
 @reads.get("/parks/{park}/status")
@@ -68,4 +69,4 @@ async def request_refund(
 async def decide_refund(
     refund_id: str, body: RefundDecisionIn, officer: ActingOfficer, session: Session
 ) -> dict[str, Any]:
-    return await operations.decide_refund(session, officer, refund_id, body.status)
+    return await operations.decide_refund(session, officer, refund_id, body.status, body.note)

@@ -318,11 +318,15 @@ export function JourneyPanel({
   consentHref,
   onCompleteBookings,
   isExecuting,
+  onRequestRefund,
+  isRequestingRefund,
 }: {
   trip: TripStateResponse | null;
   consentHref: string | null;
   onCompleteBookings: () => void;
   isExecuting: boolean;
+  onRequestRefund: (reference: string) => void;
+  isRequestingRefund: boolean;
 }) {
   const consent = trip?.consent;
   const consentPending = consent?.status === "pending";
@@ -410,7 +414,13 @@ export function JourneyPanel({
             return (
               <div
                 key={booking.reference}
-                className="relative flex animate-rise items-center gap-3 overflow-hidden rounded-xl border border-border bg-card p-3.5 text-xs"
+                className={cn(
+                  "relative flex animate-rise gap-3 overflow-hidden rounded-xl border bg-card p-3.5 text-xs",
+                  booking.notice ? "items-start" : "items-center",
+                  booking.status === "disrupted" || booking.status === "refund_rejected"
+                    ? "border-destructive/40"
+                    : "border-border",
+                )}
               >
                 <ServiceNode source={booking.source} />
                 <div className="min-w-0 flex-1">
@@ -433,6 +443,32 @@ export function JourneyPanel({
                   <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                     {booking.summary}
                   </p>
+                  {booking.notice && (
+                    <div className="mt-2.5 flex flex-col gap-2 border-t border-border pt-2.5">
+                      <p
+                        className={cn(
+                          "text-sm leading-relaxed",
+                          booking.status === "disrupted" || booking.status === "refund_rejected"
+                            ? "font-medium text-destructive"
+                            : "text-foreground",
+                        )}
+                      >
+                        {booking.notice}
+                      </p>
+                      {booking.status === "disrupted" && booking.source === "wildlife" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="self-start"
+                          disabled={isRequestingRefund}
+                          onClick={() => onRequestRefund(booking.reference)}
+                        >
+                          {isRequestingRefund ? "Requesting…" : "Request refund"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

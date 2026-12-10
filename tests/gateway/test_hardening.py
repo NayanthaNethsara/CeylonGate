@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.gateway.test_pipeline import FAMILY, HILL, TRAIN_ITEM, consent_for
-from tests.system import RUN, Gateway, as_citizen, as_officer, guest_token
+from tests.system import RUN, Gateway, as_citizen, as_officer, as_supervisor, guest_token
 
 
 async def _set_credential(**values) -> None:
@@ -184,7 +184,7 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "to_date": "2026-12-05",
             "reason": "Landslide",
         },
-        actor=as_officer("stf_wickramasinghe"),
+        actor=as_supervisor(),
     )
     assert published.status_code == 200, published.text
     runs = (await gateway.internal("GET", "/internal/railways/runs?date=2026-12-05")).json()
@@ -205,18 +205,20 @@ async def test_cancelled_train_refuses_bookings(gateway: Gateway) -> None:
             "action": "close_block",
             "target": "yala-b1",
         },
-        actor=as_officer("stf_wickramasinghe"),
+        actor=as_supervisor(),
     )
     assert mixed.status_code == 422
 
 
 async def test_command_box_fails_fast_when_model_unavailable(monkeypatch, gateway: Gateway) -> None:
+    from cg_common.config import get_settings
+    from cg_portal.officer_ai import officer_turn
     from cg_portal.routers import command_box
 
-    async def no_model(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(command_box, "generate_structured", no_model)
+    # The real agent, with no model configured.
+    monkeypatch.setattr(command_box, "officer_turn", officer_turn)
+    monkeypatch.setattr(get_settings(), "officer_model_provider", "gemini")
+    monkeypatch.setattr(get_settings(), "google_api_key", "")
     warden = await gateway.staff("k.perera@wildlife.gov.lk")
     refused = await gateway.portal.post(
         "/command-box/interpret", headers=warden, json={"text": "Close Block 1 for 2 days"}

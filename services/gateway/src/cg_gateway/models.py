@@ -92,6 +92,8 @@ class Booking(Base):
     traveller_refs: Mapped[list[str]] = mapped_column(default=list)
     units: Mapped[int] = mapped_column(Integer, default=1)
     consent_id: Mapped[str | None] = mapped_column(String(40), default=None)
+    # The officer who made a citizen booking for them at a counter (Assist a citizen).
+    assisted_by: Mapped[str | None] = mapped_column(String(40), default=None)
     status: Mapped[str] = mapped_column(String(16), default="booked")
     trace_id: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -8,6 +8,7 @@ from cg_common.auth import Principal
 from cg_common.config import get_settings
 from cg_common.errors import CGError
 from cg_common.internal import Actor
+from cg_common.parks import park_for_office, park_office
 from cg_common.web import current_principal
 from fastapi import Depends
 from sqlalchemy import select
@@ -52,6 +53,26 @@ class Grant:
     def require_office(self, office_id: str) -> None:
         if self.scope_rule != "all" and self.staff.office_id != office_id:
             raise CGError("FORBIDDEN", "This record belongs to another office")
+
+    def require_block(self, block_id: str) -> None:
+        """Only the office that runs a park may act on its blocks."""
+        self.require_office(park_office(block_id))
+
+    def require_wildlife(self) -> None:
+        if self.staff.department_id != "wildlife":
+            raise CGError("FORBIDDEN", "Park records are for wildlife staff only")
+
+    @property
+    def park(self) -> str:
+        """The park this officer's office runs."""
+        return staff_park(self.staff)
+
+
+def staff_park(staff: Staff) -> str:
+    park = park_for_office(staff.office_id)
+    if park is None:
+        raise CGError("FORBIDDEN", "Your office does not run a national park")
+    return park
 
 
 def used_mfa(principal: Principal) -> bool:

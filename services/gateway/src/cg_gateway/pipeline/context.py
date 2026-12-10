@@ -78,6 +78,15 @@ ACTIONS: dict[str, Action] = {
             writes=True,
             event="booking.cancelled",
         ),
+        # A refund for a permit on a block a warden closed. The warden decides; the partner
+        # hears the decision by signed `refund.decided` webhook.
+        Action(
+            "wildlife.request_closure_refund",
+            "wildlife",
+            "wildlife:book",
+            writes=True,
+            event="refund.requested",
+        ),
         Action(
             "immigration.eta_application",
             "immigration_eta",

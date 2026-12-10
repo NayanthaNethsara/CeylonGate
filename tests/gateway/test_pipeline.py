@@ -2,7 +2,7 @@ from cg_common.cache import get_cache
 from cg_gateway.db import get_database
 from cg_gateway.seed import reset_and_seed
 
-from tests.system import RUN, SLOT, Gateway, as_citizen, as_officer, guest_token
+from tests.system import RUN, SLOT, Gateway, as_citizen, as_officer, as_warden, guest_token
 
 HILL = ("cl_hillcountry_agent", "hillcountry-dev-secret")
 
@@ -191,7 +191,7 @@ async def test_permit_in_closed_block_is_refused(gateway: Gateway) -> None:
             "to_date": "2026-12-06",
             "reason": "flooding",
         },
-        actor=as_officer("stf_warden"),
+        actor=as_warden("stf_warden"),
     )
     closed = await gateway.internal(
         "POST",
@@ -273,6 +273,7 @@ async def test_metrics_and_mcp_tool_list(gateway: Gateway) -> None:
             "wildlife.book_permit",
             "wildlife.reschedule_permit",
             "wildlife.cancel_permit",
+            "wildlife.request_closure_refund",
         ]
     )
     token = await gateway.partner_token(*HILL)

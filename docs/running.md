@@ -170,11 +170,11 @@ Docker reads the same `.env` and `.env.hotel`. The web apps' `NEXT_PUBLIC_*` val
 
 ## Signing in with Asgardeo
 
-Local sign-in is for development. For the real demo, every user signs in through WSO2 Asgardeo:
+Local sign-in is for development. For the hosted demo, citizens and staff sign in through WSO2 Asgardeo (self-hosted deployments use ThunderID instead: [self-hosted.md](self-hosted.md#identity-thunderid)):
 
-1. In `.env`: `AUTH_PROVIDER=wso2`, the three `WSO2_*` URLs for your organisation, `WSO2_CEYLONGATE_CLIENT_ID`, `WSO2_STAFF_CLIENT_ID` and `WSO2_CINNAMON_CLIENT_ID` set to the Asgardeo application client IDs, `STAFF_MFA_REQUIRED=true`, and `HOTEL_AGENT_ID` set to Cinnamon's agent ID.
-2. In `.env`, for the web apps: `NEXT_PUBLIC_WSO2_BASE_URL` and the three `NEXT_PUBLIC_WSO2_*_CLIENT_ID` values (the same client IDs).
-3. In `.env.hotel`: `HOTEL_AUTH_PROVIDER=wso2`, `HOTEL_WSO2_BASE_URL`, `HOTEL_AGENT_ID` and `HOTEL_AGENT_SECRET`, and `HOTEL_WEB_CLIENT_ID` (the same value as `WSO2_CINNAMON_CLIENT_ID`).
+1. In `.env`: `AUTH_PROVIDER=wso2`, the three `WSO2_*` URLs for your organisation, `WSO2_CEYLONGATE_CLIENT_ID` and `WSO2_STAFF_CLIENT_ID` set to the Asgardeo application client IDs, `STAFF_MFA_REQUIRED=true`, and `HOTEL_AGENT_ID` set to Cinnamon's agent ID.
+2. In `.env`, for the CeylonGate web app: `NEXT_PUBLIC_WSO2_BASE_URL` and the two `NEXT_PUBLIC_WSO2_*_CLIENT_ID` values (the same client IDs).
+3. In `.env.hotel`, for the Cinnamon agent's own sign-in: `HOTEL_AUTH_PROVIDER=wso2`, `HOTEL_WSO2_BASE_URL`, `HOTEL_AGENT_ID` and `HOTEL_AGENT_SECRET`. Cinnamon's testers keep their own login (`HOTEL_DEMO_USERNAME`, `HOTEL_DEMO_PASSWORD`); Cinnamon is a demo partner and has no Asgardeo app.
 4. Restart every service and both web apps.
 
 The sign-in pages then send users to Asgardeo, and `/auth/demo-login` is switched off. Each person needs an Asgardeo account; staff need a second factor enrolled. The team's demo accounts and their password are kept in `docs/demo-users.md`, which is not committed.
@@ -186,15 +186,12 @@ If your `.env` is set up for Asgardeo and you want local sign-in for one session
 ```bash
 # Python services (paste in each terminal before make dev-*)
 export AUTH_PROVIDER=local STAFF_MFA_REQUIRED=false WSO2_STAFF_CLIENT_ID=
-export WSO2_CEYLONGATE_CLIENT_ID=ceylongate-web WSO2_CINNAMON_CLIENT_ID=cinnamon-web
+export WSO2_CEYLONGATE_CLIENT_ID=ceylongate-web
 export HOTEL_CLIENT_ID=cl_cinnamon_concierge_01 HOTEL_AGENT_ID=
 export HOTEL_AUTH_PROVIDER=local HOTEL_CLIENT_SECRET=cinnamon-dev-secret HOTEL_AGENT_SECRET=
-export HOTEL_WEB_CLIENT_ID=cinnamon-web
-export HOTEL_LOCAL_JWT_SECRET=$(grep -E '^LOCAL_JWT_SECRET=' .env | cut -d= -f2-)
 
-# Web apps (in the terminals for make dev-ceylongate and make dev-cinnamon)
+# CeylonGate web app (in the terminal for make dev-ceylongate)
 export NEXT_PUBLIC_WSO2_CEYLONGATE_CLIENT_ID= NEXT_PUBLIC_WSO2_STAFF_CLIENT_ID=
-export NEXT_PUBLIC_WSO2_CINNAMON_CLIENT_ID=
 ```
 
 Environment variables take precedence over the `.env` files for both the services and Vite. Run `make seed` afterwards: the seed stores Cinnamon's client ID, which differs between the two modes.
@@ -209,7 +206,7 @@ Environment variables take precedence over the `.env` files for both the service
 | "The identity server is not configured" when signing in | Asgardeo sign-in is half set up: the base URL is real but this audience has no client ID. Fill in every `NEXT_PUBLIC_WSO2_*_CLIENT_ID`, or blank them all for local sign-in |
 | Staff sign-in refused in local mode | `WSO2_STAFF_CLIENT_ID` is set, so staff tokens must come from the staff app. Leave it empty for local sign-in |
 | Cinnamon says the partner is pending, or calls fail with `PARTNER_PENDING` | Expected on fresh data. Sign in as `a.rajapaksha@ceylongate.gov.lk` → Partners → approve Cinnamon Life |
-| Cinnamon guest sign-in or token exchange refused | `WSO2_CINNAMON_CLIENT_ID` in `.env` must equal `HOTEL_WEB_CLIENT_ID` in `.env.hotel`, and `HOTEL_LOCAL_JWT_SECRET` must equal `LOCAL_JWT_SECRET` |
+| Cinnamon sign-in says it is not set up (503) | Set `HOTEL_DEMO_USERNAME` and `HOTEL_DEMO_PASSWORD` in `.env.hotel` and restart the hotel agent |
 | Citizen assistant says it is unavailable, or Command Box returns `SERVICE_UNAVAILABLE` | No `GOOGLE_API_KEY`, or the model is unreachable. See [AI features](#ai-features) |
 | A port is already in use | The Docker app containers are still running: `make down`, then `make infra-up` |
 | `make scenario` fails at step 1 | The data is not fresh (Cinnamon already approved). Run `make seed` and try again |

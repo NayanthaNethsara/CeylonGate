@@ -47,7 +47,7 @@ Retention windows are policy-controlled (`portal.policies`) via the two-person a
 
 ## 6. Cross-Border Data Transfers (Section 26)
 
-CeylonGate defaults to **`AI_STACK=self_hosted`**, keeping all LLM inference (`vllm`), speech-to-text (`gemma-audio` / `whisper`), safety classification (`shieldgemma`), text-to-speech (`espeak-ng`), and identity/MFA (`wso2-is`) inside government infrastructure so no citizen data crosses borders.
+CeylonGate defaults to **`AI_STACK=self_hosted`**, keeping all LLM inference (`vllm`), speech-to-text (`gemma-audio` / `whisper`), safety classification (`shieldgemma`), text-to-speech (`espeak-ng`), and identity/MFA (`thunderid`) inside government infrastructure so no citizen data crosses borders.
 
 When `AI_STACK=google` is enabled explicitly (as in `.env.example` and hosted demo environments), prompts are tokenized by `PiiVault` before reaching Gemini, and raw NIC/passport/booking records stay in the government PostgreSQL database. See [self-hosted.md](self-hosted.md) for the full service and residency matrix.
 

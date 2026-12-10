@@ -40,14 +40,12 @@ sequenceDiagram
   autonumber
   participant Guest as Guest
   participant Partner as Cinnamon Concierge & Fleet
-  participant IdP as WSO2 IdP
   participant GW as Gateway (11-Step Pipeline)
   participant Min as Ministry Adapters
   participant SOV as Sovereign Agent + Officer
 
   Guest->>Partner: Request trip (hotel + train + safari + ETA)
   Partner->>GW: MCP search trains & park slots
-  Partner->>IdP: Exchange guest + agent tokens (OBO)
   Partner->>GW: Request consent (seals passports into tokens)
   Guest->>GW: Approve consent on CeylonGate web
 
@@ -131,7 +129,7 @@ flowchart TB
     workers["Workers xN: PG Advisory Locks + Redis Consumer Groups"]
     data[("PostgreSQL 16 (Schemas gw, sbx, sov, portal) + Redis 7")]
     adapters["Typed Ministry Adapters (Sandboxes :8010 -> 1-to-1 Live API Swap)"]
-    ai["AI & IdP: Self-Hosted (--profile selfhost: vLLM Gemma 4, ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0) or Hosted Demo (Gemini API + Asgardeo)"]
+    ai["AI & IdP: Self-Hosted (--profile selfhost: vLLM Gemma 4, ShieldGemma, Whisper, eSpeak NG, ThunderID) or Hosted Demo (Gemini API + Asgardeo)"]
   end
 
   caddy --> web
@@ -147,5 +145,5 @@ flowchart TB
 | Reasoning & ADK Agents | `vLLM` serving `google/gemma-4-31b-it` in `gov-net`     | Gemini API (`gemma-4-31b-it` / Gemini Flash)                    |
 | Voice Input (STT)      | `google/gemma-4-e4b-it` + `faster-whisper-medium`       | Gemini API (`gemini-2.5-flash`)                                 |
 | Safety & Read-Aloud    | `google/shieldgemma-9b` + `espeak-ng`                   | Regex + optional Model Armor / Google Cloud TTS                 |
-| Identity & MFA         | Self-hosted `WSO2 Identity Server 7.0` (`wso2-is:9443`) | WSO2 Asgardeo Cloud                                             |
+| Identity & MFA         | Self-hosted `ThunderID` (`thunderid:8090`)               | WSO2 Asgardeo                                                   |
 | Cross-Border Egress    | Zero (all PII and inference stay in-country)            | Tokenized prompts only (`PiiVault` masks NICs/phones/passports) |

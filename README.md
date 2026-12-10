@@ -5,7 +5,7 @@ One safe front door to Sri Lanka's public services — making everyday governmen
 - **For private businesses (Dual ROI):** Licensed partners integrate once through open **MCP** tools (instant deterministic bookings, like a vending machine) and **A2A** workflows (complex human-in-the-loop approvals, like an office clerk), paying metered LKR fees to build seamless hybrid services without ever seeing raw citizen NIC or passport numbers.
 - **For citizens (`0 LKR` + `30%` quota reserve):** Citizens access the same gateway in **Sinhala, Tamil, English, and Singlish/Tanglish** via text or voice, with sealed one-tap confirmations, proactive disruption recovery, **Assist a Citizen** counter mode for non-digital users, and full PDPA privacy controls.
 - **For officers, admins & auditors:** Multilingual ADK Field Updates workflow, Officer MCP tools, Immigration/Wildlife Workbench with structured AI briefs and mandatory override notes, two-person policy governance, SHA-256 hash-chained audit verification, and privacy-suppressed `/impact` metrics.
-- **Open-source & sovereign by default (`AI_STACK=self_hosted`):** Designed to run entirely inside government infrastructure using open-weight **Gemma 4**, **ShieldGemma 9B**, **Faster-Whisper**, **eSpeak NG**, **vLLM**, and **WSO2 Identity Server 7.0** with zero cross-border data egress under Sri Lanka's **Personal Data Protection Act No. 9 of 2022 (PDPA)** (`AI_STACK=google` switches to Gemini API / Asgardeo Cloud for hosted demos).
+- **Open-source & sovereign by default (`AI_STACK=self_hosted`):** Designed to run entirely inside government infrastructure using open-weight **Gemma 4**, **ShieldGemma 9B**, **Faster-Whisper**, **eSpeak NG**, **vLLM**, and **ThunderID** (WSO2's open-source identity server) with zero cross-border data egress under Sri Lanka's **Personal Data Protection Act No. 9 of 2022 (PDPA)** (`AI_STACK=google` switches to Gemini API / Asgardeo for hosted demos).
 
 ## High-Level Architecture
 
@@ -25,7 +25,7 @@ flowchart LR
     sbx["Ministry Sandboxes :8010 (Railways, Wildlife, Immigration, Registry)"]
     pg[("PostgreSQL 16 (gw / sbx / sov / portal + Audit Chain)")]
     redis[("Redis 7 (Rate Limits, SSE, Streams)")]
-    ai["Self-Hosted AI & IdP: vLLM (Gemma 4), ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0"]
+    ai["Self-Hosted AI & IdP: vLLM (Gemma 4), ShieldGemma, Whisper, eSpeak NG, ThunderID"]
   end
 
   cweb --> hotel
@@ -53,7 +53,7 @@ See [docs/diagrams.md](docs/diagrams.md) for the overview and 4 focused technica
 | CeylonGate web | `3000` | `apps/ceylongate` | React 19 + Vite app for citizens, `/citizen/privacy`, consent approval, staff workbench, `/staff/updates`, `/staff/assist`, admin, auditor, partner portal, and public `/impact` |
 | Cinnamon web (demo) | `3001` | `apps/cinnamon-concierge` | React 19 + Vite hotel concierge and live vehicle-fleet portal with protocol trace |
 | PostgreSQL 16 & Redis 7 | `5432`, `6379` | `docker-compose.yml` | Isolated schemas (`gw`, `sbx`, `sov`, `portal`), advisory locks, rate limits, SSE replay, and transactional outbox streams (`cg.cases`, `cg.tasks`, `cg.notify`, `cg.dead`) |
-| Self-hosted AI & IdP | `8000-8003`, `9443` | `docker-compose.yml` (`--profile selfhost`) | `vLLM` (`gemma-4-31b-it`), `gemma-audio` (`gemma-4-e4b-it`), `faster-whisper-medium`, `shieldgemma-9b`, and `WSO2 Identity Server 7.0` |
+| Self-hosted AI & IdP | `8000-8003`, `8090` | `docker-compose.yml` (`--profile selfhost`) | `vLLM` (`gemma-4-31b-it`), `gemma-audio` (`gemma-4-e4b-it`), `faster-whisper-medium`, `shieldgemma-9b`, and `ThunderID` |
 
 ## Quickstart
 
@@ -114,7 +114,7 @@ docs/                      architecture, diagrams, PDPA compliance, self-hosted 
 - [Technical diagrams](docs/diagrams.md): Overview diagram plus 4 focused Mermaid.js views and the open-source vs. cloud sovereignty matrix
 - [Architecture](docs/architecture.md): components, trust boundaries, gateway pipeline, outbox streams, and main flows
 - [PDPA compliance](docs/pdpa.md): alignment with Sri Lanka's Personal Data Protection Act No. 9 of 2022
-- [Self-hosted deployment](docs/self-hosted.md): GPU sizing and data residency for `AI_STACK=self_hosted` (`vLLM`, Gemma 4, ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0)
+- [Self-hosted deployment](docs/self-hosted.md): GPU sizing and data residency for `AI_STACK=self_hosted` (`vLLM`, Gemma 4, ShieldGemma, Whisper, eSpeak NG, ThunderID)
 - [Running CeylonGate](docs/running.md) and [Demo users](docs/demo-users.md): local/Docker setup, seeded accounts, and Asgardeo configuration
 - [Demo video script](docs/demo-script.md) and [Verifying by hand](docs/verification.md): 2:35 DevFest highlight walkthrough and role-by-role manual checklist
 - [Multilingual evals](evals/README.md) and [Architecture review](docs/architecture-review.md): evaluation runner and engineering status

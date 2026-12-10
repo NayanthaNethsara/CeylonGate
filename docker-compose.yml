@@ -416,14 +416,13 @@ services:
     networks:
       - gov-net
 
-  wso2-is:
-    image: wso2/wso2is:7.0.0
+  # Self-hosted identity (OIDC, MFA, agent identities): https://thunderid.dev
+  thunderid:
+    image: ${THUNDERID_IMAGE:-ghcr.io/thunder-id/thunderid:latest}
     profiles: ["selfhost"]
     restart: unless-stopped
     ports:
-      - "9443:9443"
-    volumes:
-      - wso2_data:/home/wso2carbon/wso2is-7.0.0/repository/database
+      - "8090:8090"
     networks:
       - gov-net
       - edge-net
@@ -436,5 +435,4 @@ networks:
 volumes:
   postgres_gov_data:
   redis_data:
-  wso2_data:
   hotel_data:

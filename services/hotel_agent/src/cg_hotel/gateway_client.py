@@ -1,4 +1,6 @@
+import asyncio
 import json
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -20,6 +22,25 @@ def use_gateway_transport(
     global _transport, _mcp_client_factory
     _transport = transport
     _mcp_client_factory = mcp_client_factory
+    reset_token_cache()
+
+
+# The agent's own token, reused until shortly before it expires instead of fetched per call.
+_agent_token: tuple[str, float] | None = None
+_agent_token_lock = asyncio.Lock()
+TOKEN_EARLY_REFRESH_SECONDS = 60
+
+
+def reset_token_cache() -> None:
+    global _agent_token, _agent_token_lock
+    _agent_token = None
+    _agent_token_lock = asyncio.Lock()
+
+
+def _expires_at(body: dict[str, Any]) -> float:
+    lifetime = body.get("expires_in")
+    seconds = float(lifetime) if isinstance(lifetime, int | float) else 300.0
+    return time.monotonic() + max(0.0, seconds - TOKEN_EARLY_REFRESH_SECONDS)
 
 
 def _client(timeout: float | None = 30.0) -> httpx.AsyncClient:
@@ -55,7 +76,7 @@ OBO_SCOPES = (
 )
 
 
-async def _wso2_agent_token(settings: Any) -> str:
+async def _wso2_agent_token(settings: Any) -> dict[str, Any]:
     base_url = settings.wso2_base_url.rstrip("/")
     if not base_url:
         raise HotelError("UPSTREAM_ERROR", "WSO2_BASE_URL is required when AUTH_PROVIDER=wso2")
@@ -109,7 +130,7 @@ async def _wso2_agent_token(settings: Any) -> str:
                 },
             )
             _raise_from_response(token_resp)
-            return str(token_resp.json()["access_token"])
+            return dict(token_resp.json())
 
         response = await client.post(
             f"{base_url}/oauth2/token",
@@ -117,10 +138,25 @@ async def _wso2_agent_token(settings: Any) -> str:
             data={"grant_type": "client_credentials", "scope": OBO_SCOPES},
         )
         _raise_from_response(response)
-        return str(response.json()["access_token"])
+        return dict(response.json())
 
 
 async def agent_token() -> str:
+    global _agent_token
+    cached = _agent_token
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
+    async with _agent_token_lock:
+        cached = _agent_token
+        if cached and cached[1] > time.monotonic():
+            return cached[0]
+        body = await _fetch_agent_token()
+        token = str(body["access_token"])
+        _agent_token = (token, _expires_at(body))
+        return token
+
+
+async def _fetch_agent_token() -> dict[str, Any]:
     settings = get_settings()
     if settings.auth_provider == "wso2":
         return await _wso2_agent_token(settings)
@@ -134,7 +170,7 @@ async def agent_token() -> str:
             },
         )
         _raise_from_response(response)
-        return str(response.json()["access_token"])
+        return dict(response.json())
 
 
 async def obo_token(guest_token: str) -> str:

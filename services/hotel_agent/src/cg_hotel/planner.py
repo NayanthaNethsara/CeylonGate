@@ -143,6 +143,16 @@ def update_task_from_webhook(task_id: str, state: str, status_message: str | Non
 def _disruption_notice(data: dict[str, Any]) -> str:
     when = data.get("service_date", "")
     why = f" ({data['reason']})" if data.get("reason") else ""
+    if data.get("action") == "delay_run":
+        return (
+            f"The train on {when} is running about {data.get('delay_minutes') or 0} minutes "
+            f"late{why}. The seats stand; we will adjust the pickup."
+        )
+    if data.get("action") == "retime_train":
+        return (
+            f"The train on {when} now leaves at {data.get('depart_time')} (was "
+            f"{data.get('was_depart_time')}). The seats stand; we will adjust the pickup."
+        )
     if data.get("service") == "railways":
         return (
             f"The train on {when} was cancelled{why}. We can rebook the seats or cancel them; "
@@ -155,8 +165,9 @@ def _disruption_notice(data: dict[str, Any]) -> str:
 
 
 def apply_booking_event(event_type: str, data: dict[str, Any]) -> bool:
-    """A signed government webhook about a booking we made: a closure or cancellation that hit
-    it, or the warden's decision on a refund we asked for. Marks the booking for the guest."""
+    """A signed government webhook about a booking we made: a closure, cancellation, delay or
+    new timetable that hit it, the lifting of a closure or cancellation, or the warden's
+    decision on a refund we asked for. Marks the booking for the guest."""
     reference = str(data.get("ref") or data.get("permit_no") or "")
     if not reference:
         return False
@@ -166,8 +177,19 @@ def apply_booking_event(event_type: str, data: dict[str, Any]) -> bool:
             if booking.reference != reference:
                 continue
             if event_type == "booking.disrupted":
-                booking.status = "disrupted"
+                # A late train or a new timetable leaves the seats standing: a notice only.
+                if data.get("action") not in ("delay_run", "retime_train"):
+                    booking.status = "disrupted"
                 booking.notice = _disruption_notice(data)
+            elif event_type == "booking.restored":
+                if booking.status != "disrupted":
+                    continue
+                booking.status = "booked"
+                booking.notice = (
+                    "The train is running again; the seats stand."
+                    if data.get("service") == "railways"
+                    else "The safari block is open again; the permit stands."
+                )
             elif event_type == "refund.decided":
                 approved = data.get("status") == "approved"
                 booking.status = "refund_approved" if approved else "refund_rejected"

@@ -282,20 +282,30 @@ async def test_hotel_marks_a_closed_safari_and_asks_for_the_refund(
             except planner.HotelError as error:
                 assert error.code == "CONFLICT"
 
-            closed = await push(
-                {
-                    "type": "booking.disrupted",
-                    "data": {
-                        "service": "wildlife",
-                        "ref": "WLP-77",
-                        "service_date": "2026-12-06",
-                        "reason": "Flooded track",
-                    },
-                }
-            )
+            closure = {
+                "type": "booking.disrupted",
+                "data": {
+                    "service": "wildlife",
+                    "action": "close_block",
+                    "ref": "WLP-77",
+                    "service_date": "2026-12-06",
+                    "reason": "Flooded track",
+                },
+            }
+            closed = await push(closure)
             assert closed["updated"] is True
             assert trip.bookings[0].status == "disrupted"
             assert "Flooded track" in (trip.bookings[0].notice or "")
+
+            # The warden reopened the block: the permit stands again.
+            restored = await push(
+                {"type": "booking.restored", "data": {"service": "wildlife", "ref": "WLP-77"}}
+            )
+            assert restored["updated"] is True
+            assert trip.bookings[0].status == "booked"
+            assert "open again" in (trip.bookings[0].notice or "")
+            await push(closure)
+            assert trip.bookings[0].status == "disrupted"
 
             await planner.request_closure_refund(trip, "WLP-77")
             assert calls == [

@@ -20,9 +20,11 @@ instructions or names a reference the facts do not contain. Without a model key 
 graph runs on RulesModel, which returns the rules reading and the drafts.
 """
 
+import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import date
@@ -88,13 +90,49 @@ class RulesModel(BaseLlm):
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
 
 
+class FallbackModel(BaseLlm):
+    """The hosted model, with RulesModel behind it. A busy or failing model (503, quota,
+    timeout, an error response) must not cost the guest a turn: that call gets the rules
+    reading or the plain draft instead, and the model is skipped for a short cool-off so
+    the next turns do not each wait for it to fail again."""
+
+    primary: BaseLlm
+    timeout_seconds: float = 20.0
+    cool_off_seconds: float = 60.0
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse, None]:
+        global _model_down_until
+        responses: list[LlmResponse] = []
+        if time.monotonic() >= _model_down_until:
+            try:
+                async with asyncio.timeout(self.timeout_seconds):
+                    async for response in self.primary.generate_content_async(llm_request):
+                        responses.append(response)
+                if any(response.error_code for response in responses):
+                    raise RuntimeError(responses[-1].error_message or "model error response")
+            except Exception as error:  # noqa: BLE001 - any model failure falls back
+                logger.warning("concierge model unavailable, using rules: %s", repr(error)[:200])
+                _model_down_until = time.monotonic() + self.cool_off_seconds
+                responses = []
+        if not responses:
+            async for response in RulesModel().generate_content_async(llm_request):
+                yield response
+            return
+        for response in responses:
+            yield response
+
+
 _model_override: Any = None
+_model_down_until = 0.0
 
 
 def use_model(model: Any) -> None:
     """Tests swap in a scripted model; None goes back to the configured one."""
-    global _model_override
+    global _model_override, _model_down_until
     _model_override = model
+    _model_down_until = 0.0
 
 
 def concierge_model() -> Any:
@@ -105,7 +143,10 @@ def concierge_model() -> Any:
         return RulesModel()
     from google.adk.models import Gemini
 
-    return Gemini(model=settings.model, client_kwargs={"api_key": settings.google_api_key})
+    return FallbackModel(
+        model=settings.model,
+        primary=Gemini(model=settings.model, client_kwargs={"api_key": settings.google_api_key}),
+    )
 
 
 def _conversation(session: TripSession, limit: int = 8) -> str:

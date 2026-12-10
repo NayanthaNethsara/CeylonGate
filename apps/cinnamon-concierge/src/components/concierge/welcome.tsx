@@ -24,63 +24,56 @@ export function Welcome({
     onPickStarter(prompt);
   }
 
+  // Sized to the window height, like Gemini's and Claude's first screen: it never scrolls.
   return (
-    <div className="flex min-h-full flex-col items-center justify-center px-4 py-12 sm:px-8 sm:py-16">
-      <div className="flex w-full max-w-3xl animate-rise flex-col gap-10">
-        <div className="flex flex-col items-center gap-4 text-center">
+    <div className="flex h-full min-h-0 flex-col items-center justify-center px-4 py-[clamp(1rem,4dvh,3rem)] sm:px-8">
+      <div className="flex w-full max-w-3xl animate-rise flex-col gap-[clamp(1.25rem,4dvh,2.5rem)]">
+        <div className="flex flex-col items-center gap-[clamp(0.5rem,1.6dvh,1rem)] text-center">
           {name && (
             <p className="rounded-full bg-brand-soft px-4 py-1.5 text-sm font-medium text-brand-ink">
               Ayubowan, {name}
             </p>
           )}
-          <h1 className="max-w-[16ch] text-[clamp(2.4rem,1.6rem+3vw,4rem)] leading-[1.02] font-bold tracking-[-0.035em]">
+          <h1 className="max-w-[18ch] text-[clamp(1.9rem,min(5.2dvh,1.2rem+2.6vw),3.4rem)] leading-[1.04] font-bold tracking-[-0.035em]">
             Where in Sri Lanka shall we take you?
           </h1>
-          <p className="max-w-[54ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+          <p className="max-w-[54ch] text-[15px] leading-relaxed text-muted-foreground sm:text-base [@media(max-height:640px)]:hidden">
             Tell me roughly what you'd like. I'll ask a few questions, then plan Cinnamon hotels,
-            our drivers, the hill-country train, Yala safaris and your ETAs, and keep watching them
-            after you book.
+            our drivers, the hill-country train, Yala safaris and your ETAs.
           </p>
         </div>
 
         {composer}
 
-        <section aria-labelledby="starter-heading" className="flex flex-col gap-4">
-          <h2 id="starter-heading" className="text-2xl font-bold tracking-tight">
-            Start with one of these
-          </h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {starters.map((starter, index) => {
-              const Icon = starter.icon;
-              return (
-                <button
-                  key={starter.title}
-                  type="button"
-                  onClick={() => pick(starter.prompt)}
-                  style={{ animationDelay: `${150 + index * 80}ms` }}
-                  className="hotel-card group flex animate-rise flex-col gap-3 rounded-2xl p-5 text-left transition-transform duration-200 hover:-translate-y-0.5"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand-ink">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                      <ArrowRightIcon className="size-4" aria-hidden="true" />
-                    </span>
+        <section aria-label="Start with one of these" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {starters.map((starter, index) => {
+            const Icon = starter.icon;
+            return (
+              <button
+                key={starter.title}
+                type="button"
+                onClick={() => pick(starter.prompt)}
+                style={{ animationDelay: `${150 + index * 80}ms` }}
+                className="hotel-card group flex animate-rise flex-col gap-2 rounded-2xl p-4 text-left transition-transform duration-200 hover:-translate-y-0.5 max-md:[&:nth-child(n+2)]:hidden [@media(max-height:560px)]:hidden"
+              >
+                <span className="flex items-start gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink">
+                    <Icon className="size-4" aria-hidden="true" />
                   </span>
-                  <span className="text-lg leading-snug font-bold tracking-tight text-foreground">
+                  <span className="min-w-0 flex-1 text-[15px] leading-snug font-semibold text-foreground">
                     {starter.title}
                   </span>
-                  <span className="text-sm leading-relaxed text-muted-foreground">
-                    {starter.description}
-                  </span>
-                  <span className="mt-auto w-fit rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-                    {starter.tag}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  <ArrowRightIcon
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                  {starter.description}
+                </span>
+              </button>
+            );
+          })}
         </section>
       </div>
     </div>

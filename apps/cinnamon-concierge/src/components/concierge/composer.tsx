@@ -30,7 +30,7 @@ export function Composer({
       <form
         onSubmit={onSubmit}
         className={cn(
-          "hotel-card flex items-end gap-2 rounded-[2rem] p-2 pl-5 ring-1 ring-transparent transition-[box-shadow] focus-within:ring-brand/60",
+          "hotel-card flex items-end gap-2 rounded-3xl p-2 pl-5 ring-1 ring-transparent transition-[box-shadow] focus-within:ring-brand/60",
           variant === "hero" && "p-3 pl-7",
         )}
       >

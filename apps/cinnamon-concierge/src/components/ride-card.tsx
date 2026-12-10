@@ -51,7 +51,7 @@ export function RideCard({
         </p>
 
         {ride.train && (
-          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-rail/20 bg-svc-rail/5 p-3.5 text-xs sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-rail/20 bg-svc-rail/5 p-4 text-xs sm:grid-cols-4">
             <Fact label="Train" value={`${ride.train.train_no} ${ride.train.name}`} />
             <Fact label="Departs" value={ride.train.depart_time} />
             <Fact
@@ -67,7 +67,7 @@ export function RideCard({
         )}
 
         {ride.park && (
-          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-wildlife/20 bg-svc-wildlife/5 p-3.5 text-xs sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-svc-wildlife/20 bg-svc-wildlife/5 p-4 text-xs sm:grid-cols-3">
             <Fact label="Park" value={ride.park.park} />
             <Fact label="Block" value={ride.park.block_name} />
             <Fact label={`${ride.park.session} gate`} value={ride.park.gate_time} />
@@ -75,7 +75,7 @@ export function RideCard({
         )}
 
         {ride.status === "planned" && ride.dispatch_at && (
-          <p className="flex items-start gap-2.5 rounded-xl border border-dashed border-border bg-secondary/60 px-3.5 py-3 text-sm leading-relaxed">
+          <p className="flex items-start gap-2.5 rounded-xl border border-dashed border-border bg-secondary/60 px-4 py-3 text-sm leading-relaxed">
             <BotIcon className="mt-0.5 size-4 shrink-0 text-brand-ink" aria-hidden="true" />
             <span>
               Saved, not dispatched. The fleet agent re-checks the train or park and assigns a
@@ -84,7 +84,7 @@ export function RideCard({
           </p>
         )}
         {ride.driver && ride.status !== "planned" && ride.status !== "cancelled" && (
-          <p className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/8 px-3.5 py-3 text-sm">
+          <p className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/8 px-4 py-3 text-sm">
             <UserRoundIcon className="size-4 shrink-0 text-success" aria-hidden="true" />
             <span>
               <strong className="font-semibold">{ride.driver}</strong> · {ride.vehicle} ·{" "}
@@ -102,7 +102,7 @@ export function RideCard({
               {ride.changes.map((change, index) => (
                 <li
                   key={`${change.at}-${index}`}
-                  className="rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm"
+                  className="rounded-xl border border-warning/30 bg-warning/8 px-4 py-3 text-sm"
                 >
                   <span className="block text-xs text-muted-foreground">
                     {change.at} · {change.source}

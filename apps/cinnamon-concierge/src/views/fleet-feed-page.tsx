@@ -83,7 +83,7 @@ export function FleetFeedPage() {
                     : "absolute top-5 -left-6 size-[15px] rounded-full border-[3px] border-background bg-brand"
                 }
               />
-              <div className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-card p-4 sm:p-5">
+              <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-5 shadow-(--card-shadow)">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs text-muted-foreground tabular-nums">
                     {clock(event.received_at)}

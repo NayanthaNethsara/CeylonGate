@@ -114,7 +114,7 @@ export function LoginPage() {
       </section>
 
       <section className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="glass-card flex w-full max-w-md animate-rise flex-col gap-7 rounded-[2rem] p-7 text-[#fffaf6] sm:p-9">
+        <div className="glass-card flex w-full max-w-md animate-rise flex-col gap-7 rounded-3xl p-7 text-[#fffaf6] sm:p-9">
           <div className="flex flex-col gap-3">
             <Wordmark className="text-3xl lg:hidden" />
             <h2 className="text-3xl font-bold tracking-[-0.03em] text-[#fffaf6]">Welcome back</h2>

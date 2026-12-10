@@ -124,10 +124,11 @@ function Shell({
   };
 
   return (
-    <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-sidebar">
+    <div className="relative isolate flex h-dvh min-h-0 w-full overflow-hidden">
+      <div className="app-backdrop" aria-hidden="true" />
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
       >
         Skip to main content
       </a>
@@ -135,7 +136,7 @@ function Shell({
       <aside
         aria-label="Sidebar"
         className={cn(
-          "hidden shrink-0 bg-sidebar transition-[width] duration-300 ease-out lg:block",
+          "hidden shrink-0 transition-[width] duration-300 ease-out lg:block",
           collapsed ? "w-[72px]" : "w-72",
         )}
       >
@@ -143,7 +144,7 @@ function Shell({
       </aside>
 
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
-        <SheetContent side="left" title="Navigation" className="bg-sidebar">
+        <SheetContent side="left" title="Navigation" className="bg-popover">
           <AppSidebar
             {...sidebarProps}
             onNavigate={() => setNavOpen(false)}
@@ -152,7 +153,7 @@ function Shell({
         </SheetContent>
       </Sheet>
 
-      <div className="peach-stage flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:my-2 lg:mr-2 lg:rounded-[1.75rem] lg:shadow-[0_1px_3px_rgb(120_60_30/0.08)]">
+      <div className="peach-stage flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:my-2 lg:mr-2 lg:rounded-3xl">
         <header className="flex h-14 shrink-0 items-center gap-2 px-3 lg:hidden">
           <Button
             type="button"

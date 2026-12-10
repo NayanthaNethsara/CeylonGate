@@ -60,13 +60,15 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
 
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* One iOS-style corner ladder. Each level sits inside the next with about 6px of padding,
+     so nested corners stay concentric: tag 10, tile 16, card 22, panel 28. */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-3xl: 28px;
+  --radius-4xl: 34px;
 
   --animate-dot: dot-pulse 1.2s ease-in-out infinite;
   --animate-rise: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -120,63 +122,66 @@
   --radius: 0.875rem;
   --target-size: 24px;
 
-  /* Peach and cream hotel light (from the Bayt Travel reference), never white. */
-  --background: #fbede3;
-  --foreground: #1c1714;
-  --surface: #f3cfb7;
-  --card: #fffaf6;
-  --card-foreground: #1c1714;
-  --popover: #fffaf6;
-  --popover-foreground: #1c1714;
-  /* Primary action is ink, like the reference's black play button. */
-  --primary: #1c1714;
-  --primary-foreground: #fffaf6;
-  --brand: #c46a3c;
-  --brand-soft: rgb(196 106 60 / 0.13);
-  --brand-ink: #9a4a22;
-  --secondary: #f6e4d7;
-  --secondary-foreground: #2a201b;
-  --muted: #f6e4d7;
-  --muted-foreground: #5e4a3f;
-  --accent: #f3dccb;
-  --accent-foreground: #1c1714;
-  --destructive: #b3261e;
-  --success: #2f6b3a;
-  --warning: #8a5400;
-  --identity: #9a4a22;
-  --identity-accent: #9a4a22;
-  --guest: #1c1714;
-  --guest-foreground: #fffaf6;
-  --border: #ebd3c2;
-  --input: #e3c5b1;
-  --ring: #c46a3c;
+  /* Liquid glass at dusk: ivory text on frosted panels over the blurred hill-country photo,
+     with one copper accent. Matches the sign-in page. */
+  --background: #17120f;
+  --foreground: #fffaf6;
+  --surface: rgb(255 255 255 / 0.06);
+  --card: rgb(255 255 255 / 0.09);
+  --card-foreground: #fffaf6;
+  /* Menus and dialogs stay nearly solid so text over them always reads. */
+  --popover: rgb(34 27 23 / 0.96);
+  --popover-foreground: #fffaf6;
+  /* Primary action is an ivory pill, like the sign-in button. */
+  --primary: #fffaf6;
+  --primary-foreground: #1c1714;
+  --brand: #e8a274;
+  --brand-soft: rgb(232 162 116 / 0.18);
+  --brand-ink: #f3c39a;
+  --secondary: rgb(255 255 255 / 0.1);
+  --secondary-foreground: #fffaf6;
+  --muted: rgb(255 255 255 / 0.08);
+  --muted-foreground: rgb(255 250 246 / 0.68);
+  --accent: rgb(255 255 255 / 0.14);
+  --accent-foreground: #fffaf6;
+  --destructive: #ff8f85;
+  --success: #93deaa;
+  --warning: #f4c56f;
+  --identity: #f3c39a;
+  --identity-accent: #f3c39a;
+  /* The guest's own messages: a bright glass bubble. */
+  --guest: rgb(255 250 246 / 0.9);
+  --guest-foreground: #1c1714;
+  --border: rgb(255 255 255 / 0.14);
+  --input: rgb(255 255 255 / 0.22);
+  --ring: #f3c39a;
 
-  --svc-hotel: #9a4a22;
-  --svc-rail: #9a4a22;
-  --svc-wildlife: #9a4a22;
-  --svc-immigration: #9a4a22;
-  --svc-fleet: #9a4a22;
+  --svc-hotel: #f3c39a;
+  --svc-rail: #f3c39a;
+  --svc-wildlife: #f3c39a;
+  --svc-immigration: #f3c39a;
+  --svc-fleet: #f3c39a;
 
-  --wash-top: #f5d3bc;
-  --wash-bottom: #fbede3;
-  --card-shadow: 0 1px 2px rgb(120 60 30 / 0.06), 0 18px 40px -20px rgb(120 60 30 / 0.28);
+  --glass-blur: blur(26px) saturate(165%);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(255 255 255 / 0.04);
+  --card-shadow: var(--glass-edge), 0 24px 60px -28px rgb(0 0 0 / 0.6);
 
-  --chart-1: #c46a3c;
-  --chart-2: #1c1714;
-  --chart-3: #2f6b3a;
-  --chart-4: #8a5400;
-  --chart-5: #b3261e;
+  --chart-1: #e8a274;
+  --chart-2: #fffaf6;
+  --chart-3: #93deaa;
+  --chart-4: #f4c56f;
+  --chart-5: #ff8f85;
 
-  --sidebar: #f3cfb7;
-  --sidebar-foreground: #1c1714;
-  --sidebar-primary: #1c1714;
-  --sidebar-primary-foreground: #fffaf6;
-  --sidebar-accent: rgb(255 250 246 / 0.75);
-  --sidebar-accent-foreground: #1c1714;
-  --sidebar-border: rgb(94 74 63 / 0.16);
-  --sidebar-ring: #c46a3c;
+  --sidebar: rgb(18 14 12 / 0.3);
+  --sidebar-foreground: #fffaf6;
+  --sidebar-primary: #fffaf6;
+  --sidebar-primary-foreground: #1c1714;
+  --sidebar-accent: rgb(255 255 255 / 0.14);
+  --sidebar-accent-foreground: #fffaf6;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #f3c39a;
 
-  color-scheme: light;
+  color-scheme: dark;
   accent-color: var(--brand);
 }
 
@@ -232,11 +237,55 @@
 }
 
 @layer components {
-  /* Peach-to-cream wash, the reference's warm hotel light. */
-  .peach-stage {
+  /* Inside the app: a dark, warm gradient (the photo is only for sign-in). A low copper glow
+     from the lower right, a faint amber one from the top left, on deep cocoa. */
+  .app-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
     background:
-      radial-gradient(120% 70% at 70% -10%, var(--wash-top), transparent 70%),
-      linear-gradient(to bottom, var(--wash-top), var(--wash-bottom) 55%);
+      radial-gradient(70% 60% at 100% 100%, rgb(196 106 60 / 0.22), transparent 70%),
+      radial-gradient(55% 45% at 0% 0%, rgb(232 162 116 / 0.1), transparent 70%),
+      radial-gradient(90% 70% at 50% 120%, rgb(120 52 24 / 0.25), transparent 75%),
+      linear-gradient(165deg, #201814 0%, #17110e 45%, #120d0b 100%);
+    pointer-events: none;
+  }
+
+  /* The main panel: one rounded sheet of glass beside the sidebar, the height of the window. */
+  .peach-stage {
+    background: linear-gradient(170deg, rgb(255 244 236 / 0.085), rgb(255 244 236 / 0.045));
+    border: 1px solid rgb(255 255 255 / 0.13);
+    box-shadow: var(--glass-edge), 0 30px 80px -30px rgb(0 0 0 / 0.55);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+
+  /* The trip bar over the conversation: frosted, so messages blur as they pass under it. */
+  .glass-bar {
+    background: rgb(23 18 15 / 0.55);
+    border-bottom: 1px solid var(--border);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+
+  /* Behind the composer: messages fade and blur out instead of meeting a hard edge. */
+  .composer-dock {
+    background: linear-gradient(to bottom, transparent, rgb(22 17 14 / 0.82) 45%);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
+    mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
+  }
+
+  /* The docked composer is solid enough that messages never read through what you type. */
+  .composer-dock .hotel-card {
+    background: rgb(40 31 26 / 0.94);
+  }
+
+  /* The journey beside the chat: a full-height column of glass, like Claude's side panel. */
+  .glass-column {
+    background: rgb(255 255 255 / 0.03);
+    border-left: 1px solid var(--border);
   }
 
   /* Sign-in hero: ink with a low copper sun, the brand mark's light. */
@@ -282,10 +331,20 @@
     box-shadow: 0 0 0 3px rgb(255 255 255 / 0.18);
   }
 
-  /* Ivory card with soft warm shadow, like the reference's search pill. */
-  .hotel-card {
+  /* Frosted card on the glass panel. */
+  .hotel-card,
+  [data-slot="card"] {
     background: var(--card);
+    border: 1px solid var(--border);
     box-shadow: var(--card-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+  [data-slot="popover-content"],
+  [data-slot="dialog-content"],
+  [data-slot="sheet-content"] {
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(30px) saturate(160%);
   }
 }
 

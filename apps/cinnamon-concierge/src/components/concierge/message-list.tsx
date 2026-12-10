@@ -87,7 +87,7 @@ function UpdateCard({ message }: { message: TripMessage }) {
       <article
         aria-label={`Update from ${message.source ?? "the concierge"}`}
         className={cn(
-          "hotel-card flex w-full max-w-2xl gap-3.5 rounded-2xl border-l-4 p-4",
+          "hotel-card flex w-full max-w-2xl gap-3 rounded-2xl border-l-4 p-5",
           warning
             ? "border-warning"
             : message.tone === "success"
@@ -145,7 +145,7 @@ export function MessageList({
         if (message.role === "guest") {
           return (
             <div key={`${message.at}-${index}`} className="flex animate-rise justify-end">
-              <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-guest px-4.5 py-3 text-guest-foreground sm:max-w-xl">
+              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-guest px-4.5 py-3 text-guest-foreground sm:max-w-xl">
                 <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</p>
               </div>
             </div>
@@ -188,7 +188,7 @@ export function MessageList({
       })}
       {pendingMessage && (
         <div className="flex animate-rise justify-end">
-          <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-guest px-4.5 py-3 text-guest-foreground opacity-80 sm:max-w-xl">
+          <div className="max-w-[85%] rounded-2xl rounded-br-md bg-guest px-4.5 py-3 text-guest-foreground opacity-80 sm:max-w-xl">
             <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{pendingMessage}</p>
           </div>
         </div>

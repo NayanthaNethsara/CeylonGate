@@ -1,9 +1,12 @@
+import { useState, type FormEvent } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChoiceToggle } from "@/components/choice-toggle";
 import { SectionCard } from "@/components/section-card";
 import { Note } from "@/components/typography";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -38,6 +41,7 @@ import {
 import type { LoadPoint, Suggestion, TrainOption } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
 import { useAddCarriage, useDecideSuggestion, useSetTrainStatus } from "@/lib/queries";
+import { ChangeEffectNote } from "@/views/staff/change-effect-note";
 
 function LoadChart({
   trainNo,
@@ -114,6 +118,24 @@ function RunControls({
   const { t, formatDate, localizeApiError } = useI18n();
   const addCarriage = useAddCarriage();
   const setTrainStatus = useSetTrainStatus();
+  // A cancellation reaches everyone holding a seat, so it is confirmed with a public reason.
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+
+  function confirmCancel(event: FormEvent) {
+    event.preventDefault();
+    if (!cancelling) return;
+    setTrainStatus.mutate(
+      {
+        trainNo,
+        status: "cancelled",
+        date_from: cancelling,
+        date_to: cancelling,
+        reason: reason.trim(),
+      },
+      { onSuccess: () => setCancelling(null) },
+    );
+  }
 
   return (
     <SectionCard
@@ -126,6 +148,41 @@ function RunControls({
             {localizeApiError(addCarriage.error ?? setTrainStatus.error)}
           </AlertDescription>
         </Alert>
+      )}
+      {cancelling && (
+        <form
+          onSubmit={confirmCancel}
+          className="mb-4 flex flex-col gap-3 border border-destructive/40 bg-destructive/5 p-4"
+        >
+          <p className="text-sm font-medium text-foreground">
+            {t("staff.railways.cancelRunTitle", { train: trainNo, date: formatDate(cancelling) })}
+          </p>
+          <Field className="max-w-md">
+            <FieldLabel htmlFor="run-cancel-reason">{t("staff.park.publicReason")}</FieldLabel>
+            <Input
+              id="run-cancel-reason"
+              required
+              autoFocus
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder={t("staff.railways.cancelReasonPlaceholder")}
+            />
+          </Field>
+          <ChangeEffectNote target={trainNo} from={cancelling} to={cancelling} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              size="sm"
+              variant="destructive"
+              disabled={setTrainStatus.isPending || !reason.trim()}
+            >
+              {t("staff.railways.confirmCancelRun")}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setCancelling(null)}>
+              {t("staff.railways.keepRunning")}
+            </Button>
+          </div>
+        </form>
       )}
       {points.length > 0 ? (
         <Table className="min-w-190">
@@ -149,18 +206,20 @@ function RunControls({
               return (
                 <TableRow key={point.run_id}>
                   <TableCell className="text-foreground">{formatDate(point.date)}</TableCell>
-                  <TableCell className="flex items-center gap-2">
-                    <span className="font-mono text-xs">{point.run_id}</span>
-                    {cancelled && (
-                      <Badge variant="destructive">{t("staff.status.cancelled")}</Badge>
-                    )}
-                    {delayed && (
-                      <Badge variant="outline">
-                        {t("staff.status.delayedMinutes", {
-                          minutes: point.delay_minutes ?? 0,
-                        })}
-                      </Badge>
-                    )}
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs">{point.run_id}</span>
+                      {cancelled && (
+                        <Badge variant="destructive">{t("staff.status.cancelled")}</Badge>
+                      )}
+                      {delayed && (
+                        <Badge variant="outline">
+                          {t("staff.status.delayedMinutes", {
+                            minutes: point.delay_minutes ?? 0,
+                          })}
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {point.fare_lkr.toLocaleString()}
@@ -195,15 +254,19 @@ function RunControls({
                         size="sm"
                         variant={cancelled || delayed ? "outline" : "ghost"}
                         disabled={setTrainStatus.isPending}
-                        onClick={() =>
-                          setTrainStatus.mutate({
-                            trainNo,
-                            status: cancelled || delayed ? "running" : "cancelled",
-                            date_from: point.date,
-                            date_to: point.date,
-                            reason: cancelled || delayed ? undefined : "Operational adjustment",
-                          })
-                        }
+                        onClick={() => {
+                          if (cancelled || delayed) {
+                            setTrainStatus.mutate({
+                              trainNo,
+                              status: "running",
+                              date_from: point.date,
+                              date_to: point.date,
+                            });
+                            return;
+                          }
+                          setReason("");
+                          setCancelling(point.date);
+                        }}
                       >
                         {cancelled || delayed
                           ? t("staff.railways.restore")

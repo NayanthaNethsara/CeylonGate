@@ -1379,3 +1379,28 @@ export const si = {
   "staff.activity.loading": "ඔබගේ ක්‍රියාකාරකම් පූරණය වෙමින්…",
   "staff.activity.empty": "ඔබට තවම සටහන් වූ ක්‍රියා නැත.",
 } satisfies Record<TranslationKey, string>;
+  "staff.effect.loading": "මෙය කාටද බලපාන්නේ දැයි පරීක්ෂා කරමින්…",
+  "staff.effect.none": "මෙම දිනවල CeylonGate හරහා වෙන්කළ අය නැත; කිසිවෙකුට දැනුම් දීමට අවශ්‍ය නැත.",
+  "staff.effect.some":
+    "මෙම දිනවල වෙන්කිරීම් {total}ක් ඇත (හවුල්කරුවන් හරහා {partner}, පුරවැසියන් {citizen}). ඔබ තහවුරු කළ විට එක් එක් හිමිකරුට දැනුම් දෙනු ලැබේ.",
+  "staff.park.holdersTold": " (බලපත්‍ර හිමියන් {total}කට දැනුම් දුන්නා)",
+  "staff.railways.cancelRunTitle": "{date} දින {train} දුම්රිය අවලංගු කරන්නද?",
+  "staff.railways.cancelReasonPlaceholder": "මාර්ග අලුත්වැඩියාව",
+  "staff.railways.confirmCancelRun": "මෙම ගමන අවලංගු කරන්න",
+  "staff.railways.keepRunning": "ධාවනය තබන්න",
+  "staff.workbench.titlePermits": "කණ්ඩායම් සෆාරි ඉල්ලීම්",
+  "staff.workbench.descriptionPermits":
+    "පාලකයෙකු අවශ්‍ය ඔබගේ උද්‍යානයේ ඉල්ලීම්. සෑම එකක්ම AI සාරාංශයක් සමඟ පැමිණේ; ඔබ තීරණය කරයි, ඉල්ලුම්කරුට දැනුම් දෙනු ලැබේ.",
+  "staff.workbench.titleEta": "ETA නඩු",
+  "staff.workbench.descriptionEta":
+    "නීතියකින් සලකුණු කළ අයදුම්පත්. සෑම එකක්ම AI සාරාංශයක් සමඟ පැමිණේ; ඔබ එක් එක් සංචාරකයා සඳහා තීරණය කරයි, අයදුම්කරුට දැනුම් දෙනු ලැබේ.",
+  "staff.workbench.nothingToDecide": "දැනට තීරණය කිරීමට කිසිවක් නැත. නව නඩු ඔබගේ ලිපි පෙට්ටියටද පැමිණේ.",
+  "staff.work.stat.refundsPending": "තීරණය කළ යුතු මුදල් ආපසු ගෙවීම්",
+  "staff.work.stat.runsDisrupted": "අද ප්‍රමාද හෝ අවලංගු",
+  "staff.work.stat.capacitySuggestions": "මැදිරි යෝජනා",
+  "staff.work.stat.casesWaiting": "බලාපොරොත්තුවෙන් ඇති නඩු",
+  "staff.work.stat.casesOverdue": "කල් ඉකුත් වූ නඩු",
+  "staff.work.stat.partnerApplications": "හවුල්කරු අයදුම්පත්",
+  "staff.work.stat.policyChanges": "අපේක්ෂිත ප්‍රතිපත්ති වෙනස්කම්",
+  "staff.activity.showLookups": "සෙවීම් පෙන්වන්න",
+  "staff.activity.lookupsHidden": "පුරවැසියන්ට උදව් කරන අතරතුර කළ සෙවීම් සඟවා ඇත.",

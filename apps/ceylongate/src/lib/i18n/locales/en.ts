@@ -1416,3 +1416,30 @@ export const en = {
   "staff.activity.loading": "Loading your activity…",
   "staff.activity.empty": "You have no recorded actions yet.",
 } as const;
+  "staff.effect.loading": "Checking who this reaches…",
+  "staff.effect.none":
+    "No one booked through CeylonGate on these dates, so no one needs to be told.",
+  "staff.effect.some":
+    "{total} bookings on these dates ({partner} through partners, {citizen} by citizens). Each holder is told when you confirm.",
+  "staff.park.holdersTold": " ({total} permit holders told)",
+  "staff.railways.cancelRunTitle": "Cancel train {train} on {date}?",
+  "staff.railways.cancelReasonPlaceholder": "Track repairs",
+  "staff.railways.confirmCancelRun": "Cancel this run",
+  "staff.railways.keepRunning": "Keep it running",
+  "staff.workbench.titlePermits": "Group safari requests",
+  "staff.workbench.descriptionPermits":
+    "Requests for your park that need a warden. Each one comes with an AI brief; you decide, and the requester is told.",
+  "staff.workbench.titleEta": "ETA cases",
+  "staff.workbench.descriptionEta":
+    "Applications a rule flagged. Each one comes with an AI brief; you decide per traveller, and the applicant is told.",
+  "staff.workbench.nothingToDecide":
+    "Nothing to decide right now. New cases also arrive in your inbox.",
+  "staff.work.stat.refundsPending": "Refunds to decide",
+  "staff.work.stat.runsDisrupted": "Delayed or cancelled today",
+  "staff.work.stat.capacitySuggestions": "Carriage suggestions",
+  "staff.work.stat.casesWaiting": "Cases waiting",
+  "staff.work.stat.casesOverdue": "Cases overdue",
+  "staff.work.stat.partnerApplications": "Partner applications",
+  "staff.work.stat.policyChanges": "Policy changes pending",
+  "staff.activity.showLookups": "Show look-ups",
+  "staff.activity.lookupsHidden": "Look-ups made while helping citizens are hidden.",

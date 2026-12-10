@@ -329,6 +329,9 @@ export type StaffNotification = {
 export type AssistedReceipt = {
   receipt_id: string;
   reference: string;
+/** The bookings a closure, cancellation or delay would reach, by channel. */
+export type ChangeEffect = { total: number; partner: number; citizen: number };
+
   status: string;
   officer_name: string;
   office_id: string;

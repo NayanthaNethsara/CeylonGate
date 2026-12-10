@@ -1425,3 +1425,30 @@ export const ta = {
   "staff.activity.loading": "உங்கள் செயல்பாடுகள் ஏற்றப்படுகின்றன…",
   "staff.activity.empty": "இதுவரை பதிவான செயல்கள் இல்லை.",
 } satisfies Record<TranslationKey, string>;
+  "staff.effect.loading": "இது யாரைச் சென்றடையும் என்று சரிபார்க்கிறது…",
+  "staff.effect.none":
+    "இந்தத் தேதிகளில் CeylonGate வழியாக யாரும் முன்பதிவு செய்யவில்லை; யாருக்கும் தெரிவிக்கத் தேவையில்லை.",
+  "staff.effect.some":
+    "இந்தத் தேதிகளில் {total} முன்பதிவுகள் உள்ளன (கூட்டாளர்கள் மூலம் {partner}, குடிமக்கள் {citizen}). நீங்கள் உறுதிப்படுத்தும்போது ஒவ்வொரு உரிமையாளருக்கும் தெரிவிக்கப்படும்.",
+  "staff.park.holdersTold": " ({total} அனுமதி உரிமையாளர்களுக்குத் தெரிவிக்கப்பட்டது)",
+  "staff.railways.cancelRunTitle": "{date} அன்று {train} ரயிலை ரத்து செய்யவா?",
+  "staff.railways.cancelReasonPlaceholder": "தண்டவாளப் பழுதுபார்ப்பு",
+  "staff.railways.confirmCancelRun": "இந்தப் பயணத்தை ரத்து செய்",
+  "staff.railways.keepRunning": "இயங்க விடு",
+  "staff.workbench.titlePermits": "குழு சஃபாரி கோரிக்கைகள்",
+  "staff.workbench.descriptionPermits":
+    "காப்பாளர் தேவைப்படும் உங்கள் பூங்காவின் கோரிக்கைகள். ஒவ்வொன்றும் AI சுருக்கத்துடன் வருகிறது; நீங்கள் முடிவு செய்கிறீர்கள், கோரியவருக்குத் தெரிவிக்கப்படும்.",
+  "staff.workbench.titleEta": "ETA வழக்குகள்",
+  "staff.workbench.descriptionEta":
+    "விதியால் குறிக்கப்பட்ட விண்ணப்பங்கள். ஒவ்வொன்றும் AI சுருக்கத்துடன் வருகிறது; ஒவ்வொரு பயணிக்கும் நீங்கள் முடிவு செய்கிறீர்கள், விண்ணப்பதாரருக்குத் தெரிவிக்கப்படும்.",
+  "staff.workbench.nothingToDecide":
+    "இப்போது முடிவு செய்ய எதுவும் இல்லை. புதிய வழக்குகள் உங்கள் உள்பெட்டிக்கும் வரும்.",
+  "staff.work.stat.refundsPending": "முடிவு செய்ய வேண்டிய பணத்திரும்பல்கள்",
+  "staff.work.stat.runsDisrupted": "இன்று தாமதம் அல்லது ரத்து",
+  "staff.work.stat.capacitySuggestions": "பெட்டி பரிந்துரைகள்",
+  "staff.work.stat.casesWaiting": "காத்திருக்கும் வழக்குகள்",
+  "staff.work.stat.casesOverdue": "காலம் கடந்த வழக்குகள்",
+  "staff.work.stat.partnerApplications": "கூட்டாளர் விண்ணப்பங்கள்",
+  "staff.work.stat.policyChanges": "நிலுவையில் உள்ள கொள்கை மாற்றங்கள்",
+  "staff.activity.showLookups": "தேடல்களைக் காட்டு",
+  "staff.activity.lookupsHidden": "குடிமக்களுக்கு உதவும்போது செய்த தேடல்கள் மறைக்கப்பட்டுள்ளன.",

@@ -279,3 +279,81 @@ async def test_a_group_safari_reaches_only_the_wardens_of_its_park(gateway: Gate
     assert [row.staff_id for row in rows] == ["stf_perera"]
     [item] = await inbox(gateway, YALA_WARDEN)
     assert item["link"] == "/staff/workbench?case=case_test"
+
+
+async def test_a_warden_decision_is_on_the_record_under_their_name(gateway: Gateway) -> None:
+    """The decision is the officer's, so the audit chain names the officer, not the agent: it
+    shows in their own activity and in the auditor's views."""
+    citizen = await gateway.citizen(NIC)
+    created = await gateway.portal.post(
+        "/citizen/wildlife/group-requests",
+        json={"block_id": "yala-b1", "date": "2026-12-06", "jeeps": 3, "preferred_start": "06:00"},
+        headers=citizen,
+    )
+    assert created.status_code == 200, created.text
+    warden = await gateway.staff(YALA_WARDEN)
+    [case] = (await gateway.portal.get("/workbench/cases", headers=warden)).json()
+    decided = await gateway.portal.post(
+        f"/workbench/cases/{case['id']}/decision", headers=warden, json={"decision": "approve"}
+    )
+    assert decided.status_code == 200, decided.text
+    await gateway.deliver_events()
+
+    mine = (await gateway.portal.get("/auditor/audit?limit=100", headers=warden)).json()
+    row = next(entry for entry in mine if entry["action"] == "case.decided")
+    assert row["resource"] == case["id"]
+    assert row["details"]["decision"] == "approve" and row["details"]["override"] is False
+
+
+async def test_my_work_shows_the_figures_for_each_role(gateway: Gateway) -> None:
+    async def keys(email: str) -> list[str]:
+        summary = await gateway.portal.get("/home/summary", headers=await gateway.staff(email))
+        assert summary.status_code == 200, summary.text
+        return [stat["key"] for stat in summary.json()["stats"]]
+
+    assert await keys(YALA_WARDEN) == [
+        "tasks_waiting",
+        "bookings_today",
+        "active_closures",
+        "refunds_pending",
+    ]
+    assert await keys("n.wickramasinghe@railway.gov.lk") == [
+        "tasks_waiting",
+        "bookings_today",
+        "runs_disrupted_today",
+        "capacity_suggestions",
+    ]
+    assert await keys("r.jayasinghe@immigration.gov.lk") == [
+        "tasks_waiting",
+        "cases_waiting",
+        "decided_by_policy",
+        "cases_overdue",
+    ]
+    assert await keys(ADMIN) == ["tasks_waiting", "partner_applications", "policy_changes"]
+
+
+async def test_officers_see_who_a_change_reaches_before_confirming(gateway: Gateway) -> None:
+    await udawalawe_warden(gateway)
+    await book_permit(gateway)
+    await book_seat(gateway)
+    warden = await gateway.staff(YALA_WARDEN)
+    effect = await gateway.portal.get(
+        "/command-box/effect?target=yala-b5&date_from=2026-12-06", headers=warden
+    )
+    assert effect.status_code == 200, effect.text
+    assert effect.json()["citizen"] == 1
+    other = await gateway.portal.get(
+        "/command-box/effect?target=yala-b5&date_from=2026-12-06",
+        headers=await gateway.staff(UDAWALAWE_WARDEN),
+    )
+    assert other.status_code == 403
+    train = await gateway.portal.get(
+        f"/command-box/effect?target={TRAIN}&date_from=2026-12-05",
+        headers=await gateway.staff("n.wickramasinghe@railway.gov.lk"),
+    )
+    assert train.status_code == 200 and train.json()["citizen"] == 1
+    assert (
+        await gateway.portal.get(
+            f"/command-box/effect?target={TRAIN}&date_from=2026-12-05", headers=warden
+        )
+    ).status_code == 403

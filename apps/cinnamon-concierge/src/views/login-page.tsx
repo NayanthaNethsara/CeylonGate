@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import {
+  ArrowUpRightIcon,
   BedDoubleIcon,
   CarFrontIcon,
   KeyRoundIcon,
@@ -33,6 +34,9 @@ const PROMISES: { icon: LucideIcon; title: string; body: string }[] = [
     body: "Our fleet agent confirms each ride near the day and moves it if a train runs late.",
   },
 ];
+
+/** The government gateway this demo partner runs on, linked so demo visitors can find it. */
+const CEYLONGATE_DEMO_URL = "https://ceylongate.thekade.tech";
 
 function safeNext(raw: string | null): string {
   return raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/login")
@@ -122,6 +126,21 @@ export function LoginPage() {
               Sign in to plan, hold and book your trip. Your plans and live updates wait here for
               you.
             </p>
+            <a
+              href={CEYLONGATE_DEMO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex items-center gap-2 self-start rounded-full bg-white/8 py-1 pr-3 pl-1 text-sm ring-1 ring-white/15 transition-colors hover:bg-white/12 hover:ring-white/30"
+            >
+              <span className="rounded-full bg-[#fffaf6] px-2 py-0.5 text-xs font-medium text-[#1c1714]">
+                Demo gateway
+              </span>
+              <span className="font-medium text-[#fffaf6]">Open CeylonGate</span>
+              <ArrowUpRightIcon
+                className="size-3.5 text-[#fffaf6]/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                aria-hidden="true"
+              />
+            </a>
           </div>
 
           {error && (

@@ -186,6 +186,8 @@ export const ta = {
   "login.heroTitle": "இலங்கையின் பொதுச் சேவைகள், ஒரே இடத்தில்",
   "login.heroDescription":
     "வரிசைகள், காகிதப் பணிகள் இல்லாமல் உங்கள் பயணத்தையும் அனுமதிகளையும் இணையத்தில் முடியுங்கள்.",
+  "login.demoBusiness.label": "மாதிரி வணிகச் செயலி",
+  "login.demoBusiness.link": "Cinnamon Concierge-ஐ முயற்சிக்கவும்",
   "login.value.assistant.title": "வேலையை எளிதாக்கும் உதவியாளர்",
   "login.value.assistant.desc":
     "எளிய வார்த்தைகளில் கேளுங்கள். பின்னணியில் செயல்பட்டு, புதுப்பிப்பு வரும்போது தெரிவிக்கும்.",

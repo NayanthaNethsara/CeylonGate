@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -233,7 +234,11 @@ async def step_2_warden_closes_block(s: Scenario) -> None:
 
 async def step_3_partner_plans(s: Scenario) -> None:
     login = await s.clients.hotel.post(
-        "/api/concierge/demo-login", json={"email": GUEST_EMAIL, "name": "Anna Müller"}
+        "/api/concierge/demo-login",
+        json={
+            "username": os.environ.get("HOTEL_DEMO_USERNAME", "ceylongate-demo"),
+            "password": os.environ.get("HOTEL_DEMO_PASSWORD", "ceylongate-demo"),
+        },
     )
     login.raise_for_status()
     guest = {"Authorization": f"Bearer {login.json()['access_token']}"}

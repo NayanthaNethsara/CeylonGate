@@ -25,7 +25,7 @@ Target runtime: **2 minutes 35 seconds** (hard cap: 3m 00s).
 ### Scene 2 (`0:20 - 1:05`) - Business Growth: Cinnamon Life (`localhost:3001`)
 
 - **Show:**
-  1. On Cinnamon's own login page, enter the demo passcode (`HOTEL_DEMO_PASSCODE`; none locally) and click **Continue as Anna Müller**, then click **Plan a trip to Sri Lanka**.
+  1. On Cinnamon's own login page, sign in with the tester login (`HOTEL_DEMO_USERNAME` / `HOTEL_DEMO_PASSWORD`; `ceylongate-demo` / `ceylongate-demo` locally), then click **Plan a trip to Sri Lanka**.
   2. Answer with the chips: the concierge asks for dates (first chip, e.g. **Landing 13 Dec, 7 days**: three days out, inside the 21-day sale window), then the party (**All three of us**), then interests (**A bit of everything**).
   3. Point at **Your journey**: four Cinnamon hotels, the Kandy-Ella train, two Yala safaris, Cinnamon drivers at every station, an ETA and a cost estimate. All of it comes from live CeylonGate checks.
   4. Click **Hold this trip**, then **Review and approve**. On CeylonGate (`/consent/:id`), show that raw passports stay sealed behind opaque tokens, then click **Approve**.

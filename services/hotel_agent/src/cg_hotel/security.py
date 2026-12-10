@@ -123,7 +123,7 @@ def enforce_guest(group: str, subject: str) -> None:
         raise HotelError("RATE_LIMITED", "Too many requests. Please wait a moment and try again.")
 
 
-# Wrong demo passcodes, per client address: a few tries, then a cool-off.
+# Wrong demo passwords, per client address: a few tries, then a cool-off.
 LOGIN_FAILURES = Rule("login-failure", 5, 15 * 60)
 
 
@@ -133,7 +133,7 @@ def _failure_key(address: str) -> str:
 
 def check_login_lockout(address: str) -> None:
     if limiter.peek(_failure_key(address), LOGIN_FAILURES.capacity, LOGIN_FAILURES.per_seconds):
-        raise HotelError("RATE_LIMITED", "Too many wrong passcodes. Try again in a few minutes.")
+        raise HotelError("RATE_LIMITED", "Too many failed sign-ins. Try again in a few minutes.")
 
 
 def record_login_failure(address: str) -> None:

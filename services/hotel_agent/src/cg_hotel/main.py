@@ -12,9 +12,9 @@ from cg_hotel import a2a_server, fleet, planner, rooms, watcher, webhook
 from cg_hotel.auth import (
     CurrentGuest,
     Guest,
+    credentials_match,
     issue_session,
-    passcode_matches,
-    passcode_required,
+    login_configured,
 )
 from cg_hotel.concierge_flow import run_turn
 from cg_hotel.config import get_settings
@@ -40,7 +40,8 @@ Reference = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{3,40}$")]
 
 
 class DemoLoginIn(BaseModel):
-    passcode: str = Field(default="", max_length=128)
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class DemoLoginOut(BaseModel):
@@ -51,32 +52,17 @@ class DemoLoginOut(BaseModel):
     name: str
 
 
-class DemoGuestOut(BaseModel):
-    name: str
-    email: str
-    passcode_required: bool
-
-
-@api_router.get("/demo-login", response_model=DemoGuestOut)
-async def demo_guest() -> DemoGuestOut:
-    """Who the demo sign-in signs in as, so the login page can show it."""
-    settings = get_settings()
-    return DemoGuestOut(
-        name=settings.demo_guest_name,
-        email=settings.demo_guest_email,
-        passcode_required=passcode_required(settings),
-    )
-
-
 @api_router.post("/demo-login", response_model=DemoLoginOut)
 async def demo_login(body: DemoLoginIn, request: Request) -> DemoLoginOut:
     settings = get_settings()
+    if not login_configured(settings):
+        raise HotelError("UNAVAILABLE", "Sign-in is not set up on this server")
     address = client_address(request)
     check_login_lockout(address)
-    if not passcode_matches(settings, body.passcode):
+    if not credentials_match(settings, body.username.strip(), body.password):
         record_login_failure(address)
-        logger.warning("demo sign-in refused: wrong passcode")
-        raise HotelError("UNAUTHENTICATED", "That passcode is not right")
+        logger.warning("demo sign-in refused: wrong username or password")
+        raise HotelError("UNAUTHENTICATED", "Incorrect username or password")
     token, lifetime = issue_session(settings)
     return DemoLoginOut(
         access_token=token,

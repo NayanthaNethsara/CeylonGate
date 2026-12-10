@@ -3,6 +3,8 @@ import pytest
 from cg_hotel.config import HotelSettings
 from cg_hotel.security import RateLimiter, limiter
 
+from tests.system import HOTEL_LOGIN
+
 
 @pytest.fixture
 async def hotel():
@@ -25,7 +27,8 @@ async def test_responses_carry_security_headers(hotel) -> None:
 
 async def test_demo_login_is_limited_per_address(hotel) -> None:
     codes = [
-        (await hotel.post("/api/concierge/demo-login", json={})).status_code for _ in range(11)
+        (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).status_code
+        for _ in range(11)
     ]
     assert codes[:10] == [200] * 10
     assert codes[10] == 429
@@ -35,7 +38,7 @@ async def test_signed_in_chat_is_limited_per_guest(hotel, monkeypatch) -> None:
     from cg_hotel import security
 
     monkeypatch.setitem(security.GUEST_RULES, "chat", security.Rule("chat", 1, 60))
-    login = (await hotel.post("/api/concierge/demo-login", json={})).json()
+    login = (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).json()
     headers = {"Authorization": f"Bearer {login['access_token']}"}
     security.enforce_guest("chat", login["subject"])
     limited = await hotel.post("/api/concierge/chat", headers=headers, json={"message": "hi"})
@@ -50,7 +53,7 @@ async def test_oversized_bodies_and_bad_ids_are_refused(hotel) -> None:
         headers={"Content-Type": "application/json"},
     )
     assert big.status_code == 413
-    login = (await hotel.post("/api/concierge/demo-login", json={})).json()
+    login = (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).json()
     headers = {"Authorization": f"Bearer {login['access_token']}"}
     probe = await hotel.get("/api/concierge/sessions/../../etc", headers=headers)
     assert probe.status_code in (404, 422)
@@ -63,7 +66,7 @@ async def test_another_guests_trip_looks_missing(hotel) -> None:
 
     planner.reset_sessions()
     theirs = planner.get_or_create_session(None, "someone-else")
-    login = (await hotel.post("/api/concierge/demo-login", json={})).json()
+    login = (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).json()
     headers = {"Authorization": f"Bearer {login['access_token']}"}
     response = await hotel.get(f"/api/concierge/sessions/{theirs.session_id}", headers=headers)
     assert response.status_code == 404
@@ -87,43 +90,51 @@ def test_production_refuses_development_settings() -> None:
         "client_secret": "issued-secret",
         "cors_origins": "https://concierge.example.com",
         "session_secret": "s" * 40,
-        "demo_passcode": "open-sesame-42",
+        "demo_username": "ceylongate-demo",
+        "demo_password": "ceylongate-demo",
         "_env_file": None,
     }
     HotelSettings(**ready)
-    with pytest.raises(ValueError, match="HOTEL_DEMO_PASSCODE"):
-        HotelSettings(**{**ready, "demo_passcode": ""})
+    with pytest.raises(ValueError, match="HOTEL_DEMO_PASSWORD"):
+        HotelSettings(**{**ready, "demo_password": "short"})
+    with pytest.raises(ValueError, match="HOTEL_DEMO_USERNAME"):
+        HotelSettings(**{**ready, "demo_username": ""})
     with pytest.raises(ValueError, match="HOTEL_SESSION_SECRET"):
         HotelSettings(**{**ready, "session_secret": "short"})
 
 
-@pytest.fixture
-def passcode(monkeypatch):
-    from cg_hotel import config
-    from pydantic import SecretStr
-
-    settings = config.get_settings()
-    monkeypatch.setattr(settings, "demo_passcode", SecretStr("open-sesame-42"))
-    return "open-sesame-42"
-
-
-async def test_demo_login_needs_the_passcode_when_one_is_set(hotel, passcode) -> None:
-    guest = (await hotel.get("/api/concierge/demo-login")).json()
-    assert guest == {"name": "Anna Müller", "email": "anna@example.de", "passcode_required": True}
-    wrong = await hotel.post("/api/concierge/demo-login", json={"passcode": "guess"})
-    assert wrong.status_code == 401
-    right = await hotel.post("/api/concierge/demo-login", json={"passcode": passcode})
-    assert right.status_code == 200
-    assert right.json()["expires_in"] > 0
-
-
-async def test_wrong_passcodes_lock_the_address_for_a_while(hotel, passcode) -> None:
+async def test_only_the_configured_username_and_password_sign_in(hotel) -> None:
+    wrong = [
+        {"username": "ceylongate-demo", "password": "guess"},
+        {"username": "someone", "password": "ceylongate-demo"},
+        {"username": "", "password": ""},
+    ]
     codes = [
-        (await hotel.post("/api/concierge/demo-login", json={"passcode": "nope"})).status_code
-        for _ in range(6)
+        (await hotel.post("/api/concierge/demo-login", json=body)).status_code for body in wrong
+    ]
+    assert codes == [401, 401, 422]
+    missing = await hotel.post("/api/concierge/demo-login", json={})
+    assert missing.status_code == 422
+    right = await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)
+    assert right.status_code == 200
+    assert right.json()["name"] == "Anna Müller" and right.json()["expires_in"] > 0
+
+
+async def test_sign_in_is_closed_until_a_login_is_set(hotel, monkeypatch) -> None:
+    from cg_hotel import config
+
+    monkeypatch.setattr(config.get_settings(), "demo_username", "")
+    response = await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)
+    assert response.status_code == 503
+
+
+async def test_wrong_passwords_lock_the_address_for_a_while(hotel) -> None:
+    bad = {"username": "ceylongate-demo", "password": "nope"}
+    codes = [
+        (await hotel.post("/api/concierge/demo-login", json=bad)).status_code for _ in range(6)
     ]
     assert codes == [401] * 5 + [429]
-    locked = await hotel.post("/api/concierge/demo-login", json={"passcode": passcode})
+    locked = await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)
     assert locked.status_code == 429
 
 
@@ -132,7 +143,7 @@ async def test_forged_and_foreign_tokens_are_refused(hotel) -> None:
 
     import jwt
 
-    login = (await hotel.post("/api/concierge/demo-login", json={})).json()
+    login = (await hotel.post("/api/concierge/demo-login", json=HOTEL_LOGIN)).json()
     header, body, _signature = login["access_token"].split(".")
     now = int(time.time())
     claims = {"sub": "anna@example.de", "iat": now, "exp": now + 60}

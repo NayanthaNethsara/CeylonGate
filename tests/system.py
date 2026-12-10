@@ -18,6 +18,9 @@ from tests.pg_test_db import (
     test_officer_turn,
 )
 
+# The one tester login the hotel agent reads from HOTEL_DEMO_USERNAME / HOTEL_DEMO_PASSWORD.
+HOTEL_LOGIN = {"username": "ceylongate-demo", "password": "ceylongate-demo"}
+
 PORTAL_HEADERS = {"X-Internal-Token": "test-portal-token"}
 GATEWAY_HEADERS = {"X-Internal-Token": "test-gateway-token"}
 TODAY = date(2026, 11, 26)

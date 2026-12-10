@@ -14,15 +14,75 @@ CeylonGate lets three kinds of caller use government services, each through a go
 
 Every call that touches a government system passes through the gateway's policy pipeline or an audited internal route, and lands in one tamper-evident audit chain.
 
+## At a glance: privacy, security, scalability and capabilities
+
+The design in four parts. Each row names the code that delivers it; the numbers in brackets point to the section with the detail.
+
+### Privacy
+
+| Control | How | Where |
+|---|---|---|
+| Models never see identity numbers | `PiiVault` replaces NICs, passports and phone numbers with tokens (`SELF`, `<PII:NIC_1>`) before any model call; the vault is sealed in the session row | `cg_portal/citizen_ai/` (5.3) |
+| Partners never see identity numbers | A consent request seals traveller documents (Fernet) and returns one opaque token per traveller; the gateway unseals them only to call the ministry or the sovereign agent | `cg_gateway/routers/consents.py`, `pipeline/checks.py` (5.1) |
+| Records keyed by reference, not NIC | `user_ref` is an HMAC of the NIC under `PII_HASH_KEY`; bookings, audit rows and requests store the reference | `cg_common/ids.py` |
+| Data kept only as long as needed | Chats 30 days after last use, closed requests and messages 90 days (all policy values); identity numbers scrubbed from stored messages | `portal.retention` job (5.3) |
+| Citizen control | `/citizen/privacy`: data log, JSON export, consent withdrawal, erase chats and memory | [pdpa.md](pdpa.md) |
+| Counter privacy walls | Assist a Citizen cannot change consents, export data or erase memory | `cg_portal/routers/assist.py` (5.10) |
+| Published figures cannot identify anyone | `/impact` suppresses counts below 5 and cells that would reveal them | `cg_portal/impact.py` |
+| No cross-border inference by default | `AI_STACK=self_hosted` is the code default: Gemma 4 and ShieldGemma on vLLM inside `gov-net` (pilot-ready: code paths and tests, no GPUs yet). The hosted demo sends only tokenised prompts to Gemini | [self-hosted.md](self-hosted.md) |
+
+### Security
+
+| Control | How | Where |
+|---|---|---|
+| One front door | The gateway is the only public partner surface and the only writer to ministry systems; portal and sovereign agent use typed gateway routes | `cg_gateway/ministries/` (3) |
+| Every call checked | 11-step pipeline: token, partner status, live key (environment, IP allowlist), service switch, scope on token, partner and key, idempotency, consent, rate limit, identity limits, citizen quota | `cg_gateway/pipeline/` (4) |
+| Consent cannot be stretched | Each item matches one action and target, is single use (row-locked until the call commits), and caps people and fee | `pipeline/checks.py` |
+| No identity from the request body | Per-service internal tokens, and a 60-second ES256 acting identity signed by the portal; receivers hold only the public key | `cg_common/internal.py` (3) |
+| Rules decide, AI advises | YAML rules decide ETA flags and recovery options; AI writes briefs and drafts; officers must give a reason to overrule it; outcomes are ES256 JWS | `cg_sovereign/rules.yaml` (5.2) |
+| AI cannot act alone | ADK workflow edges are code, a verifier checks figures against service results, and every write waits for the citizen's or officer's Confirm; regex guardrails plus fail-closed ShieldGemma (or optional Model Armor) | `citizen_ai/`, `officer_ai/` (5.3, 5.4) |
+| Policy needs two people | A different platform admin approves each change (database check); pushes are versioned snapshots, so an old push is refused | (5.6) |
+| Tamper-evident record | SHA-256 hash-chained audit log, verify and signed export | `gw.audit_log` (5.8) |
+| Partner isolation | The partner agent has its own settings file with no government secret, and in production shares no network with government services: it reaches the gateway and receives webhooks only through the public domains | `docker-compose.prod.yml`, `cg_hotel/config.py` |
+| Partner URLs cannot reach inside | In production, webhook and agent card URLs must be https and resolve only to public addresses, checked when set and again before each delivery; webhooks are signed | `cg_gateway/services/partner_urls.py` |
+| Edge | Caddy terminates TLS with HSTS, blocks `/internal`, `/local` and API docs, and is the only forwarder whose client address the APIs trust | `deploy/Caddyfile` |
+| Safe defaults | `APP_ENV=production` refuses to start with local auth or default secrets; staff MFA is enforced through `amr` when `STAFF_MFA_REQUIRED=true` (off on the public demo so judges can sign in) | `cg_common/config.py` (9) |
+
+### Scalability
+
+| Property | How | Where |
+|---|---|---|
+| Any copy serves any request | APIs keep no request state in memory: each citizen turn rebuilds its ADK session from the database, and each process holds one Redis subscription for all event streams | (7) |
+| Background work runs once | Every job takes a PostgreSQL advisory lock per tick, so it can run in many copies; `RUN_WORKERS=false` moves it to `*-worker` containers | `cg_common/jobs.py` (7) |
+| Reliable service-to-service events | Transactional outbox, Redis Streams consumer groups, at-least-once delivery, `processed_events` dedupe, retries and `cg.dead` | `cg_common/outbox.py`, `streams.py` (5.9) |
+| Safe retries and healing | `Idempotency-Key` on bookings, sandbox idempotency keys, and a reconciliation job that heals booking drift | `cg_gateway/services/reconciliation.py` |
+| Fair share under load | Per-partner token buckets in Redis; the citizen reserve keeps 30% of every run and slot for citizens | (4, 5.5) |
+| Data can be split | One PostgreSQL schema and one migration history per service (`gw`, `sbx`, `sov`, `portal`), so each can move to its own database | (8) |
+| Observable | OpenTelemetry spans per pipeline step and one `trace_id` across audit rows, fees, bookings and webhooks | `cg_common/telemetry.py` |
+
+Limits today: the single-host `docker-compose.prod.yml` runs one copy of each service with jobs inside the APIs, and the demo hotel agent keeps trips in SQLite and rate limits in memory, so it runs as one copy.
+
+### Capabilities
+
+| For | What they can do |
+|---|---|
+| Licensed businesses | MCP tools to search, book, cancel, rebook and request refunds for trains and safaris; A2A tasks for ETA applications and group permits; guest consent; live `GET /events`; signed webhooks; a partner portal for keys, webhooks, usage and billing |
+| Citizens | Chat or speak in Sinhala, Tamil, English or Singlish; one-tap confirmation; disruption recovery choices; requests that wait on officers; read-aloud; privacy controls; all at 0 LKR |
+| Counter staff | Assist a Citizen: a 30-minute session after an SMS code or an audited NIC check, with large text, voice and printed receipts |
+| Officers | Field updates in a multilingual ADK chat that shows affected bookings before publishing; workbench with AI briefs; Officer MCP tools; capacity suggestions |
+| Admins and auditors | Partner approval, two-person policy changes, oversight, audit verification and signed export, public `/impact` |
+| Ministries | Plug in by writing one typed adapter in `cg_gateway/ministries/`; the sandboxes are replaced one to one |
+
 ## 2. Components and networks
 
 ```mermaid
 flowchart LR
   subgraph edge["edge-net (public)"]
+    caddy["Caddy :443 (production)"]
     web["CeylonGate web :3000"]
     cweb["Cinnamon web :3001 (demo)"]
   end
-  subgraph partner["partner-net"]
+  subgraph partner["partner-net (no government service)"]
     hotel["Hotel agent :8100 (demo)"]
   end
   subgraph gov["gov-net (internal)"]
@@ -37,7 +97,9 @@ flowchart LR
   llm["Gemini / Gemma / vLLM"]
 
   cweb --> hotel
-  hotel -- "MCP + A2A + consent API" --> gw
+  hotel -- "MCP + A2A + consent API, via the public gateway domain" --> caddy
+  caddy --> gw
+  caddy --> portal
   web -- "consent, partner portal" --> gw
   web -- "staff, citizen, admin" --> portal
   portal -- "internal" --> gw
@@ -58,7 +120,7 @@ flowchart LR
 | Ministry sandboxes (`cg_sandboxes`) | Internal only | `sbx` schema: trains, runs, rail bookings, parks, blocks, slots, permits, group requests, refunds, immigration records, ETAs, citizen registry, quota settings | Nothing |
 | Sovereign agent (`cg_sovereign`) | Internal only (gateway forwards A2A to it) | `sov` schema: cases, case events, pending queries, rule thresholds, A2A task store (`sov.tasks`) | Gateway (also for every ministry call), LLM |
 | Gov portal API (`cg_portal`) | Web app | `portal` schema: departments, offices, staff, roles and permissions, field updates, capacity suggestions, policy values and changes, citizen sessions, messages, memory, pending actions, email outbox | Gateway, sovereign agent, LLM |
-| Hotel agent (`cg_hotel`, demo) | Cinnamon web app | In-memory trip sessions and room holds | Gateway only (public surface), LLM. Shares no code or settings with government services |
+| Hotel agent (`cg_hotel`, demo) | Cinnamon web app | Trip sessions, rides and room holds (SQLite, or memory when `HOTEL_DATA_PATH` is empty) | Gateway only, through its public domain, and its own LLM. Shares no code, settings or network with government services |
 
 `packages/cg_common` is shared by every government Python service (not the hotel agent): settings, token verification, error model, DB and cache wrappers, audit hashing, ES256 signing, sealing (Fernet) for PII at rest, quota arithmetic, structured LLM calls and telemetry.
 
@@ -110,7 +172,7 @@ Every MCP tool call, every partner A2A task and every citizen booking runs `cg_g
 | `service_enabled` | `SERVICE_PAUSED` | Service switch in `gw.service_catalogue` (kill switch for partners and citizens) |
 | `scope` | `SCOPE_MISSING` | Scope on token, partner and key |
 | `idempotency` | (returns the stored result) | A retried booking with the same `Idempotency-Key` from the same partner gets the first result, before consent and limits are re-checked |
-| `consent` | `CONSENT_REQUIRED`, `CONSENT_INVALID`, `CONSENT_EXCEEDED` | Consent ID in `X-CG-Consent` from the partner that requested it (with an OBO token, for the same guest), unexpired, item matches the action and target, single use, travellers covered, pax and fee within limits |
+| `consent` | `CONSENT_REQUIRED`, `CONSENT_INVALID`, `CONSENT_EXCEEDED` | Consent ID in `X-CG-Consent` from the partner that requested it (with an OBO token, for the same guest), unexpired, item matches the action and target, single use (the consent row stays locked until the call commits, so parallel calls cannot both use one item), travellers covered, pax and fee within limits |
 | `rate_limit` | `RATE_LIMITED` | Per-partner token bucket in Redis |
 | `identity_limit` | `IDENTITY_LIMIT` | Per-traveller limits per run and per day across all channels |
 | `quota` | `NO_PARTNER_AVAILABILITY`, `NO_AVAILABILITY`, `RUN_CANCELLED`, `BLOCK_CLOSED` | Citizen reserve: partners cannot take seats or slots held for citizens until the release window |
@@ -207,7 +269,7 @@ Only the portal may push policy. Each push is a snapshot (`cg_common.policy.Poli
 
 ### 5.7 Partner lifecycle
 
-Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. Revoking a partner marks it revoked, ends all its active consents and refuses the next call; a Redis flag also ends its open event streams (the seed resets these flags).
+Companies apply at `POST /partners/applications`; the officer model summarises the application for the platform admin, who approves selected scopes and a rate limit. Partner-portal users (owner, developer, finance) manage agent keys (sandbox or production, scopes, IP allowlist, expiry, rotation with a 24-hour overlap, revocation), webhooks and billing. A webhook must be on the host registered for the partner's agent card; in production both must be https and resolve only to public addresses, checked when they are set and again before every delivery (`services/partner_urls.py`). Revoking a partner marks it revoked, ends all its active consents and refuses the next call; a Redis flag also ends its open event streams (the seed resets these flags).
 
 ### 5.8 Audit and events
 
@@ -294,7 +356,7 @@ All Python services read one `Settings` class (`cg_common.config`) from the envi
 
 The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. Cinnamon is a demo partner with no identity provider of its own: testers sign in with one username and password, and the hotel signs its own sessions with `HOTEL_SESSION_SECRET`.
 
-With `APP_ENV=production`, services refuse to start unless auth is WSO2, the PII key and the service's own internal secrets are set and not defaults, a signing key is configured and staff MFA is required. Each service needs only its own secrets (`SERVICE_SECRETS` in `cg_common.config`): its own token, the tokens of the services that call it, and the portal identity key (private for the portal, public for the gateway and sovereign agent). `make internal-keys` prints a fresh set. One shared `.env` still gives every container every secret; for a pilot, give each container only its own lines.
+With `APP_ENV=production`, services refuse to start unless auth is WSO2, the PII key and the service's own internal secrets are set and not defaults, and a signing key is configured. Staff MFA is enforced separately by `STAFF_MFA_REQUIRED` (default `true`; the public demo sets it to `false`). Each service needs only its own secrets (`SERVICE_SECRETS` in `cg_common.config`): its own token, the tokens of the services that call it, and the portal identity key (private for the portal, public for the gateway and sovereign agent). `make internal-keys` prints a fresh set. One shared `.env` still gives every container every secret; for a pilot, give each container only its own lines.
 
 Web apps read `NEXT_PUBLIC_*` variables at build time (the prefix is kept from an earlier Next.js version).
 

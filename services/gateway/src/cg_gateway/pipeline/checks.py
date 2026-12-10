@@ -156,7 +156,8 @@ async def consent(session: AsyncSession, ctx: CallContext) -> None:
     # with its own token; an OBO token must also be for the guest who approved.
     if ctx.principal is None or ctx.principal.kind not in ("obo", "partner_agent"):
         raise CGError("CONSENT_REQUIRED", "Present the consent with a partner agent token")
-    record = await session.get(Consent, ctx.consent_id)
+    # Locked until the call commits, so two parallel calls cannot both use one consent item.
+    record = await session.get(Consent, ctx.consent_id, with_for_update=True)
     now = datetime.now(UTC)
     if (
         record is None

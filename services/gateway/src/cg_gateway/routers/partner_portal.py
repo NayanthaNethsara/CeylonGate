@@ -16,6 +16,7 @@ from cg_gateway.crypto import new_secret, secret_hash
 from cg_gateway.db import Session
 from cg_gateway.models import Partner, PartnerApplication, PartnerCredential, PartnerUser
 from cg_gateway.repositories import PartnerRepository, WebhookRepository
+from cg_gateway.services.partner_urls import check_partner_url, check_partner_url_shape
 from cg_gateway.services.webhooks import deliver_signed, retry_delivery
 
 router = APIRouter(tags=["partners"])
@@ -40,6 +41,8 @@ class ApplicationOut(BaseModel):
 @router.post("/partners/applications", response_model=ApplicationOut, status_code=201)
 async def apply(body: ApplicationIn, request: Request, session: Session) -> ApplicationOut:
     await enforce_rate_limit(f"ip:partner_apply:{client_ip_for(request)}", 10, 60)
+    if body.agent_card_url:
+        check_partner_url_shape(body.agent_card_url)
     repo = PartnerRepository(session)
     application = PartnerApplication(id=new_id("app"), **body.model_dump())
     repo.add_application(application)
@@ -341,6 +344,7 @@ async def update_webhook(
             "VALIDATION_ERROR",
             "The webhook must be on the host registered for your agent at onboarding",
         )
+    await check_partner_url(body.webhook_url)
     partner.webhook_url = body.webhook_url
     partner.webhook_events = body.events
     await PartnerRepository(session).commit()

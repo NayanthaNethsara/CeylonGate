@@ -2,33 +2,42 @@
 
 ## 0. Overview
 
-Who uses CeylonGate, the one front door every call passes through, and where AI runs. Citizen data stays inside the government network.
+Who uses CeylonGate, the one front door every call passes through, and where AI runs. Each box names what it does for privacy, security, scalability or capability. Citizen data stays inside the government network.
 
 ```mermaid
 flowchart TB
-  citizen["<b>Citizens</b><br/>web, voice, Assist a Citizen counter<br/>Sinhala, Tamil, English"]
-  officer["<b>Officers</b><br/>workbench, field updates"]
-  partner["<b>Licensed businesses</b><br/>demo: Cinnamon hotel agent<br/>own network, no gov secrets"]
+  citizen["<b>Citizens</b><br/>web, voice, Assist a Citizen counter<br/>Sinhala, Tamil, English, Singlish"]
+  officer["<b>Officers and auditors</b><br/>workbench, field updates, oversight"]
+  subgraph pnet["Partner network: zero government secrets"]
+    partner["<b>Licensed businesses</b><br/>demo: Cinnamon concierge and fleet<br/>public HTTPS only, like any partner"]
+  end
+  caddy["<b>Caddy edge</b><br/>TLS, HSTS, blocks /internal and /docs<br/>only trusted forwarder"]
+  idp["<b>Identity</b><br/>WSO2 Asgardeo in the demo<br/>ThunderID self-hosted, next"]
 
   subgraph gov["Government network: citizen data stays here"]
-    portal["<b>Gov Portal API</b><br/>ADK citizen and officer assistants<br/>PiiVault hides NIC, passport, phone"]
-    gw["<b>CeylonGate Gateway</b><br/>the one front door<br/>11 policy checks, consent, LKR metering<br/>tamper-evident audit"]
-    sov["<b>Sovereign Agent</b><br/>approvals over A2A<br/>rules decide, AI drafts brief"]
-    min["<b>Ministry adapters</b><br/>Railways, Wildlife, Immigration<br/>sandboxes today"]
-    ai["<b>Gemma 4 + ShieldGemma</b><br/>self-hosted on vLLM<br/>Gemini API in live demo"]
+    portal["<b>Gov Portal API</b><br/>ADK citizen and officer workflows<br/>PiiVault tokenises NIC, passport, phone<br/>verifier, writes wait for Confirm"]
+    gw["<b>CeylonGate Gateway</b><br/>sole entry, sole writer to ministries<br/>11-step policy pipeline<br/>sealed single-use consent, 30% citizen quota<br/>LKR metering, signed webhooks"]
+    sov["<b>Sovereign Agent</b><br/>A2A approvals<br/>rules decide, AI drafts the brief<br/>ES256-signed outcomes"]
+    min["<b>Ministry adapters</b><br/>Railways, Wildlife, Immigration<br/>sandboxes today, 1-to-1 swap"]
+    bus["<b>Outbox + Redis Streams</b><br/>stateless APIs and workers scale xN<br/>advisory locks, dedupe, dead letters"]
+    data[("<b>PostgreSQL</b><br/>4 schemas, splittable<br/>SHA-256 audit chain")]
+    ai["<b>Gemma 4 + ShieldGemma</b><br/>vLLM in gov-net, pilot-ready<br/>Gemini API in the live demo"]
   end
 
-  partner -- "MCP: instant bookings, metered fee" --> gw
-  partner -- "A2A: visa and permit requests" --> gw
-  citizen -- "approve partner consent" --> gw
-  citizen --> portal
-  officer --> portal
-  portal -- "citizen calls, 0 LKR" --> gw
-  portal -- "officer review and sign-off" --> sov
+  partner -- "MCP: instant bookings, metered fee<br/>A2A: visa and permit requests" --> caddy
+  citizen --> caddy
+  officer --> caddy
+  caddy --> gw
+  caddy --> portal
+  citizen -. "approve partner consent" .-> gw
+  portal -- "citizen calls, 0 LKR<br/>signed acting identity" --> gw
   gw -- "A2A" --> sov
   gw --> min
-  portal -.-> ai
+  gw & portal & sov --> bus
+  bus --> data
+  portal -. "tokenised prompts" .-> ai
   sov -.-> ai
+  citizen & officer & partner -.-> idp
 ```
 
 ---
@@ -113,30 +122,33 @@ flowchart LR
 
 ## 4. Scalable Deployment & Open-Source Sovereignty
 
-Stateless API containers scale horizontally (`RUN_WORKERS=false`), background workers coordinate via PostgreSQL advisory locks and Redis consumer groups (separate `*-worker` containers in `docker-compose.yml`; the single-host `docker-compose.prod.yml` runs the same jobs inside the API containers), and one flag switches between open-source self-hosting (`AI_STACK=self_hosted`) and the hosted demo (`AI_STACK=google`).
+Stateless API containers scale horizontally (`RUN_WORKERS=false`). Background workers coordinate through PostgreSQL advisory locks and Redis consumer groups: `docker-compose.yml` runs them as separate `*-worker` containers, and the single-host `docker-compose.prod.yml` runs the same jobs inside the API containers. The partner agent shares no network with government services: it reaches the gateway and receives webhooks only through the public domains. One flag switches between open-source self-hosting (`AI_STACK=self_hosted`) and the hosted demo (`AI_STACK=google`).
 
 ```mermaid
 flowchart TB
-  subgraph edge["edge-net (Public Edge)"]
-    caddy["Caddy Reverse Proxy (TLS, Blocks /internal & /local)"]
-    web["CeylonGate Web :3000 & Cinnamon Web :3001"]
+  internet(("Internet / Cloudflare"))
+
+  subgraph edge["edge-net"]
+    caddy["Caddy (TLS, HSTS, blocks /internal, /local, /docs)<br/>the only forwarder the APIs trust"]
   end
 
-  subgraph partner["partner-net (Zero Gov Secrets)"]
-    hotel["hotel-agent :8100 (Public MCP, A2A, Consent, SSE Only)"]
+  subgraph partner["partner-net (zero gov secrets, no gov services)"]
+    hotel["hotel-agent :8100<br/>own .env.hotel, public MCP, A2A, consent and SSE only"]
   end
 
-  subgraph gov["gov-net (Internal Government Network)"]
+  subgraph gov["gov-net (internal government network)"]
     apis["Stateless APIs xN: Gateway :8000, Portal :8030, Sovereign :8020"]
-    workers["Workers xN: PG Advisory Locks + Redis Consumer Groups"]
-    data[("PostgreSQL 16 (Schemas gw, sbx, sov, portal) + Redis 7")]
-    adapters["Typed Ministry Adapters (Sandboxes :8010 -> 1-to-1 Live API Swap)"]
-    ai["AI & IdP: Self-Hosted (--profile selfhost: vLLM Gemma 4, ShieldGemma, Whisper, eSpeak NG, ThunderID) or Hosted Demo (Gemini API + Asgardeo)"]
+    workers["Workers xN: PG advisory locks + Redis consumer groups"]
+    data[("PostgreSQL 16 (schemas gw, sbx, sov, portal) + Redis 7")]
+    adapters["Typed ministry adapters (sandboxes :8010, 1-to-1 live API swap)"]
+    ai["AI and IdP: self-hosted (--profile selfhost: vLLM Gemma 4, ShieldGemma, Whisper, eSpeak NG, ThunderID) or hosted demo (Gemini API + Asgardeo)"]
   end
 
-  caddy --> web
+  internet --> caddy
   caddy --> apis
-  hotel -- "MCP + A2A + SSE" --> apis
+  caddy --> hotel
+  hotel -- "public HTTPS: MCP + A2A + SSE" --> internet
+  apis -- "signed webhooks: https, public addresses only" --> internet
   apis & workers --> data
   apis --> adapters
   apis -.-> ai

@@ -5,10 +5,10 @@ Prepared for **TheKade's submission** on `hack.devfest.lk`. Copy each `text` blo
 ## Before You Submit (Team Action Items)
 
 - **Demo video (required):** Record a video of 3 minutes or less following `docs/demo-script.md`, upload it to YouTube or Google Drive set to "Anyone with the link can view", and paste the URL into **Demo video**.
-- **Code repository (required):** Confirm `https://github.com/NayanthaNethsara/CeylonGate` is public and merge/push `chore/wildlife-finalize` to `main`.
+- **Code repository (required):** Confirm `https://github.com/NayanthaNethsara/CeylonGate` is public and merge/push `chore/citizen-finalize` to `main`.
 - **Live link (optional):** Paste your hosted CeylonGate URL below (make sure it stays online until 3 January 2027).
 - **Eval proof (optional tip):** Run `make evals` with your `GOOGLE_API_KEY` to generate `docs/evals/latest.md` and cite real pass rates and `0%` PII leakage in **How you use Google AI**.
-- **Architecture diagram (optional):** Export Diagram 1 from `docs/diagrams.md` (via `mermaid.live` or `mmdc`) to PNG or PDF (max 5 MB) for the **Architecture diagram** upload.
+- **Architecture diagram (optional):** Export Diagram 0 (Overview) from `docs/diagrams.md` (via `mermaid.live` or `mmdc`) to PNG or PDF (max 5 MB) for the **Architecture diagram** upload.
 - **Bonus points (required check):** Confirm whether the team claimed the daily Gemini credits from 1-7 December on the hackathon dashboard (`Yes` or `No`), and select `Yes` for Google Antigravity.
 
 ---
@@ -23,10 +23,10 @@ Prepared for **TheKade's submission** on `hack.devfest.lk`. Copy each `text` blo
 CeylonGate
 ```
 
-### One-line pitch (min 10 chars)
+### One-line pitch (10-140 chars | exact count: 134 / 140)
 
 ```text
-One safe front door to Sri Lanka's public services - making everyday government tasks effortless for citizens while opening new opportunities for local businesses to build on top of them.
+One safe front door to Sri Lanka's public services: citizens get things done in their own language, and businesses build on it safely.
 ```
 
 ### Track
@@ -93,16 +93,16 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
 
 *(Do not select `Google Cloud Model Armor` unless enabled in your hosted env — the client is implemented in code, disabled by default (`model_armor_enabled=False`). Do not add Google Antigravity here — it is a build tool and goes under Bonus points and AI tools used to build it.)*
 
-### How you use Google AI (50-1500 chars | exact count: 1307 / 1500)
+### How you use Google AI (50-1500 chars | exact count: 1325 / 1500)
 
 ```text
 - Gemini API (google-genai) & Gemma: In our live demo (AI_STACK=google), Gemini API runs Gemini / Gemma 4 (gemma-4-31b-it default in code & Cinnamon) for ADK agents, Pydantic officer briefs (CaseBrief, GroupPermitBrief), partner summaries, and gemini-2.5-flash (temp 0.0 JSON) for voice STT. Because governments cannot send raw citizen records to external clouds, the codebase defaults to AI_STACK=self_hosted (--profile selfhost, unit-tested with mocks) wired for local vLLM (gemma-4-31b-it, gemma-4-e4b-it + Whisper fallback, fail-closed shieldgemma-9b). Even in cloud mode, PiiVault masks NICs, passports, and phones (SELF, <PII:NIC_1>) before any model call.
 - ADK (google-adk): Stateless DB-backed Citizen Workflow (router -> railways/wildlife/account/trip/chat node -> verifier checking the reply against the service results -> screen_output, before Confirm) and Officer Workflow (screen_input -> router -> specialist -> verifier -> screen_output) with code-enforced edges.
 - Read-aloud & optional safety clients: Browser speechSynthesis with PII-scrubbed server fallback (espeak-ng in Docker or Google Cloud TTS when enabled), plus an optional Model Armor client (off by default).
-- Verification: 258 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
+- Verification: 294 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
 ```
 
-### Architecture (30-1500 chars | exact count: 1347 / 1500)
+### Architecture (30-1500 chars | exact count: 1346 / 1500)
 
 ```text
 - Edge & UI (edge-net): Caddy proxy (TLS, HSTS, blocks /internal & /local) fronts two React 19 + Vite apps (ceylongate, cinnamon-concierge).
@@ -135,7 +135,7 @@ Add via `Add` button (optional):
 
 ### Architecture diagram (optional)
 
-Upload a PNG or PDF export of Diagram 1 in `docs/diagrams.md` (optional, max 5 MB).
+Upload a PNG or PDF export of Diagram 0 (Overview) in `docs/diagrams.md` (optional, max 5 MB).
 
 ---
 
@@ -143,14 +143,14 @@ Upload a PNG or PDF export of Diagram 1 in `docs/diagrams.md` (optional, max 5 M
 
 *Judged on: Innovation and originality (20%)*
 
-### What makes it different (30-1000 chars | exact count: 897 / 1000)
+### What makes it different (30-1000 chars | exact count: 951 / 1000)
 
 ```text
 Most government sites are isolated cost centers, while private apps cannot connect safely and resort to scraping. CeylonGate does three things differently:
 
 1. Solves the Developing-Country ROI Trap: Turns scattered services into shared national infrastructure - local businesses grow by building seamless hybrid offerings and pay metered fees that help fund free, 30%-quota-protected citizen access.
 2. Right Tool for the Job (Vending Machine vs. Office Clerk): Pairs instant MCP tools for routine bookings with stateful A2A workflows for human-in-the-loop approvals, replacing raw ID sharing with guest consent and sealed tokens.
-3. Wired for Self-Hosted Sovereignty & Inclusion: Code defaults to AI_STACK=self_hosted (--profile selfhost with Gemma 4, ShieldGemma, Whisper, eSpeak NG, and WSO2 IS 7.0; live demo runs on Gemini API + Asgardeo), while Assist a Citizen includes non-digital locals.
+3. Closed-Loop Recovery & Counter Inclusion: One officer update (closure or cancellation) sends one-tap recovery choices to citizens' Sinhala/Tamil chats, alerts assisting counter officers, and updates partner webhooks and fleets - while Assist a Citizen serves non-digital locals at counters with strict privacy walls.
 ```
 
 ---
@@ -180,7 +180,7 @@ https://github.com/NayanthaNethsara/CeylonGate
 ### What works today (20-1000 chars | exact count: 936 / 1000)
 
 ```text
-Working end-to-end (258 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
+Working end-to-end (294 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
 - Isolated Cinnamon Life partner app bundling rooms, live fleet (auto-replanning pickups on train/park updates via SSE), Railways/Wildlife MCP, ETA A2A, OBO consent, and signed webhooks.
 - Metered LKR partner billing + revenue views alongside 0 LKR citizen calls (30% quota reserve).
 - Multilingual citizen chat (si/ta/en/singlish), voice STT/TTS, PII vault, one-tap confirms, disruption recovery, Assist a Citizen, ADK Officer Field Updates, Workbench, two-person policies, SHA-256 audit chain, PDPA export/erasure, and /impact.
@@ -229,7 +229,7 @@ Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are s
 ### AI tools used to build it (max 1000 chars | exact count: 717 / 1000)
 
 ```text
-- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 258-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
+- Google Antigravity: Primary agentic coding environment used across architecture planning, building the five Python FastAPI services and two React frontends, implementing the Google ADK citizen and officer workflows, hardening PDPA privacy and gateway security, writing the 294-test pytest suite and 80-case multilingual eval harness, debugging event streams, and drafting documentation.
 - Gemini web chat: Research, ideation, and design exploration.
 - Nano Banana: Visual and image asset generation.
 - Google Stitch: UI design and layout prototyping.

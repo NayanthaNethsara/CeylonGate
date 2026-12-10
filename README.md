@@ -39,7 +39,7 @@ flowchart LR
   portal & sov -. "AI_STACK=self_hosted (or Gemini API)" .-> ai
 ```
 
-See [docs/diagrams.md](docs/diagrams.md) for all 7 detailed technical diagrams (network segmentation, 11-step gateway pipeline, MCP vs. A2A + fleet sequence, ADK agent graphs, outbox disruption fan-out, sovereign A2A state machine, and horizontal scaling/ministry swap).
+See [docs/diagrams.md](docs/diagrams.md) for the overview and 4 focused technical diagrams (MCP vs. A2A + fleet sequence, dual ADK workflows, closed-loop disruption fan-out, and scalable self-hosted deployment).
 
 ## Components
 
@@ -88,7 +88,7 @@ See [docs/running.md](docs/running.md) and [docs/demo-users.md](docs/demo-users.
 | `make migrate` | Apply every service's Alembic migrations |
 | `make seed` | Apply migrations and reset every schema to seeded demo data |
 | `make health` | Check `/readyz` across government services and `/healthz` on the hotel agent |
-| `make test` | Run the full 258-test pytest suite against `ceylongate_test` and Redis db 1 |
+| `make test` | Run the full 294-test pytest suite against `ceylongate_test` and Redis db 1 |
 | `make scenario` / `make demo-scenario` | Run the 17-step or Stage 9 end-to-end HTTP walkthrough against live services |
 | `make evals` | Run the 80-case multilingual assistant evaluation suite (`en`, `si`, `ta`, `singlish`) |
 | `make verify-audit` | Verify the SHA-256 audit hash chain integrity |
@@ -104,19 +104,19 @@ services/<service>/src/    FastAPI services: routers -> services -> repositories
 apps/<app>/src/            React 19 + Vite + TypeScript apps (views, components, lib)
 evals/                     80-case multilingual evaluation suite (en, si, ta, singlish) and scoring harness
 scripts/                   seed, end-to-end HTTP scenario, token, audit, and key utilities
-tests/                     258 pytest tests covering all services, pipelines, ADK workflows, privacy, and end-to-end flows
+tests/                     294 pytest tests covering all services, pipelines, ADK workflows, privacy, and end-to-end flows
 deploy/                    Caddy reverse proxy config, AWS/host deploy, seed, and backup scripts
 docs/                      architecture, diagrams, PDPA compliance, self-hosted guide, demo script, verification, evals
 ```
 
 ## Documentation
 
-- [Technical diagrams](docs/diagrams.md): 7 detailed Mermaid.js diagrams, scaling blueprint, and the open-source vs. cloud sovereignty matrix
+- [Technical diagrams](docs/diagrams.md): Overview diagram plus 4 focused Mermaid.js views and the open-source vs. cloud sovereignty matrix
 - [Architecture](docs/architecture.md): components, trust boundaries, gateway pipeline, outbox streams, and main flows
 - [PDPA compliance](docs/pdpa.md): alignment with Sri Lanka's Personal Data Protection Act No. 9 of 2022
 - [Self-hosted deployment](docs/self-hosted.md): GPU sizing and data residency for `AI_STACK=self_hosted` (`vLLM`, Gemma 4, ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0)
 - [Running CeylonGate](docs/running.md) and [Demo users](docs/demo-users.md): local/Docker setup, seeded accounts, and Asgardeo configuration
-- [Demo video script](docs/demo-script.md) and [Verifying by hand](docs/verification.md): 2:50 DevFest highlight walkthrough and role-by-role manual checklist
+- [Demo video script](docs/demo-script.md) and [Verifying by hand](docs/verification.md): 2:35 DevFest highlight walkthrough and role-by-role manual checklist
 - [Multilingual evals](evals/README.md) and [Architecture review](docs/architecture-review.md): evaluation runner and engineering status
 - Service READMEs: [gateway](services/gateway/README.md), [sandboxes](services/sandboxes/README.md), [sovereign agent](services/sovereign_agent/README.md), [gov portal API](services/gov_portal_api/README.md), [hotel agent](services/hotel_agent/README.md)
 - [AGENT.md](AGENT.md): coding conventions for this repository

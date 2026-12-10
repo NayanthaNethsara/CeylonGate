@@ -97,3 +97,47 @@ async def test_partner_gets_closure_webhook_and_refund_decision(gateway: Gateway
             assert {row.status for row in rows} == {"delivered"}
     finally:
         use_webhook_transport(None)
+
+
+async def test_partner_hears_when_the_closure_is_lifted(gateway: Gateway) -> None:
+    """The warden reopened the block before the partner acted: a signed booking.restored
+    webhook says the permit stands, with nothing left to do."""
+    from cg_gateway.db import get_database
+    from cg_gateway.models import Partner
+    from cg_gateway.services.webhooks import use_webhook_transport
+
+    received: list[dict] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        received.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    async with get_database().session() as session:
+        partner = await session.get(Partner, "ptr_hillcountry")
+        assert partner is not None
+        partner.webhook_url = "https://partner.example/webhook"
+        await session.commit()
+
+    use_webhook_transport(httpx.MockTransport(handler))
+    try:
+        agent = await gateway.partner_token(*HILL)
+        guest = guest_token()
+        consent, tokens = await consent_for(gateway, agent, [PERMIT_ITEM], FAMILY[:2], guest)
+        obo = await gateway.obo_token(guest, agent)
+        permit = await gateway.tool(
+            "wildlife.book_permit", obo, {"slot_id": SLOT, "pax": 2, "travellers": tokens}, consent
+        )
+        assert "error" not in permit, permit
+        await close_block(gateway)
+        reopened = await gateway.internal(
+            "POST",
+            "/internal/state-changes",
+            json={"service": "wildlife", "action": "open_block", "target": "yala-b5"},
+            actor=as_warden(),
+        )
+        assert reopened.status_code == 200, reopened.text
+        [restored] = [item for item in received if item.get("type") == "booking.restored"]
+        assert restored["data"]["ref"] == permit["permit_no"]
+        assert restored["data"]["next_steps"] == []
+    finally:
+        use_webhook_transport(None)

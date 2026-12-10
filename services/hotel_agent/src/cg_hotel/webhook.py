@@ -27,6 +27,6 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
             str(data.get("state", "working")),
             data.get("status_message"),
         )
-    if event.get("type") in ("booking.disrupted", "refund.decided"):
+    if event.get("type") in ("booking.disrupted", "booking.restored", "refund.decided"):
         updated = apply_booking_event(str(event["type"]), data)
     return {"received": True, "event_type": event.get("type"), "updated": updated}

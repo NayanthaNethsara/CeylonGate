@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
-import { HorizonMark } from "@/components/app-sidebar";
+import { Wordmark } from "@/components/app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -82,18 +82,12 @@ export function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+    <main className="login-hero grid min-h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <section
         aria-label="Cinnamon Life Concierge"
-        className="login-hero relative hidden overflow-hidden p-10 text-[#fffaf6] lg:flex lg:flex-col lg:justify-between xl:p-14"
+        className="relative hidden overflow-hidden p-10 text-[#fffaf6] lg:flex lg:flex-col lg:justify-between xl:p-14"
       >
-        <div className="flex items-center gap-3">
-          <HorizonMark className="size-10" />
-          <span className="flex flex-col leading-tight">
-            <span className="text-lg font-bold tracking-tight">Cinnamon</span>
-            <span className="text-sm text-[#fffaf6]/70">Life Concierge</span>
-          </span>
-        </div>
+        <Wordmark className="text-4xl" />
 
         <div className="flex max-w-xl flex-col gap-8">
           <h1 className="text-[clamp(2.4rem,1.4rem+2.6vw,3.6rem)] leading-[1.03] font-bold tracking-[-0.035em] text-[#fffaf6]">
@@ -120,11 +114,11 @@ export function LoginPage() {
       </section>
 
       <section className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="hotel-card flex w-full max-w-md animate-rise flex-col gap-7 rounded-[1.75rem] p-7 sm:p-9">
+        <div className="glass-card flex w-full max-w-md animate-rise flex-col gap-7 rounded-[2rem] p-7 text-[#fffaf6] sm:p-9">
           <div className="flex flex-col gap-3">
-            <HorizonMark className="size-11 lg:hidden" />
-            <h2 className="text-3xl font-bold tracking-[-0.03em]">Welcome back</h2>
-            <p className="text-[15px] leading-relaxed text-muted-foreground">
+            <Wordmark className="text-3xl lg:hidden" />
+            <h2 className="text-3xl font-bold tracking-[-0.03em] text-[#fffaf6]">Welcome back</h2>
+            <p className="text-[15px] leading-relaxed text-[#fffaf6]/75">
               Sign in to plan, hold and book your trip. Your plans and live updates wait here for
               you.
             </p>
@@ -138,12 +132,12 @@ export function LoginPage() {
 
           <form className="flex flex-col gap-4" onSubmit={(event) => void signIn(event)}>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={usernameId} className="text-sm font-medium">
+              <label htmlFor={usernameId} className="text-sm font-medium text-[#fffaf6]/90">
                 Username
               </label>
               <div className="relative">
                 <UserRoundIcon
-                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#fffaf6]/65"
                   aria-hidden="true"
                 />
                 <input
@@ -157,17 +151,17 @@ export function LoginPage() {
                   maxLength={120}
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
-                  className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                  className="glass-field h-12 w-full rounded-2xl pr-3 pl-10 text-[15px] outline-none"
                 />
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={passwordId} className="text-sm font-medium">
+              <label htmlFor={passwordId} className="text-sm font-medium text-[#fffaf6]/90">
                 Password
               </label>
               <div className="relative">
                 <KeyRoundIcon
-                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#fffaf6]/65"
                   aria-hidden="true"
                 />
                 <input
@@ -181,7 +175,7 @@ export function LoginPage() {
                   maxLength={128}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="h-12 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                  className="glass-field h-12 w-full rounded-2xl pr-3 pl-10 text-[15px] outline-none"
                 />
               </div>
             </div>
@@ -189,20 +183,20 @@ export function LoginPage() {
             <Button
               type="submit"
               size="lg"
-              className="h-12 rounded-xl"
+              className="h-12 rounded-2xl bg-[#fffaf6] text-[#1c1714] shadow-[0_8px_24px_-8px_rgb(0_0_0/0.5)] hover:bg-white disabled:bg-[#fffaf6]/35 disabled:text-[#fffaf6]/80 disabled:opacity-100"
               disabled={busy || !username.trim() || !password}
             >
               {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
               Sign in
             </Button>
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p className="text-xs leading-relaxed text-[#fffaf6]/65">
               Use the tester login you were given. You plan as the demo guest Anna Müller,
               travelling with Jonas and Lena. The session ends when you close the tab.
             </p>
           </form>
 
-          <p className="flex items-start gap-2.5 rounded-2xl bg-secondary/70 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-            <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+          <p className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-white/8 px-4 py-3 text-xs leading-relaxed text-[#fffaf6]/75">
+            <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-[#a8e6b8]" aria-hidden="true" />
             Train seats, safari permits and ETAs are booked only after you approve them on
             CeylonGate. Cinnamon never sees your passport details.
           </p>

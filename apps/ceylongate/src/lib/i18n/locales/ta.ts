@@ -15,7 +15,7 @@ export const ta = {
   "common.sandboxNotice":
     "போட்டிக்காக உருவாக்கப்பட்ட டெமோ. அதிகாரப்பூர்வ அரச சேவை அல்ல. அமைச்சு முறைமைகள் உருவகப்படுத்தப்பட்டவை.",
   "common.privacyNotice": "தனியுரிமை அறிவிப்பு · தனிப்பட்ட தரவு பாதுகாப்புச் சட்டம்",
-  "common.lkrZeroFee": "ரூ. 0 கட்டணம்",
+  "common.lkrZeroFee": "தளக் கட்டணம் இல்லை",
   "common.citizenChannel": "குடிமகன் சேவை",
   "common.partnerChannel": "கூட்டாளர் சேவை",
   "common.notice": "அறிவிப்பு",

@@ -13,7 +13,7 @@ export const en = {
   "common.sandboxNotice":
     "Demo built for a competition. Not an official government service. Ministry systems are simulated.",
   "common.privacyNotice": "Privacy notice · Personal Data Protection Act",
-  "common.lkrZeroFee": "LKR 0 fee",
+  "common.lkrZeroFee": "No platform fee",
   "common.citizenChannel": "citizen channel",
   "common.partnerChannel": "partner channel",
   "common.notice": "notice",

@@ -15,7 +15,7 @@ export const si = {
   "common.sandboxNotice":
     "තරඟයක් සඳහා නිර්මිත ආදර්ශනයකි. නිල රජයේ සේවාවක් නොවේ. අමාත්‍යාංශ පද්ධති අනුකරණය කර ඇත.",
   "common.privacyNotice": "පෞද්ගලිකත්ව නිවේදනය · පුද්ගලික දත්ත ආරක්ෂණ පනත",
-  "common.lkrZeroFee": "රු. 0 ගාස්තුව",
+  "common.lkrZeroFee": "වේදිකා ගාස්තුවක් නැත",
   "common.citizenChannel": "පුරවැසි සේවාව",
   "common.partnerChannel": "හවුල්කරු සේවාව",
   "common.notice": "දැනුම්දීම",

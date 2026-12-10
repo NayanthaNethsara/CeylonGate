@@ -102,7 +102,7 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
 - Verification: 294 pytest tests (stubs + self-hosted client tests) and an 80-case manual multilingual eval suite (en, si, ta, singlish).
 ```
 
-### Architecture (30-1500 chars | exact count: 1346 / 1500)
+### Architecture (30-1500 chars | exact count: 1361 / 1500)
 
 ```text
 - Edge & UI (edge-net): Caddy proxy (TLS, HSTS, blocks /internal & /local) fronts two React 19 + Vite apps (ceylongate, cinnamon-concierge).
@@ -112,7 +112,7 @@ Conditional preset chip (only select if Google Cloud Text-to-Speech API is enabl
   2. gov_portal_api (cg_portal): ADK Citizen Workflow + PiiVault, Officer Workflow, Assisted Counter, /impact, Officer MCP.
   3. sovereign_agent (cg_sovereign): A2A ("office clerk" via a2a-sdk), YAML rules, AI briefs, ES256 JWS.
 - Async Workers & Data (gov-net): Separate *-worker containers with PG advisory locks + Transactional Outbox over Redis Streams (cg.cases, cg.tasks, cg.notify, cg.dead, processed_events dedupe). PostgreSQL 16 isolates 4 schemas (gw, sbx, sov, portal - splittable per DB; SHA-256 audit chain) + OpenTelemetry trace_id.
-- Live Ministry Swap & AI/IdP: cg_sandboxes sits behind ministries/ for 1-to-1 real API replacement. Wired for self-hosted vLLM (Gemma 4/ShieldGemma), Whisper, eSpeak NG, and WSO2 IS 7.0 (--profile selfhost), or Gemini API + Asgardeo Cloud in demos.
+- Live Ministry Swap & AI/IdP: cg_sandboxes sits behind ministries/ for 1-to-1 real API replacement. Wired for self-hosted vLLM (Gemma 4/ShieldGemma), Whisper, eSpeak NG, and WSO2's open-source ThunderID IdP (--profile selfhost), or Gemini API + Asgardeo in demos.
 ```
 
 ### Other tools and services
@@ -128,6 +128,7 @@ Add via `Add` button (optional):
 - `Redis`
 - `Docker`
 - `WSO2 Asgardeo`
+- `ThunderID`
 - `FastMCP`
 - `A2A SDK`
 - `vLLM`
@@ -177,11 +178,11 @@ https://github.com/NayanthaNethsara/CeylonGate
 [TODO: Paste your hosted CeylonGate URL (keep running until 3 Jan 2027)]
 ```
 
-### What works today (20-1000 chars | exact count: 936 / 1000)
+### What works today (20-1000 chars | exact count: 975 / 1000)
 
 ```text
-Working end-to-end (294 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
-- Isolated Cinnamon Life partner app bundling rooms, live fleet (auto-replanning pickups on train/park updates via SSE), Railways/Wildlife MCP, ETA A2A, OBO consent, and signed webhooks.
+Working end-to-end (315 pytest tests + 17-step HTTP scenario, local or Compose, live demo on Gemini API + WSO2 Asgardeo):
+- Isolated Cinnamon Life demo partner (own tester login, no IdP) bundling rooms, live fleet (auto-replanning pickups on train/park updates via SSE), Railways/Wildlife MCP, ETA A2A, guest-approved consent, and signed webhooks.
 - Metered LKR partner billing + revenue views alongside 0 LKR citizen calls (30% quota reserve).
 - Multilingual citizen chat (si/ta/en/singlish), voice STT/TTS, PII vault, one-tap confirms, disruption recovery, Assist a Citizen, ADK Officer Field Updates, Workbench, two-person policies, SHA-256 audit chain, PDPA export/erasure, and /impact.
 
@@ -194,19 +195,19 @@ Mocked / wired-for-pilot: Ride-hailing is an ecosystem example; ministries are s
 
 *Judged on: Responsible AI and what's next (5%)*
 
-### Risks and safeguards (30-1000 chars | exact count: 955 / 1000)
+### Risks and safeguards (30-1000 chars | exact count: 953 / 1000)
 
 ```text
-- Privacy & PDPA Sovereignty: Code defaults to AI_STACK=self_hosted (wired for local Gemma 4, ShieldGemma, Whisper, eSpeak NG, WSO2 IS 7.0 so zero data leaves Sri Lanka). In our Gemini API demo, PiiVault swaps NICs, passports, and phones for session tokens before model calls; partner consent seals IDs; pending actions use Fernet; citizens view logs, export JSON, revoke consents, or erase memory on /citizen/privacy.
+- Privacy & PDPA Sovereignty: Code defaults to AI_STACK=self_hosted (wired for local Gemma 4, ShieldGemma, Whisper, eSpeak NG, ThunderID so zero data leaves Sri Lanka). In our Gemini API demo, PiiVault swaps NICs, passports, and phones for session tokens before model calls; partner consent seals IDs; pending actions use Fernet; citizens view logs, export JSON, revoke consents, or erase memory on /citizen/privacy.
 - Hallucinations: YAML rules decide ETA flags and recovery options while AI advises. ADK workflows run a verifier node and require explicit Confirm clicks; core flows keep working if AI is offline.
 - Injection & misuse: Regex guardrails, fail-closed ShieldGemma (or optional Model Armor), code-enforced ADK edges, and department/park-scoped RBAC block unauthorized actions.
 - Limitations: Sinhala/Tamil phrasing needs native officer review; multi-step turns add latency; ministry APIs, SMS/email, and self-hosted GPUs await pilot infra.
 ```
 
-### What's next (optional, max 1000 chars | exact count: 796 / 1000)
+### What's next (optional, max 1000 chars | exact count: 804 / 1000)
 
 ```text
-- Ministry Pilot & Settlement: Swap sandbox adapters in cg_gateway/ministries/ for live Sri Lanka Railways, Wildlife, and Immigration APIs; integrate GovPay/LankaPay for partner billing settlement and local SMS gateways; complete WSO2 Asgardeo/IS staff MFA rollout.
+- Ministry Pilot & Settlement: Swap sandbox adapters in cg_gateway/ministries/ for live Sri Lanka Railways, Wildlife, and Immigration APIs; integrate GovPay/LankaPay for partner billing settlement and local SMS gateways; move sign-in and staff MFA to self-hosted ThunderID.
 - Private-Sector Ecosystem Expansion: Onboard diverse Sri Lankan partners - such as ride-hailing platforms offering seamless Airport-to-Ella road+rail journeys, travel agencies, and hospitality groups - under Data Protection Officer and DPA oversight.
 - Wider Citizen Reach & Sovereign AI: Add high-volume ministries (Motor Traffic, Registrar General, Divisional Secretariats), expand Assist a Citizen to Grama Niladhari and post-office desks, and benchmark the 80-case multilingual eval suite on government-hosted Gemma 4 (vLLM).
 ```

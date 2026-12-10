@@ -33,7 +33,7 @@ flowchart LR
     pg[("PostgreSQL\ngw / sbx / sov / portal")]
     redis[("Redis")]
   end
-  idp["WSO2 Asgardeo"]
+  idp["Asgardeo (hosted) or ThunderID (self-hosted)"]
   llm["Gemini / Gemma / vLLM"]
 
   cweb --> hotel
@@ -74,7 +74,7 @@ flowchart LR
 | `obo` | `act.sub` claim (RFC 8693 token exchange: guest token + agent token) | partner | The same, when the partner's guest also signs in to CeylonGate; the consent must be that guest's |
 | `user` | anything else | citizen | Citizens, staff and partner-portal users in the web app |
 
-`AUTH_PROVIDER=wso2` verifies against the Asgardeo JWKS. `AUTH_PROVIDER=local` verifies HS256 tokens signed with `LOCAL_JWT_SECRET`; the gateway then also offers `POST /local/oauth2/token` (client credentials and token exchange) and the portal offers demo sign-in. The hotel agent's guests never sign in to CeylonGate: Cinnamon signs its own demo sessions (`services/hotel_agent/README.md`).
+`AUTH_PROVIDER=wso2` verifies against the identity provider's JWKS (`WSO2_JWKS_URL`, `WSO2_ISSUER`): Asgardeo for the hosted demo, ThunderID when self-hosted ([self-hosted.md](self-hosted.md#identity-thunderid)). `AUTH_PROVIDER=local` verifies HS256 tokens signed with `LOCAL_JWT_SECRET`; the gateway then also offers `POST /local/oauth2/token` (client credentials and token exchange) and the portal offers demo sign-in. The hotel agent's guests never sign in to CeylonGate: Cinnamon signs its own demo sessions (`services/hotel_agent/README.md`).
 
 ### Binding rules
 
@@ -288,11 +288,11 @@ All Python services read one `Settings` class (`cg_common.config`) from the envi
 
 - Runtime: `APP_ENV`, `DATABASE_URL`, `CACHE_URL`, service URLs, `CORS_ORIGINS`, `RUN_WORKERS`
 - Secrets: `INTERNAL_TOKEN_{PORTAL,GATEWAY,SOVEREIGN}`, `PORTAL_IDENTITY_KEY` and `PORTAL_IDENTITY_PUBLIC_KEY` (PEM, path or one line with `\n`), `PII_HASH_KEY` (user refs and sealing), `GOV_SIGNING_KEY` (ES256 PEM or path), `LOCAL_JWT_SECRET`
-- Identity: `AUTH_PROVIDER`, `WSO2_*` client IDs (`.env.example` holds the local values `ceylongate-web` and `cinnamon-web`), `STAFF_MFA_*`
+- Identity: `AUTH_PROVIDER`, `WSO2_*` URLs and client IDs (`.env.example` holds the local value `ceylongate-web`), `STAFF_MFA_*`
 - Models: `{SOVEREIGN,OFFICER,CITIZEN}_MODEL_{PROVIDER,MODEL,URL}`, `GOOGLE_API_KEY`, `MODEL_ARMOR_*`
-- Cinnamon as registered with the government: `HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_AGENT_ID`, `WSO2_CINNAMON_CLIENT_ID`
+- Cinnamon as registered with the government: `HOTEL_AGENT_URL`, `HOTEL_CLIENT_ID`, `HOTEL_AGENT_ID`
 
-The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. In local auth mode, `HOTEL_LOCAL_JWT_SECRET` must equal `LOCAL_JWT_SECRET`, because that secret stands in for the shared identity provider.
+The hotel agent has its own settings (`cg_hotel.config`), read only from `HOTEL_*` variables in `.env.hotel` (`.env.hotel.example` lists them). Its container gets only that file, so it never sees a government secret. Cinnamon is a demo partner with no identity provider of its own: testers sign in with one username and password, and the hotel signs its own sessions with `HOTEL_SESSION_SECRET`.
 
 With `APP_ENV=production`, services refuse to start unless auth is WSO2, the PII key and the service's own internal secrets are set and not defaults, a signing key is configured and staff MFA is required. Each service needs only its own secrets (`SERVICE_SECRETS` in `cg_common.config`): its own token, the tokens of the services that call it, and the portal identity key (private for the portal, public for the gateway and sovereign agent). `make internal-keys` prints a fresh set. One shared `.env` still gives every container every secret; for a pilot, give each container only its own lines.
 

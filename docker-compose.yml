@@ -295,6 +295,10 @@ services:
     environment:
       HOTEL_GATEWAY_URL: http://gateway:8000
       HOTEL_PUBLIC_URL: http://hotel-agent:8100
+      # Trips, rides and room holds survive restarts (empty keeps them in memory only).
+      HOTEL_DATA_PATH: /data/concierge.db
+    volumes:
+      - hotel_data:/data
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck
@@ -435,3 +439,4 @@ volumes:
   postgres_gov_data:
   redis_data:
   wso2_data:
+  hotel_data:

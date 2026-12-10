@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cg_gateway.ministries import railways, wildlife
 from cg_gateway.models import Booking
 from cg_gateway.pipeline import CallContext
+from cg_gateway.services.operations import stage_refund_request
 
 
 def _available_key(ctx: CallContext) -> str:
@@ -289,6 +290,7 @@ async def request_closure_refund(session: AsyncSession, ctx: CallContext) -> dic
     owned = await _owned_booking(session, ctx, booking)
     reason = str(ctx.params.get("reason") or "Block closed on the permit date").strip()[:300]
     refund = await wildlife.request_refund(owned.sandbox_ref, reason)
+    stage_refund_request(session, refund, owned.channel)
     return {"ref": refund.get("refund_id"), "booking_id": owned.id, **refund}
 
 

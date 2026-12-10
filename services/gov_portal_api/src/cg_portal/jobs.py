@@ -8,12 +8,16 @@ from cg_common.streams import Consumer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cg_portal.citizen_ai import handle_a2a_async_update, handle_refund_decided
-from cg_portal.citizen_ai.background import prepare_disruption
+from cg_portal.citizen_ai.background import (
+    lift_disruption,
+    prepare_disruption,
+    tell_booking_notice,
+)
 from cg_portal.citizen_ai.notifications import NOTIFY_STREAM, deliver
 from cg_portal.db import get_database
 from cg_portal.demand import scan
 from cg_portal.models import OutboxEvent, ProcessedEvent
-from cg_portal.officers import case_needs_officer
+from cg_portal.officers import case_needs_officer, refund_needs_warden
 from cg_portal.policies import apply_due_changes, push_values
 from cg_portal.retention import purge
 from cg_portal.timers import run_timers
@@ -74,7 +78,16 @@ async def citizen_task_update(session: AsyncSession, event: dict[str, Any]) -> N
     email them."""
     data = event["data"]
     if event["type"] == "booking.disrupted":
-        await prepare_disruption(session, data)
+        if data.get("action") in ("delay_run", "retime_train"):
+            await tell_booking_notice(session, data)
+        else:
+            await prepare_disruption(session, data)
+        return
+    if event["type"] == "booking.restored":
+        await lift_disruption(session, data)
+        return
+    if event["type"] == "refund.requested":
+        await refund_needs_warden(session, data)
         return
     if event["type"] == "refund.decided":
         await handle_refund_decided(

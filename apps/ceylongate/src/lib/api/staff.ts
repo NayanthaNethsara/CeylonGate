@@ -25,6 +25,7 @@ export type TaskItem = {
   detail: string;
   due_at: string | null;
   link: string;
+  dismissible: boolean;
 };
 
 export type TeamMember = { name: string; role: string; office: string };
@@ -316,10 +317,11 @@ export type RailBookingRow = {
 /** A case that now waits on this officer (`GET /me/notifications`). */
 export type StaffNotification = {
   id: string;
-  kind: "new" | "answered" | "escalated" | "overdue";
+  kind: "new" | "answered" | "escalated" | "overdue" | "refund_requested" | "counter_update";
   title: string;
   body: string;
   case_id: string | null;
+  link: string | null;
   unread: boolean;
   created_at: string;
 };

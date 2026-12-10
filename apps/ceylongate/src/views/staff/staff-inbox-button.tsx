@@ -1,10 +1,12 @@
 import { BellIcon, BellRingIcon } from "lucide-react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useI18n } from "@/lib/i18n/context";
 import { useMarkStaffNotificationsRead, useStaffNotifications } from "@/lib/queries";
 
-/** Cases that came to this officer while they were away: new ones and answers to questions. */
+/** Work that came to this officer while they were away: new cases, answers to their questions,
+ * refund requests, overdue work, and news on requests they helped with at a counter. */
 export function StaffInboxButton({ enabled }: { enabled: boolean }) {
   const { t, formatDateTime } = useI18n();
   const inbox = useStaffNotifications(enabled);
@@ -70,6 +72,14 @@ export function StaffInboxButton({ enabled }: { enabled: boolean }) {
                       {item.case_id && `${t("staff.inbox.case", { id: item.case_id })} · `}
                       {formatDateTime(item.created_at)}
                     </span>
+                    {item.link && (
+                      <Link
+                        to={item.link}
+                        className="self-start text-xs font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {t("staff.inbox.openWork")}
+                      </Link>
+                    )}
                   </div>
                 </li>
               ))}

@@ -55,6 +55,7 @@ async def request_refund(
         if not any(row.user_ref == actor.user_ref for row in owned):
             raise CGError("NOT_FOUND", "Permit not found")
     refund = await wildlife.request_refund(body.permit_no, body.reason)
+    operations.stage_refund_request(session, refund, actor.kind)
     await record_action(
         session,
         actor,

@@ -149,7 +149,7 @@ async def _escalate(session: AsyncSession, case: dict[str, Any], days: int) -> N
         *((admin, "escalated", f"Overdue {label}") for admin in admins),
         *(
             (officer, "overdue", f"Overdue: {label}")
-            for officer in await deciders(session, case["skill"])
+            for officer in await deciders(session, case["skill"], case.get("block"))
         ),
     ]:
         session.add(

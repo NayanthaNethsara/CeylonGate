@@ -242,15 +242,19 @@ export function BookingsSection({
                         >
                           {t("staff.railways.checkIn")}
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={cancelBooking.isPending}
-                          onClick={() => cancelBooking.mutate({ pnr: booking.pnr })}
-                        >
-                          {t("staff.park.cancel")}
-                        </Button>
+                        {/* An online booking belongs to its holder: only counter sales are
+                            cancelled here. */}
+                        {booking.channel === "counter" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={cancelBooking.isPending}
+                            onClick={() => cancelBooking.mutate({ pnr: booking.pnr })}
+                          >
+                            {t("staff.park.cancel")}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </TableCell>

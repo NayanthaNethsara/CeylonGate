@@ -1,16 +1,19 @@
 """Railway operations for officers: trains, runs and counter bookings."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
+from cg_common.errors import CGError
 from cg_common.web import RailwaysOfficer
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from cg_gateway.db import Session
 from cg_gateway.ministries import railways
 from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
+from cg_gateway.services.operations import StateChangeIn, tell_holders
+from cg_gateway.services.webhooks import deliver_queued
 
 router = APIRouter(prefix="/railways")
 
@@ -45,10 +48,11 @@ class RunGenerateIn(BaseModel):
 
 
 class RunUpdateIn(BaseModel):
-    status: str | None = None
-    delay_minutes: int | None = None
+    """Platform and seats only. Cancelling, delaying or restoring a run goes through
+    `/internal/state-changes`, which tells the people holding its bookings."""
+
+    model_config = ConfigDict(extra="forbid")
     platform: str | None = None
-    cancel_reason: str | None = None
     capacity: int | None = None
 
 
@@ -110,12 +114,55 @@ async def create_train(
     return created
 
 
+# A change to these moves the train in time for everyone holding a seat on it.
+TIMETABLE_FIELDS = ("depart_time", "arrive_time")
+# How far ahead a timetable change reaches bookings.
+TIMETABLE_REACH_DAYS = 366
+
+
+async def _retime_holders(
+    session: Session, train_no: str, before: dict[str, Any], changes: dict[str, Any]
+) -> list[str]:
+    """A new departure or arrival time: tell everyone holding an upcoming booking on the train.
+    Returns the staged webhook deliveries, to send once the change commits."""
+    moved = {
+        field: changes[field]
+        for field in TIMETABLE_FIELDS
+        if field in changes and str(changes[field])[:5] != str(before["train"][field])[:5]
+    }
+    upcoming = sorted(str(run["date"]) for run in before.get("upcoming_runs") or [])
+    if not moved or not upcoming:
+        return []
+    start = date.fromisoformat(upcoming[0])
+    effect = await railways.affected_bookings(
+        train_no, start, start + timedelta(days=TIMETABLE_REACH_DAYS)
+    )
+    change = StateChangeIn(
+        service="railways",
+        action="retime_train",
+        target=train_no,
+        reason="Timetable changed",
+    )
+    extra: dict[str, Any] = {}
+    for field in TIMETABLE_FIELDS:
+        extra[f"was_{field}"] = str(before["train"][field])[:5]
+        extra[field] = str(changes.get(field) or before["train"][field])[:5]
+    return await tell_holders(session, change, list(effect.get("pnrs") or []), extra)
+
+
 @router.patch("/trains/{train_no}")
 async def update_train(
     train_no: str, body: TrainUpdateIn, officer: RailwaysOfficer, session: Session
 ) -> dict[str, Any]:
     changes = body.model_dump(mode="json", exclude_none=True)
+    if changes.get("active") is False:
+        raise CGError(
+            "VALIDATION_ERROR",
+            "Retire the train instead; it checks that no one holds a future booking",
+        )
+    before = await railways.schedule(train_no)
     updated = await railways.update_train(train_no, changes)
+    deliveries = await _retime_holders(session, train_no, before, changes)
     await record_action(
         session,
         officer,
@@ -125,6 +172,8 @@ async def update_train(
         event="state.changed",
         event_data=_changed("train_updated", train_no),
     )
+    for delivery_id in deliveries:
+        await deliver_queued(delivery_id)
     return updated
 
 
@@ -222,6 +271,17 @@ async def check_in(pnr: str, officer: RailwaysOfficer, session: Session) -> dict
 
 @router.post("/bookings/{pnr}/cancel")
 async def cancel_booking(pnr: str, officer: RailwaysOfficer, session: Session) -> dict[str, Any]:
+    """Cancel a booking sold at a counter. A citizen's or partner's booking belongs to them:
+    they cancel it, or a cancelled train offers them the refund. At a counter, cancel a
+    citizen's booking through Assist a citizen, which acts for them after they verify."""
+    rows = await railways.bookings(pnr=pnr)
+    if not rows:
+        raise CGError("NOT_FOUND", f"Booking {pnr} not found")
+    if rows[0].get("channel") != "counter":
+        raise CGError(
+            "FORBIDDEN",
+            "Only counter bookings are cancelled here; the holder cancels their own booking",
+        )
     result = await railways.cancel(pnr)
     for row in await AuditRepository(session).list_bookings_by_ref("railways", pnr):
         row.status = "cancelled"

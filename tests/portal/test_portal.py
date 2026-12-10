@@ -489,14 +489,15 @@ async def test_railways_fleet_carriage_and_booking_management(gateway: Gateway) 
     assert bookings[0]["pnr"] == booked["pnr"] and bookings[0]["status"] == "booked"
     assert "traveller_ids" not in bookings[0]
 
-    cancelled = await gateway.portal.post(
+    # The citizen's booking is theirs to cancel; the station cancels only counter sales.
+    refused = await gateway.portal.post(
         f"/railways/bookings/{booked['pnr']}/cancel", headers=supervisor
     )
-    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
-    after_cancel = (
+    assert refused.status_code == 403
+    after_refusal = (
         await gateway.portal.get(f"/railways/bookings?pnr={booked['pnr']}", headers=supervisor)
     ).json()
-    assert after_cancel[0]["status"] == "cancelled"
+    assert after_refusal[0]["status"] == "booked"
 
 
 async def test_railways_counter_checkin_summary_and_ai_command_box(gateway: Gateway) -> None:

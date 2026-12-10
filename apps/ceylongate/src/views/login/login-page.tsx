@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ShieldCheck } from "lucide-react";
 import { BrandText } from "@/components/brand";
 import { Eyebrow } from "@/components/typography";
 import { useI18n } from "@/lib/i18n/context";
@@ -7,6 +7,10 @@ import type { TranslationKey } from "@/lib/i18n/types";
 import { AuthCard, AuthHeading, AuthLayout } from "@/views/login/auth-shell";
 import { usePageTitle } from "@/views/login/use-page-title";
 import { SignInForm } from "@/views/login/sign-in-form";
+
+/** Sample partner business that signs in through CeylonGate, linked so demo visitors can find it. */
+const DEMO_BUSINESS_URL =
+  import.meta.env.NEXT_PUBLIC_DEMO_BUSINESS_URL || "https://cinnamon.thekade.tech/";
 
 /** What each audience gets, shown beside the sign-in card on wide screens. */
 const VALUE_ROWS: { titleKey: TranslationKey; descKey: TranslationKey }[] = [
@@ -35,6 +39,21 @@ export function LoginPage() {
         <p className="hidden text-base leading-relaxed text-muted-foreground sm:block xl:max-w-[36em] xl:text-lg">
           <BrandText>{t("login.heroDescription")}</BrandText>
         </p>
+        <a
+          href={DEMO_BUSINESS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group inline-flex items-center gap-2 rounded-full bg-background/80 py-1 pr-3 pl-1 text-sm ring-1 ring-foreground/10 backdrop-blur transition-colors hover:ring-foreground/25"
+        >
+          <span className="rounded-full bg-foreground px-2 py-0.5 text-xs font-medium text-background">
+            {t("login.demoBusiness.label")}
+          </span>
+          <span className="font-medium text-foreground">{t("login.demoBusiness.link")}</span>
+          <ArrowUpRight
+            className="size-3.5 text-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            aria-hidden="true"
+          />
+        </a>
 
         <ul className="relative isolate mt-4 hidden w-full flex-col divide-y divide-border/70 border-y border-border/70 before:absolute before:-inset-x-10 before:-inset-y-3 before:-z-10 before:bg-background/75 before:[mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent),linear-gradient(to_bottom,transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] before:[mask-composite:intersect] before:backdrop-blur-[3px] before:content-[''] xl:flex">
           {VALUE_ROWS.map(({ titleKey, descKey }) => (

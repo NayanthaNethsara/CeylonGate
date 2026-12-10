@@ -180,6 +180,8 @@ export const si = {
   "login.heroTitle": "ශ්‍රී ලංකාවේ රජයේ සේවා, එකම තැනකින්",
   "login.heroDescription":
     "පෝලිම් සහ ලිපිකරණ කටයුතු නැතිව, ඔබට වඩාත් පහසු භාෂාවෙන් ඔබේ සංචාරය සහ අවසරපත් මාර්ගගතව සකසාගන්න.",
+  "login.demoBusiness.label": "නියැදි ව්‍යාපාරික යෙදුම",
+  "login.demoBusiness.link": "Cinnamon Concierge අත්හදා බලන්න",
   "login.value.assistant.title": "ඔබේ වැඩ සැහැල්ලු කරන සහායකයා",
   "login.value.assistant.desc": "සරල වචනවලින් ඉල්ලන්න. එය පසුබිමේ වැඩ කර, යාවත්කාලීනයක් ඇති විට ඔබට දන්වයි.",
   "login.value.business.title": "ව්‍යාපාර සඳහා සකසා ඇත",

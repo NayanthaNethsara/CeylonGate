@@ -185,6 +185,8 @@ export const en = {
   "login.heroTitle": "Sri Lanka’s public services, all in one place",
   "login.heroDescription":
     "Skip the queues and the paperwork. Sort your trip and permits online, in the language you’re most comfortable with.",
+  "login.demoBusiness.label": "Demo business app",
+  "login.demoBusiness.link": "Try Cinnamon Concierge",
   "login.value.assistant.title": "An assistant that does the legwork",
   "login.value.assistant.desc":
     "Ask in plain words. It works in the background and tells you when there is an update.",

@@ -638,7 +638,7 @@ export const en = {
   "staff.work.needSingular": "{count} thing needs you today.",
   "staff.work.needPlural": "{count} things need you today.",
   "staff.work.tasksWaiting": "Tasks waiting for you",
-  "staff.work.bookingsToday": "Bookings today",
+  "staff.work.bookingsToday": "New bookings today",
   "staff.work.decidedByPolicy": "Decided by policy today",
   "staff.work.activeClosures": "Active closures",
   "staff.work.waitingTitle": "Waiting for you",

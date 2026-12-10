@@ -616,7 +616,7 @@ export const si = {
   "staff.work.needSingular": "අද ඔබගේ අවධානයට කාර්යය {count}ක් ඇත.",
   "staff.work.needPlural": "අද ඔබගේ අවධානයට කාර්යයන් {count}ක් ඇත.",
   "staff.work.tasksWaiting": "ඔබ එනතුරු ඇති කාර්යයන්",
-  "staff.work.bookingsToday": "අද වෙන්කිරීම්",
+  "staff.work.bookingsToday": "අද ලැබුණු නව වෙන්කිරීම්",
   "staff.work.decidedByPolicy": "අද ප්‍රතිපත්තියෙන් තීරණය කළා",
   "staff.work.activeClosures": "සක්‍රීය වැසීම්",
   "staff.work.waitingTitle": "ඔබ එනතුරු බලා සිටී",

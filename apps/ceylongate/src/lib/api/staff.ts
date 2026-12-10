@@ -30,12 +30,26 @@ export type TaskItem = {
 
 export type TeamMember = { name: string; role: string; office: string };
 
+/** A figure on the officer's home page, chosen by the portal for their role. */
+export type HomeStatKey =
+  | "tasks_waiting"
+  | "bookings_today"
+  | "active_closures"
+  | "refunds_pending"
+  | "runs_disrupted_today"
+  | "capacity_suggestions"
+  | "cases_waiting"
+  | "decided_by_policy"
+  | "cases_overdue"
+  | "partner_applications"
+  | "policy_changes";
+
+export type HomeStat = { key: HomeStatKey; value: number; problem: boolean };
+
 export type HomeSummary = {
   team: TeamMember[];
   open_tasks: number;
-  decided_by_policy_today: number;
-  active_closures: number;
-  bookings_today: number;
+  stats: HomeStat[];
   notices: string[];
 };
 
@@ -315,6 +329,9 @@ export type RailBookingRow = {
 };
 
 /** A case that now waits on this officer (`GET /me/notifications`). */
+/** The bookings a closure, cancellation or delay would reach, by channel. */
+export type ChangeEffect = { total: number; partner: number; citizen: number };
+
 export type StaffNotification = {
   id: string;
   kind: "new" | "answered" | "escalated" | "overdue" | "refund_requested" | "counter_update";
@@ -329,9 +346,6 @@ export type StaffNotification = {
 export type AssistedReceipt = {
   receipt_id: string;
   reference: string;
-/** The bookings a closure, cancellation or delay would reach, by channel. */
-export type ChangeEffect = { total: number; partner: number; citizen: number };
-
   status: string;
   officer_name: string;
   office_id: string;

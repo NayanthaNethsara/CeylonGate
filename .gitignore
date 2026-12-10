@@ -13,3 +13,6 @@ tsconfig.tsbuildinfo
 .keys/
 docs/demo-users.md
 HANDOFF.md
+
+# Hotel agent trips, rides and holds (HOTEL_DATA_PATH)
+.data/

@@ -247,6 +247,10 @@ services:
         condition: service_healthy
     env_file:
       - .env.hotel
+    environment:
+      HOTEL_DATA_PATH: /data/concierge.db
+    volumes:
+      - hotel_data:/data
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
       <<: *healthcheck
@@ -292,3 +296,4 @@ volumes:
   redis_data:
   caddy_data:
   caddy_config:
+  hotel_data:

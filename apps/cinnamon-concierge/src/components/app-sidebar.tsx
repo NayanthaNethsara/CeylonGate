@@ -61,16 +61,22 @@ export function HorizonMark({ className }: { className?: string }) {
   );
 }
 
-export function BrandMark({ className }: { className?: string }) {
+/** The Cinnamon wordmark: the name alone, set in the brand serif. */
+export function Wordmark({ className }: { className?: string }) {
   return (
-    <span className={cn("flex items-center gap-2.5", className)}>
-      <HorizonMark />
-      <span className="flex flex-col leading-tight">
-        <span className="text-base font-bold tracking-tight text-foreground">Cinnamon</span>
-        <span className="text-xs text-muted-foreground">Concierge</span>
-      </span>
+    <span
+      className={cn(
+        "font-brand text-2xl leading-none font-semibold tracking-[-0.02em] [font-variation-settings:'opsz'_72,'SOFT'_50]",
+        className,
+      )}
+    >
+      Cinnamon
     </span>
   );
+}
+
+export function BrandMark({ className }: { className?: string }) {
+  return <Wordmark className={cn("text-foreground", className)} />;
 }
 
 function NavPill({

@@ -43,6 +43,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from cg_hotel import planner
+from cg_hotel.ai import retry_options
 from cg_hotel.config import get_settings
 from cg_hotel.errors import HotelError
 from cg_hotel.planner import TripSession, TripStateOut
@@ -146,7 +147,11 @@ def concierge_model() -> Any:
 
     return FallbackModel(
         model=settings.model,
-        primary=Gemini(model=settings.model, client_kwargs={"api_key": settings.google_api_key}),
+        primary=Gemini(
+            model=settings.model,
+            client_kwargs={"api_key": settings.google_api_key},
+            retry_options=retry_options(),
+        ),
     )
 
 

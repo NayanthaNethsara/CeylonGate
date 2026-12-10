@@ -21,7 +21,9 @@ async def _call_gemini(role: ModelRole, system: str, prompt: str, schema: type[B
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=settings.google_api_key)
+    from cg_common.gemini import http_options
+
+    client = genai.Client(api_key=settings.google_api_key, http_options=http_options())
     response = await client.aio.models.generate_content(
         model=settings.model_name(role),
         contents=prompt,

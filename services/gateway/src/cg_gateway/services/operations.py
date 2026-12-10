@@ -9,7 +9,7 @@ from typing import Any, Literal
 from cg_common.errors import CGError
 from cg_common.internal import Actor
 from cg_common.outbox import add_event
-from cg_common.parks import park_office
+from cg_common.parks import park_of, park_office
 from cg_common.web import require_officer_department
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -21,7 +21,11 @@ from cg_gateway.repositories import AuditRepository
 from cg_gateway.services.actions import record_action
 from cg_gateway.services.webhooks import deliver_queued, enqueue_signed
 
-StateAction = Literal["close_block", "open_block", "cancel_run", "restore_run", "delay_run"]
+StateAction = Literal[
+    "close_block", "open_block", "cancel_run", "restore_run", "delay_run", "retime_train"
+]
+# What an officer may publish as a state change. A timetable change (`retime_train`) comes from
+# editing the train, and reaches holders the same way.
 ACTIONS_BY_SERVICE = {
     "wildlife": {"close_block", "open_block"},
     "railways": {"cancel_run", "restore_run", "delay_run"},
@@ -31,6 +35,16 @@ TASKS_STREAM = "cg.tasks"
 PARTNER_NEXT_STEPS = {
     "wildlife": ["wildlife.reschedule_permit", "wildlife.request_closure_refund"],
     "railways": ["railways.rebook_booking", "railways.cancel_booking"],
+}
+# What the holders of the bookings a change touches are told: a change that hurts them, or one
+# that undoes it.
+HOLDER_EVENT = {
+    "close_block": "booking.disrupted",
+    "cancel_run": "booking.disrupted",
+    "delay_run": "booking.disrupted",
+    "retime_train": "booking.disrupted",
+    "open_block": "booking.restored",
+    "restore_run": "booking.restored",
 }
 TRAIN_STATUS = {"cancel_run": "cancelled", "delay_run": "delayed", "restore_run": "running"}
 
@@ -80,6 +94,38 @@ async def _apply(change: StateChangeIn) -> Any:
     )
 
 
+async def _window(change: StateChangeIn) -> tuple[date, date] | None:
+    """The dates whose bookings the change touches, read before it is applied; None when it
+    touches none. Reopening a block touches the closure it ends; restoring a train touches only
+    a range that had a cancelled or late run, so holders are not told about nothing."""
+    if change.action == "open_block":
+        block = next(
+            (
+                row
+                for row in await wildlife.park_status(park_of(change.target))
+                if row.get("block_id") == change.target
+            ),
+            None,
+        )
+        if block is None or not block.get("closed_from"):
+            return None
+        start = date.fromisoformat(str(block["closed_from"]))
+        end = date.fromisoformat(str(block.get("closed_to") or block["closed_from"]))
+        return start, end
+    if change.from_date is None:
+        return None
+    window = (change.from_date, change.to_date or change.from_date)
+    if change.action == "restore_run":
+        runs = await railways.runs(train_no=change.target, date_from=window[0], date_to=window[1])
+        if not any(run.get("status") in ("cancelled", "delayed") for run in runs):
+            return None
+    return window
+
+
+def _refs(service: str, effect: Any) -> list[str]:
+    return list((effect or {}).get("permit_nos" if service == "wildlife" else "pnrs") or [])
+
+
 def _disruption(change: StateChangeIn, booking: Booking) -> dict[str, Any]:
     return {
         "booking_id": booking.id,
@@ -90,20 +136,28 @@ def _disruption(change: StateChangeIn, booking: Booking) -> dict[str, Any]:
         "service_date": booking.service_date.isoformat(),
         "units": booking.units,
         "reason": change.reason,
+        "delay_minutes": change.delay_minutes if change.action == "delay_run" else 0,
     }
 
 
-async def _tell_holders(session: AsyncSession, change: StateChangeIn, effect: Any) -> list[str]:
-    """Tell whoever holds each booking the change hits, whichever channel it came through.
+async def tell_holders(
+    session: AsyncSession,
+    change: StateChangeIn,
+    refs: list[str],
+    extra: dict[str, Any] | None = None,
+) -> list[str]:
+    """Tell whoever holds each booking a change touches, whichever channel it came through.
 
-    A citizen's booking becomes a `booking.disrupted` event for the portal, which prepares their
-    choices. A partner's booking becomes a signed `booking.disrupted` webhook to that partner,
-    staged in this transaction and retried until delivered, so a partner agent can act for its
-    guest. The public `state.changed` feed is only for live dashboards. Returns the staged
-    webhook deliveries, to send once the change commits."""
-    refs = (effect or {}).get("permit_nos" if change.service == "wildlife" else "pnrs") or []
+    A closure, cancellation, delay or timetable change is `booking.disrupted`; reopening a block
+    or restoring a train is `booking.restored`, so the holder can stop acting on the earlier
+    notice. A citizen's booking becomes an event on `cg.tasks` for the portal, which prepares
+    their choices or withdraws them. A partner's booking becomes a signed webhook to that
+    partner, staged in this transaction and retried until delivered. The public `state.changed`
+    feed is only for live dashboards. Returns the staged webhook deliveries, to send once the
+    change commits."""
     if not refs:
         return []
+    event_type = HOLDER_EVENT[change.action]
     hit = await session.scalars(
         select(Booking).where(
             Booking.service == change.service,
@@ -115,13 +169,13 @@ async def _tell_holders(session: AsyncSession, change: StateChangeIn, effect: An
     deliveries: list[str] = []
     partners: dict[str, Partner | None] = {}
     for booking in hit:
-        data = _disruption(change, booking)
+        data = {**_disruption(change, booking), **(extra or {})}
         if booking.channel == "citizen":
             add_event(
                 session,
                 OutboxEvent,
                 stream=TASKS_STREAM,
-                type="booking.disrupted",
+                type=event_type,
                 subject=booking.id,
                 data={"user_ref": booking.user_ref, "assisted_by": booking.assisted_by, **data},
             )
@@ -133,14 +187,30 @@ async def _tell_holders(session: AsyncSession, change: StateChangeIn, effect: An
         partner = partners[booking.partner_id]
         if partner is None or not partner.webhook_url:
             continue
-        delivery = enqueue_signed(
-            session,
-            partner,
-            "booking.disrupted",
-            {**data, "next_steps": PARTNER_NEXT_STEPS[change.service]},
-        )
+        steps = PARTNER_NEXT_STEPS[change.service] if event_type == "booking.disrupted" else []
+        delivery = enqueue_signed(session, partner, event_type, {**data, "next_steps": steps})
         deliveries.append(delivery.id)
     return deliveries
+
+
+def stage_refund_request(session: AsyncSession, refund: dict[str, Any], channel: str) -> None:
+    """A closure refund now waits on the warden of the permit's park. Tell the portal, in the
+    transaction of the audit entry, so it lands in that warden's inbox even when no one is
+    looking at the workbench."""
+    add_event(
+        session,
+        OutboxEvent,
+        stream=TASKS_STREAM,
+        type="refund.requested",
+        subject=refund["refund_id"],
+        data={
+            "refund_id": refund["refund_id"],
+            "permit_no": refund["permit_no"],
+            "block_id": refund.get("block_id"),
+            "reason": refund.get("reason"),
+            "channel": channel,
+        },
+    )
 
 
 async def change_state(
@@ -152,14 +222,13 @@ async def change_state(
     require_officer_department(officer, change.service)
     if change.service == "wildlife":
         require_park_office(officer, change.target)
+    window = await _window(change)
     result = await _apply(change)
     effect = None
     deliveries: list[str] = []
-    if change.action in ("close_block", "cancel_run") and change.from_date:
-        effect = await affected(
-            change.service, change.target, change.from_date, change.to_date or change.from_date
-        )
-        deliveries = await _tell_holders(session, change, effect)
+    if window is not None:
+        effect = await affected(change.service, change.target, *window)
+        deliveries = await tell_holders(session, change, _refs(change.service, effect))
     await record_action(
         session,
         officer,

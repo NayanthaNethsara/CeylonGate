@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from cg_portal import clock
 from cg_portal.access import Grant, requires
@@ -69,10 +69,11 @@ class RunGenerateIn(BaseModel):
 
 
 class RunUpdateIn(BaseModel):
-    status: Literal["running", "delayed", "cancelled"] | None = None
-    delay_minutes: int | None = Field(default=None, ge=0, le=720)
+    """Platform and seats only. Cancel, delay or restore a run with the train status change,
+    which tells the people holding its bookings."""
+
+    model_config = ConfigDict(extra="forbid")
     platform: str | None = Field(default=None, max_length=16)
-    cancel_reason: str | None = None
     capacity: int | None = Field(default=None, gt=0, le=1000)
 
 
